@@ -30,17 +30,24 @@ const CABIN: Section[] = [
 ];
 
 const WHEEL: WheelStyle = {
+  radius: 0.35,
   width: 0.27,
+  cylSeg: 16,
+  tyreOutline: 1.018,
   treads: 10,
   treadH: 0.055,
   treadD: 0.070,
   treadR: 0.320,
   discR: 0.225,
+  discH: 0.018,
+  discSeg: 16,
   rim: [0.200, 0.026],
+  rimSeg: 16,
   spoke: [0.032, 0.180, 0.058],
   spokeAt: [0.010, 0.100],
   hubR: 0.062,
   capR: 0.038,
+  capX: 0.024,
 };
 
 const FRONT_Z = 1.45;

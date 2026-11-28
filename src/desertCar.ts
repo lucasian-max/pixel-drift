@@ -30,18 +30,25 @@ const CABIN: Section[] = [
 
 // Raid tyre: the widest of the three, twelve blocks, and a white sidewall band.
 const WHEEL: WheelStyle = {
+  radius: 0.35,
   width: 0.29,
+  cylSeg: 16,
+  tyreOutline: 1.018,
   treads: 12,
   treadH: 0.06,
   treadD: 0.078,
   treadR: 0.318,
   discR: 0.23,
+  discH: 0.018,
+  discSeg: 16,
   rim: [0.205, 0.028],
+  rimSeg: 16,
   band: [0.293, 0.016],
   spoke: [0.038, 0.185, 0.062],
   spokeAt: [0.01, 0.105],
   hubR: 0.062,
   capR: 0.036,
+  capX: 0.024,
 };
 
 const FRONT_Z = 1.45;

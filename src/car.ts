@@ -3,7 +3,7 @@ import { buildCarModel, CAR_VARIANTS } from './carModel';
 import { CAR_POWERS, type CarPower } from './powers';
 import { CAR_STATS } from './carStats';
 import type { World } from './world';
-import { DUST } from './wormFx';
+import { buildPowerFx, DUST, writeBolts } from './wormFx';
 
 const WHEELBASE = 1.75;
 const MAX_STEER = 0.64;
@@ -311,75 +311,20 @@ export class Car {
   private initFx() {
     if (this.fxLight) return;
     const p = this.power;
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = 64;
-    const g = cv.getContext('2d')!;
-    const grd = g.createRadialGradient(32, 32, 3, 32, 32, 31);
-    grd.addColorStop(0, 'rgba(255,255,255,0.95)');
-    grd.addColorStop(0.45, 'rgba(255,255,255,0.35)');
-    grd.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grd;
-    g.fillRect(0, 0, 64, 64);
-    const tex = new THREE.CanvasTexture(cv);
-    tex.magFilter = THREE.NearestFilter;
-    tex.minFilter = THREE.NearestFilter;
-    tex.colorSpace = THREE.SRGBColorSpace;
-
-    this.fxRingMat = new THREE.MeshBasicMaterial({
-      map: tex, color: p.color, transparent: true, opacity: 0,
-      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
-    });
-    this.fxRing = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), this.fxRingMat);
-    this.fxRing.rotation.x = -Math.PI / 2;
-    this.fxRing.position.y = 0.03;
-    this.fxRing.renderOrder = 2;
-    this.group.add(this.fxRing);
-    // arrival burst: a bright ground disc under the car that only the flash lights up
-    this.arrivalRingMat = new THREE.MeshBasicMaterial({
-      map: tex, color: p.color, transparent: true, opacity: 0,
-      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
-    });
-    this.arrivalRing = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.arrivalRingMat);
-    this.arrivalRing.rotation.x = -Math.PI / 2;
-    this.arrivalRing.position.y = 0.06;
-    this.arrivalRing.renderOrder = 4;
-    this.arrivalRing.visible = false;
-    this.group.add(this.arrivalRing);
-
-    this.fxLight = new THREE.PointLight(p.color, 0, 15, 2);
-    this.fxLight.position.set(0, 0.9, 0);
-    this.group.add(this.fxLight);
-
-    this.fxBoltMat = new THREE.MeshBasicMaterial({
-      color: 0xfff08a, transparent: true, opacity: 0.95,
-      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
-    });
-    const boltGeo = new THREE.BoxGeometry(1, 0.14, 0.14);
-    this.fxBolts = new THREE.Group();
-    this.fxBoltSegs = [];
-    for (let i = 0; i < 6 * 5; i++) {
-      const seg = new THREE.Mesh(boltGeo, this.fxBoltMat);
-      seg.visible = false;
-      seg.frustumCulled = false;
-      this.fxBoltSegs.push(seg);
-      this.fxBolts.add(seg);
-    }
-    this.fxBolts.visible = false;
-    this.group.add(this.fxBolts);
-
-    this.fxOrbMat = new THREE.MeshBasicMaterial({
-      color: p.color, transparent: true, opacity: 0.9,
-      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
-    });
-    this.fxOrbs = new THREE.Group();
-    for (let i = 0; i < 6; i++) {
-      const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.21, 0), this.fxOrbMat);
-      orb.visible = false;
-      this.fxOrbMeshes.push(orb);
-      this.fxOrbs.add(orb);
-    }
-    this.fxOrbs.visible = false;
-    this.group.add(this.fxOrbs);
+    // the shared rig (ghosts wear the identical one, from wormFx): ground ring,
+    // blink arrival burst, point light, pixel lightning, orbiting pearls
+    const fx = buildPowerFx(this.group, p.color);
+    this.fxRing = fx.ring;
+    this.fxRingMat = fx.ringMat;
+    this.arrivalRing = fx.arrival;
+    this.arrivalRingMat = fx.arrivalMat;
+    this.fxLight = fx.light;
+    this.fxBolts = fx.bolts;
+    this.fxBoltMat = fx.boltMat;
+    this.fxBoltSegs = fx.boltSegs;
+    this.fxOrbs = fx.orbs;
+    this.fxOrbMat = fx.orbMat;
+    this.fxOrbMeshes = fx.orbMeshes;
   }
 
   private updateFx(dt: number) {
@@ -438,38 +383,9 @@ export class Car {
     this.fxTimer -= dt;
     if (this.fxBolts.visible && this.fxTimer <= 0) {
       this.fxTimer = 0.045;
-      this.writeBolts(t);
+      writeBolts(this.fxBoltSegs, t);
       this.fxBoltMat.opacity = 0.65 + Math.random() * 0.35;
       this.fxBoltMat.color.setHex(Math.random() > 0.35 ? 0xfff08a : 0xffe14a);
-    }
-  }
-
-  /** Local-space pixel lightning: six jagged arcs from roof to ground. */
-  private writeBolts(t: number) {
-    const up = new THREE.Vector3(1, 0, 0);
-    const a = new THREE.Vector3(), b = new THREE.Vector3();
-    let n = 0;
-    for (let bolt = 0; bolt < 6; bolt++) {
-      const a0 = (bolt / 6) * Math.PI * 2 + t * 0.7;
-      let px = Math.cos(a0) * 2.2;
-      let pz = Math.sin(a0) * 2.2;
-      let py = 1.42;
-      for (let s = 0; s < 5; s++) {
-        const f = (s + 1) / 5;
-        const ang = a0 + f * 0.40;
-        const nx = Math.cos(ang) * (2.2 + f * 0.65) + (Math.random() - 0.5) * 0.55;
-        const nz = Math.sin(ang) * (2.2 + f * 0.65) + (Math.random() - 0.5) * 0.55;
-        const ny = 1.42 * (1 - f) + 0.05 * f;
-        a.set(px, py, pz); b.set(nx, ny, nz);
-        const dir = b.clone().sub(a);
-        const len = dir.length() || 0.001;
-        const seg = this.fxBoltSegs[n++];
-        seg.position.copy(a).addScaledVector(dir, 0.5);
-        seg.scale.set(len, 0.14, 0.14);
-        seg.quaternion.setFromUnitVectors(up, dir.normalize());
-        seg.visible = true;
-        px = nx; py = ny; pz = nz;
-      }
     }
   }
 
