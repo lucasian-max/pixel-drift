@@ -175,30 +175,6 @@ export class CarShell {
   }
 
   /**
-   * Livery block painted on the flank that follows the hull: points are [z, y] and
-   * every vertex is pushed out to the body half-width at its own z, so a panel that
-   * runs the length of a tapering flank stays proud of it instead of sinking in at
-   * the door line or floating off the tail. Needs a decal material.
-   */
-  flankPanel(secs: Section[], pts: V2[], side: 1 | -1, mat: THREE.Material, lift = 0.006) {
-    const contour = pts.map(([z, y]) => new THREE.Vector2(z, y));
-    const tris = THREE.ShapeUtils.triangulateShape(contour, []);
-    const pos: number[] = [];
-    for (const [a, b, c] of tris) {
-      for (const i of [a, b, c]) {
-        const [z, y] = pts[i];
-        pos.push(side * (bodyAt(secs, z).hw + lift), y, z);
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.computeVertexNormals();
-    const m = new THREE.Mesh(g, mat);
-    this.car.add(m);
-    return m;
-  }
-
-  /**
    * Vertical livery band running the flank from z0 (front) to z1 (rear): bottom edge at
    * y0, top edge following top(z). Sampled at every body station, so the strip tracks a
    * flank that tapers instead of chording straight through it — which is what happens to

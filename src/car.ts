@@ -166,14 +166,6 @@ export class Car {
     return true;
   }
 
-  prevVariant() {
-    this.setVariant(this.variant - 1);
-  }
-
-  nextVariant() {
-    this.setVariant(this.variant + 1);
-  }
-
   reset(world: World) {
     this.x = world.start.x;
     this.z = world.start.z;

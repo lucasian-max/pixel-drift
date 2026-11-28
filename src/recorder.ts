@@ -181,20 +181,6 @@ function deleteOne(db: IDBDatabase | null, store: string, id: string): Promise<v
   });
 }
 
-function clearStore(db: IDBDatabase | null, store: string): Promise<void> {
-  return new Promise((resolve) => {
-    if (!db) return resolve();
-    try {
-      const tx = db.transaction(store, 'readwrite');
-      tx.objectStore(store).clear();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
-}
-
 export class Recorder {
   on = true;
   fps = RUN_FPS;
@@ -557,14 +543,5 @@ export class Recorder {
       await deleteOne(this.db, STORE_RUNS, ep.id);
     }
     return { episodes: out.episodes ?? episodes.length, bytes: out.bytes ?? jsonl.length };
-  }
-
-  async clear(): Promise<void> {
-    await this.ready;
-    await clearStore(this.db, STORE_RUNS);
-    this.completed = [];
-    this.sessionLaps = 0;
-    this.sessionSamples = 0;
-
   }
 }
