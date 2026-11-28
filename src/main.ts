@@ -1354,7 +1354,9 @@ async function boot() {
      no-ops. */
   const teleportDev = (u: number) => {
     const n = track.length;
-    const idx = ((Math.round(u * n) % n) + n) % n;
+    // u is the lap fraction dump() reports: 0 is the start line, measured
+    // from startIdx, not the track array's own indexing
+    const idx = ((startIdx + Math.round(u * n)) % n + n) % n;
     const a = track[idx], b = track[(idx + 1) % n];
     if (!a || !b) return;
     const heading = Math.atan2(-(b.x - a.x), -(b.z - a.z));
