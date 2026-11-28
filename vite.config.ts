@@ -5,7 +5,7 @@ import { defineConfig } from 'vite';
 const apiTarget = process.env.SPRITE_API || 'http://127.0.0.1:8790';
 
 // DRIFT_DEV=1 marks the dev pipeline's server (the dev worktree on 5181,
-// dev.drift.lucasian.tech): it moves the port. The matching VITE_DRIFT_DEV=1
+// devdrift.lucasian.tech): it moves the port. The matching VITE_DRIFT_DEV=1
 // (see deploy/sprite-drift-dev.service) gates the ?dev=1 toolkit inside the
 // client bundle. The player-facing vite runs without either — port 5180,
 // toolkit inert.
@@ -15,7 +15,7 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: devPipeline ? 5181 : 5180,
-    allowedHosts: ['drift.lucasian.tech', 'dev.drift.lucasian.tech', '.lucasian.tech', '.trycloudflare.com', '.cfargotunnel.com'],
+    allowedHosts: ['drift.lucasian.tech', 'devdrift.lucasian.tech', '.lucasian.tech', '.trycloudflare.com', '.cfargotunnel.com'],
     proxy: { '/api': { target: apiTarget, changeOrigin: true, secure: true } },
   },
   preview: { host: '0.0.0.0', port: 5181 },

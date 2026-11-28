@@ -1,6 +1,6 @@
 /* The ?dev=1 toolkit: on-screen telemetry, freeze + single-step, teleport
    along the circuit, and window.game.dump(). This build is for the dev
-   pipeline (dev.drift.lucasian.tech, port 5181) where agents and the owner
+   pipeline (devdrift.lucasian.tech, port 5181) where agents and the owner
    take the game apart; the player-facing build never sees any of it.
 
    Gating: the dev pipeline's vite serves with VITE_DRIFT_DEV=1 (see
