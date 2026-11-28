@@ -613,7 +613,12 @@ function straightestIndex(track: P2[], minOriginDist = 0): number {
     if (score <= bestScore) continue;
     let crossing = false;
     for (let k = 0; k < n; k += 4) {
-      if (Math.abs(k - i) < avoid) continue;
+      /* the loop is closed, so a k just past the seam and an i just before it
+         are the same stretch of road, not a foreign lane — the gap has to be
+         measured around the wrap or a straight that straddles the seam
+         (Mesa's start straight) marks itself as a crossing */
+      const sep = Math.min(Math.abs(k - i), n - Math.abs(k - i));
+      if (sep < avoid) continue;
       const p = track[k];
       if ((p.x - b.x) ** 2 + (p.z - b.z) ** 2 < 14 * 14) { crossing = true; break; }
     }
