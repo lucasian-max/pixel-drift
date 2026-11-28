@@ -23,7 +23,9 @@ import { readProof, checkProof } from './botguard.mjs';
 import { saveRun, listRuns, RUN_UPLOAD_LIMIT } from './runs.mjs';
 
 const HOST = '127.0.0.1';
-const PORT = 8790;
+/* the dev pipeline's sandbox API overrides this (SPRITE_PORT=8791); production
+ * never sets it and stays on 8790 */
+const PORT = Number(process.env.SPRITE_PORT) || 8790;
 
 /* Turnstile (Cloudflare's CAPTCHA-free human check) on account creation.
  * The secret file is the switch: a data dir without it (dev copies,
