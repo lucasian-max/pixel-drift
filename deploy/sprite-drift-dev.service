@@ -1,0 +1,15 @@
+[Unit]
+Description=Pixel Drift dev web (Vite dev server on 5181, dev worktree)
+After=network.target sprite-drift-api.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/lucasian/Work/sprite-drift-dev
+Environment=DRIFT_DEV=1
+Environment=VITE_DRIFT_DEV=1
+ExecStart=/home/lucasian/.local/share/mise/installs/node/latest/bin/npm run dev
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Sprite-stacked pixel-art racing game",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5180",
+    "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5181",
     "assets": "node scripts/gen-assets.mjs",

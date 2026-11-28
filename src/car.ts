@@ -193,6 +193,23 @@ export class Car {
     this.sync();
   }
 
+  /** dev toolkit (?dev=1): put the car somewhere without a full reset */
+  place(x: number, z: number, heading: number, groundY = 0) {
+    this.x = x;
+    this.z = z;
+    this.heading = heading;
+    this.vx = this.vz = 0;
+    this.speed = 0;
+    this.slip = 0;
+    this.steerAngle = 0;
+    this.driftScore = 0;
+    this.drifting = false;
+    this.pitch = 0;
+    this.groundY = groundY;
+    this.aiming = false;
+    this.sync();
+  }
+
   private sync() {
     this.group.position.set(this.x, this.groundY, this.z);
     this.group.rotation.y = this.heading;

@@ -20,6 +20,7 @@ import type { LapTracePoint, WishBoard, WishRequest } from './account';
 import { buildGhostModel, sampleGhost, ghostEvents } from './ghost';
 import { GhostFx } from './ghostFx';
 import { Recorder } from './recorder';
+import { installDevKit } from './devkit';
 
 const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
 const uiCanvas = document.getElementById('ui') as HTMLCanvasElement;
@@ -1346,11 +1347,47 @@ async function boot() {
   const STEP = 1 / 120;
   let dustTimer = 0;
 
+  /* ---- ?dev=1 toolkit ------------------------------------------------------
+     Inert unless this bundle came from the dev pipeline's vite (DRIFT_DEV=1,
+     port 5181): installDevKit checks the baked gate and the URL param and
+     returns null for every player-facing build, leaving the hooks below
+     no-ops. */
+  const teleportDev = (u: number) => {
+    const n = track.length;
+    const idx = ((Math.round(u * n) % n) + n) % n;
+    const a = track[idx], b = track[(idx + 1) % n];
+    if (!a || !b) return;
+    const heading = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+    car.place(a.x, a.z, heading, world.groundAt ? world.groundAt(a.x, a.z, heading, idx) : 0);
+    car.trackIndex = idx;
+    nearest = idx;   // the progress accumulator restarts here: no free dIdx jump
+    prevU = ((idx - startIdx + n) % n) / n;
+    progress = 0;
+    resetTrace();
+    acc = 0;
+  };
+  const devkit = installDevKit({
+    car, world, input, camera, params,
+    race: () => ({
+      mapId,
+      mapName: MAPS[mapIndex]?.name ?? mapId,
+      lapTime, bestTime, laps, started, running,
+      camYaw, viewHeight, chase,
+      u: ((car.trackIndex - startIdx + track.length) % track.length) / track.length,
+      trackIndex: car.trackIndex,
+    }),
+    onTeleport: teleportDev,
+  });
+
   const frame = () => {
     requestAnimationFrame(frame);
     const now = performance.now() / 1000;
     const dt = Math.min(0.05, now - last);
     last = now;
+    /* dev freeze: the sim stands still while the render keeps running, and a
+       queued step lets exactly that many 1/120 ticks through */
+    const devFrozen = devkit?.frozen() ?? false;
+    const devPending = devFrozen ? (devkit?.takePending() ?? 0) : 0;
 
     const controls = !running ? { throttle: 0, steer: 0, handbrake: false }
       : params.has('demo') ? autopilot() : input.read();
@@ -1386,7 +1423,7 @@ async function boot() {
       if (viewTween.t >= 1) viewTween = null;
     }
 
-    if (!input.paused) {
+    if (!input.paused && (!devFrozen || devPending > 0)) {
       if (garage) {
         car.group.rotation.y += dt * 0.65;
         car.group.position.set(car.x, 0.24, car.z);
@@ -1400,7 +1437,8 @@ async function boot() {
         aimUI.show(false);
         acc += dt;
         let steps = 0;
-        while (acc >= STEP && steps++ < 6) {
+        const stepCap = devFrozen ? devPending : 6;
+        while (acc >= STEP && steps++ < stepCap) {
           car.update(STEP, controls, world);
           acc -= STEP;
           const ti = car.trackIndex;
@@ -1410,6 +1448,7 @@ async function boot() {
             trackDist: Math.hypot(car.x - tp.x, car.z - tp.z),
           });
         }
+        if (devFrozen) acc = 0;   // a stepped frame leaves no remainder behind
         if (input.consumeKey('KeyF') && running) {
           const fired = car.activatePower(world);
           if (fired) sound.power(car.power.name);   // every power has a voice
@@ -1474,13 +1513,13 @@ async function boot() {
       resetTrace();
       lapTrace.push({ x: car.x, z: car.z, t: 0, h: car.heading });
     }
-    if (started && !car.aiming && !input.paused) {
+    if (started && !car.aiming && !input.paused && !devFrozen) {
       lapTime += dt;
       recorder.beginLap(lapInfo());
     }
 
     // samples the replay trace; the server validates it on submit
-    if (started && !input.paused) {
+    if (started && !input.paused && !devFrozen) {
       traceIn -= dt;
       if (traceIn <= 0) {
         traceIn = 0.2;
@@ -1621,6 +1660,7 @@ async function boot() {
     ghostBurst = Math.max(0, ghostBurst - dt);
 
     renderer.render(scene, camera);
+    devkit?.update(now * 1000, renderer.info.render.calls, renderer.info.render.triangles);
     ui.draw({
       car, lapTime: started ? lapTime : 0, bestTime, started: running,
       paused: input.paused, laps,
@@ -1706,7 +1746,7 @@ async function boot() {
     /* the ui just told us where the garage's demo window landed; the clip goes
        exactly there, and steps aside the moment there is no window */
     garageClip.place(ui.demoWindow, car.variant);
-    sound.update(car, controls.throttle, input.paused);
+    sound.update(car, controls.throttle, input.paused || devFrozen);
   };
   frame();
   void sessionReady.then(() => { if (account.user) flushLaps(); });
@@ -1724,6 +1764,16 @@ async function boot() {
     get ghost() { return ghostModel; },
     get ghostOn() { return ghostAllowed(); },
   };
+  /* dev toolkit (?dev=1): the same gate that built the panel guards these —
+     a player-facing build never gets the methods */
+  if (devkit) {
+    const g = (window as unknown as { game: Record<string, unknown> }).game;
+    g.dump = () => devkit.dump();
+    g.freeze = () => devkit.toggleFreeze();
+    g.step = (n = 1) => devkit.queueStep(n);
+    g.teleport = (u: number) => devkit.teleport(u);
+    g.frozen = () => devkit.frozen();
+  }
 }
 
 boot().catch((e) => {
