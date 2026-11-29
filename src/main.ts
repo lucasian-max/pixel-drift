@@ -7,6 +7,7 @@ if (location.protocol === 'http:' && location.hostname !== 'localhost' && locati
 
 import { buildWorld, MAPS } from './world';
 import { createWormAimRing } from './wormFx';
+import { Music } from './music';
 import { Car } from './car';
 import { CAR_NAMES } from './carModel';
 import { carStatRows } from './carStats';
@@ -965,9 +966,13 @@ async function boot() {
      finished world */
   if (covered) { PixelUI.checkerField(uiCanvas); ui.startCovered(); window.clearTimeout(curtainTimer); }
   const sound = new Sound();   // two voices: the engine and the powers
-  /* an autostarted race (?skip, ?demo) has no user gesture, so its audio
-     context sits suspended until the player's first key or click wakes it */
-  const wakeAudio = () => sound.wake();
+  /* the music rides the sound's own bus (the mute key covers it) and shares
+     the same gesture unlock: nothing plays until the first key or click */
+  const music = new Music({ context: () => sound.context, destination: () => sound.musicBus });
+  const wakeAudio = () => {
+    sound.wake();
+    if (!music.playing) void music.play();
+  };
   window.addEventListener('pointerdown', wakeAudio);
   window.addEventListener('keydown', wakeAudio);
   car.onImpact = (s: number) => {
@@ -980,7 +985,7 @@ async function boot() {
   const begin = () => {
     if (running) return;
     // never carry a queued F/C/V/X/R press or a stored boost into a new run
-    input.forget('ShiftLeft', 'ShiftRight', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
+    input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
     input.consumeReset();
     input.paused = false;
     car.powerTime = 0;
@@ -1135,7 +1140,7 @@ async function boot() {
       car.groundY = 0.24;
       car.tilt.rotation.x = 0;
       car.trackIndex = 0;
-      input.forget('ShiftLeft', 'ShiftRight', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
+      input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
       input.consumeReset();
       car.group.position.set(car.x, 0.24, car.z);
       car.group.rotation.y = car.heading;
@@ -1212,7 +1217,7 @@ async function boot() {
       car.groundY = 0;
       car.tilt.rotation.x = 0;
       car.trackIndex = 0;
-      input.forget('ShiftLeft', 'ShiftRight', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
+      input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
       input.consumeReset();
       car.group.position.set(car.x, 0, car.z);
       car.group.rotation.y = car.heading;
@@ -1259,8 +1264,11 @@ async function boot() {
     } },
     { key: 'settings', run: () => {
       settings = !settings;
+      ui.settingsKeys = false;   // a fresh open is the main page, not the keys page
       if (settings) { powerInfo = false; fullBoardOpen = false; }
     } },
+    // the settings modal's second page: the keybindings reference
+    { key: 'setting-keys', run: () => { ui.settingsKeys = !ui.settingsKeys; } },
     // the temporary wishlist: the server's own dispatch, not a game feature
     { key: 'requests', run: () => {
       powerInfo = false;
@@ -1398,7 +1406,13 @@ async function boot() {
        wrap, P pauses it, and a pause already on outranks the wrap either way */
     if (fresh && (e.code === 'Escape' || e.code === 'KeyP')) {
       if (e.code === 'Escape' && car.aiming && !input.paused) { car.cancelAim(); return; }
-      if (running || input.paused) { input.paused = !input.paused; return; }
+      if (running || input.paused) {
+        input.paused = !input.paused;
+        /* the pause panel is the one place the music steps back: a duck,
+           not a stop, so the title's company keeps playing under it */
+        if (input.paused) music.duck(); else music.unduck();
+        return;
+      }
     }
     /* the pause panel's own two keys: R re-arms the run on the start line and M
        leaves it, the same paths the race keys already use. Nothing else reaches
@@ -1428,7 +1442,9 @@ async function boot() {
       if (e.code === 'ArrowDown') { cycleCar(-1); return; }
       return;
     }
-    if (!running && (e.code === 'Space' || e.code === 'Enter')) { begin(); return; }
+    /* Shift starts the race the same way it fires every power: the theme key
+       is the one key the whole game answers to */
+    if (!running && (e.code === 'Space' || e.code === 'Enter' || e.code === 'ShiftLeft' || e.code === 'ShiftRight')) { begin(); return; }
     if (!running) {
       if (e.code === 'ArrowLeft') { gotoMap(-1); return; }
       if (e.code === 'ArrowRight') { gotoMap(1); return; }
@@ -1618,7 +1634,7 @@ async function boot() {
     resetRaceLocal();
     recorder.beginLap({ ...lapInfo(), launch: true });
     input.consumeReset();   // the key that fired this must not fire again
-    input.forget('ShiftLeft', 'ShiftRight', 'KeyR');
+    input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyR');
     input.paused = false;
     acc = 0;
   };
@@ -1637,7 +1653,7 @@ async function boot() {
     input.look = 0;                     // a held look key would drag the title view
     chase = false;
     acc = 0;
-    input.forget('ShiftLeft', 'ShiftRight', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
+    input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
     tweenView(overview ? 96 : 14);
     void account.refresh(mapId);        // fresh board, like boot
   };
@@ -1769,7 +1785,7 @@ async function boot() {
         car.group.position.set(car.x, 0.24, car.z);
       } else if (car.aiming) {
         /* the wrap is open: the sim freezes while the aim disc tracks the pointer */
-        input.forget('ShiftLeft', 'ShiftRight', 'KeyV', 'KeyX', 'KeyR');
+        input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyV', 'KeyX', 'KeyR');
         aimUI.place(car.x, car.z, car.heading);
         aimUI.marker(aimPoint.x, aimPoint.z);
         aimUI.show(true);
@@ -1789,7 +1805,7 @@ async function boot() {
           });
         }
         if (devFrozen) acc = 0;   // a stepped frame leaves no remainder behind
-        if ((input.consumeKey('ShiftLeft') || input.consumeKey('ShiftRight')) && running) {
+        if ((input.consumeKey('ShiftLeft') || input.consumeKey('ShiftRight') || input.consumeKey('KeyF')) && running) {
           const fired = car.activatePower(world);
           if (fired) sound.power(car.power.name);   // every power has a voice
           if (fired && !car.power.aim) {

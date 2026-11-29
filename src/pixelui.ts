@@ -274,6 +274,11 @@ export class PixelUI {
   private hoverId: string | null = null;
   /** the corner menu (account, admin, settings, power) is the UI's own state */
   private menuOpen = false;
+  /** the settings modal's second page: the keybindings reference */
+  settingsKeys = false;
+  /** the gear digit flashes when the band rolls over — a shift you can see */
+  private lastGear = '';
+  private gearFlash = 0;
   private menuAt = -1;
   private wasStarted = false;
   private wasGarage = false;
@@ -617,11 +622,11 @@ export class PixelUI {
       c.fillStyle = active ? (darkText ? INK : CREAM) : pw.color;
       c.fillRect(pwX + 6, pwY + pwH - 8, Math.max(1, Math.round((pwW - 12) * frac)), 3);
       const hint = state.aiming
-        ? 'CLICK TO PLACE'
+        ? 'POSITION SHIFTED · CLICK TO PLACE'
         : active
-          ? (pw.charge !== undefined ? 'SLIDE TO CHARGE' : 'F')
-          : 'PRESS SHIFT';
-      this.text(hint, pwX + 6, pwY + 16, { size: 8, color: active ? (darkText ? INK : CREAM) : DIM });
+          ? (pw.charge !== undefined ? 'SLIDE TO CHARGE' : 'ACTIVE')
+          : 'PRESS SHIFT TO SHIFT';
+      this.text(this.fit(hint, pwW - 12, 8), pwX + 6, pwY + 16, { size: 8, color: active ? (darkText ? INK : CREAM) : DIM });
     }
 
     {
@@ -712,9 +717,12 @@ export class PixelUI {
     this.text(sp, sx + sw - 10, sy + (sp.length >= 3 ? 19 : 14), {
       size: big, weight: 700, color: CREAM, align: 'right',
     });
-    c.fillStyle = ACCENT;
+    // the flash is the shift itself: the band rolled over, the digit inverts
+    if (gear !== this.lastGear) { this.lastGear = gear; this.gearFlash = 7; }
+    else if (this.gearFlash > 0) this.gearFlash--;
+    c.fillStyle = this.gearFlash > 0 ? CREAM : ACCENT;
     c.fillRect(sx + 10, sy + 26, 22, 22);
-    this.text(gear, sx + 21, sy + 30, { size: 16, weight: 700, color: CREAM, align: 'center' });
+    this.text(gear, sx + 21, sy + 30, { size: 16, weight: 700, color: this.gearFlash > 0 ? INK : CREAM, align: 'center' });
     this.text('GEAR', sx + 10, sy + 52, { size: 8, color: DIM });
     const iw = sw - 16, gap = 3;
     const segw = Math.floor((iw - gap * 13) / 14);
@@ -743,7 +751,7 @@ export class PixelUI {
          lost exactly POWER and RESET, which are the two keys a beached beginner
          needs most. Three rows or more go on one plate instead of three loose
          chips, so a narrow board reads as a legend rather than a stack. */
-      const parts = ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT POWER', 'R RESET'];
+      const parts = ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT/F POWER', 'R RESET'];
       const pad = this.w < 480 ? 12 : 16;
       const gapL = mx + ms + 8, gapR = this.w - 158 - 8;
       const rows = this.fitRows(parts, gapR - gapL, pad);
@@ -1623,7 +1631,7 @@ export class PixelUI {
        │      view car
        │    [  P L A Y  ]
        │      or press space
-       └ WASD DRIVE  SPACE DRIFT  SHIFT POWER  Q E LOOK  R RESET  N MUTE ┘
+       └ WASD DRIVE  SPACE DRIFT  SHIFT/F POWER  Q E LOOK  R RESET  N MUTE ┘
 
      The old title stacked nine things in that column and ran out of width at
      five maps: the tab row measured ~430px and broke at eight. The grid is
@@ -1886,6 +1894,14 @@ export class PixelUI {
       this.text('DRIFT', cx + 3, y[0] + logoSize + 5 + dy, { size: logoSize, weight: 700, color: SHADOW, align: 'center' });
       this.text('DRIFT', cx, y[0] + logoSize + 2 + dy, { size: logoSize, weight: 700, color: ACCENT, align: 'center' });
     }
+    /* the theme line: one wink under the wordmark, only where the layout has
+       the air for it — a tight title is not made tighter for a tagline */
+    if (l2 >= 1) {
+      const tagY = y[0] + logoSize * 2 + 13;
+      if (this.h >= 340 && tagY + 8 < y[1] - 1) {
+        this.text('PRESS SHIFT TO SHIFT', cx, tagY, { size: 8, color: DIM, align: 'center', spacing: 1 });
+      }
+    }
 
     /* ---- TRACK: caption row + the tile grid ------------------------------ */
     const capA = this.stage(t, 0.20, 0.12, 5);
@@ -2099,7 +2115,7 @@ export class PixelUI {
        at 8 px of type the old line had 2 px of air over the chequers and read
        as part of them */
     {
-      const parts = ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT POWER', 'Q E LOOK', 'R RESET', 'N MUTE'];
+      const parts = ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT/F POWER', 'Q E LOOK', 'R RESET', 'N MUTE'];
       const rows = this.fitRows(parts, w - 16, 0);
       rows.forEach((row, i) => {
         this.text(row, cx, h - 28 - (rows.length - 1 - i) * 11, {
@@ -2618,7 +2634,14 @@ export class PixelUI {
     c.fillStyle = 'rgba(10,12,16,0.62)';
     c.fillRect(0, 0, this.w, this.h);
     const rows = state.settingsRows ?? [];
-    const w = 244, h = 204 + rows.length * 20;
+    /* the keybindings page: the same modal, one reference list, no taller than
+       the main page so a 4:3 board never has to scroll it */
+    const KEYS: [string, string][] = [
+      ['DRIVE', 'W A S D'], ['DRIFT', 'SPACE'], ['POWER', 'SHIFT / F'], ['RESET', 'R'],
+      ['PAUSE', 'P / ESC'], ['MUTE', 'N'], ['LOOK', 'Q / E'], ['CAMERA', 'T'],
+      ['BOARDS', 'L'], ['SWAP CAR', 'C'], ['CIRCUITS', '1-5'], ['MENU', 'M'],
+    ];
+    const w = 244, h = this.settingsKeys ? 30 + KEYS.length * 14 + 30 : 204 + rows.length * 20;
     const x = Math.round((this.w - w) / 2), y = Math.round((this.h - h) / 2);
     pxRect(c, x, y, w, h, SLAB);
     pxRect(c, x, y, w, 14, INK);
@@ -2626,6 +2649,33 @@ export class PixelUI {
     c.fillStyle = ACCENT;
     c.fillRect(x + 5, y + 4, 2, 8);
     this.text('SETTINGS', x + 12, y + 3, { size: 8, weight: 700, color: CREAM, spacing: 2 });
+    /* the page swap lives in the title bar, where a tab belongs */
+    const kbLabel = this.settingsKeys ? 'BACK' : 'KEYS';
+    const kbW = this.measure(kbLabel, 8, 700) + 14;
+    const kbX = x + w - kbW - 5;
+    pxRect(c, kbX, y + 2, kbW, 10, SLAB);
+    pxBorder(c, kbX, y + 2, kbW, 10, 'rgba(242,238,225,0.55)');
+    this.text(kbLabel, kbX + kbW / 2, y + 4, { size: 8, weight: 700, color: CREAM, align: 'center' });
+    this.buttons.push({ id: 'setting-keys', x: kbX, y: y + 2, w: kbW, h: 10, label: kbLabel });
+    if (this.settingsKeys) {
+      this.text('KEYBINDINGS', x + 12, y + 22, { size: 8, color: DIM, spacing: 1 });
+      for (let i = 0; i < KEYS.length; i++) {
+        const ky = y + 36 + i * 14;
+        this.text(KEYS[i][0], x + 12, ky, { size: 8, weight: 700, color: CREAM });
+        this.text(KEYS[i][1], x + w - 12, ky, { size: 8, weight: 700, color: ACCENT, align: 'right' });
+      }
+      this.bSettings.label = 'CLOSE';
+      this.bSettings.w = 48;
+      this.bSettings.x = Math.round(x + w / 2 - 24);
+      this.bSettings.y = y + h - 22;
+      pxRect(c, this.bSettings.x, this.bSettings.y, this.bSettings.w, this.bSettings.h, SLAB);
+      pxBorder(c, this.bSettings.x, this.bSettings.y, this.bSettings.w, this.bSettings.h, 'rgba(242,238,225,0.6)');
+      this.text(this.bSettings.label, this.bSettings.x + this.bSettings.w / 2, this.bSettings.y + 3, {
+        size: 8, color: CREAM, align: 'center',
+      });
+      this.buttons.push(this.bSettings);
+      return;
+    }
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       const ry = y + 28 + i * 20;
