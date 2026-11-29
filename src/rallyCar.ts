@@ -179,21 +179,11 @@ export function buildRallyCar(): THREE.Group {
   box(0.10, 0.06, 0.05, M.red, -0.62, 0.235, 2.255); // tow hook
 
   for (const side of [1, -1] as const) {
-    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.086, 0.086, 0.035, 14), M.lamp);
-    lens.rotation.x = Math.PI / 2;
-    lens.position.set(side * 0.36, 0.615, 2.222);
-    shell.car.add(lens);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.094, 0.012, 4, 14), M.ink);
-    ring.position.set(side * 0.36, 0.615, 2.242);
-    shell.car.add(ring);
+    shell.cylZ(0.086, 0.035, 14, M.lamp, side * 0.36, 0.615, 2.222);   // main lamp
+    shell.torusZ(0.094, 0.012, 14, M.ink, side * 0.36, 0.615, 2.242); // lamp ring
     for (const x of [0.50, 0.17]) {
-      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.030, 10), M.lamp);
-      pod.rotation.x = Math.PI / 2;
-      pod.position.set(side * x, 0.500, 2.224);
-      shell.car.add(pod);
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.059, 0.009, 4, 10), M.ink);
-      rim.position.set(side * x, 0.500, 2.242);
-      shell.car.add(rim);
+      shell.cylZ(0.052, 0.030, 10, M.lamp, side * x, 0.500, 2.224);   // pod lamp
+      shell.torusZ(0.059, 0.009, 10, M.ink, side * x, 0.500, 2.242);   // pod rim
     }
     box(0.14, 0.06, 0.04, M.ink, side * 0.620, 0.330, 2.240);   // brake duct
     box(0.10, 0.035, 0.06, M.amber, side * 0.700, 0.395, 2.230); // indicator
@@ -216,10 +206,7 @@ export function buildRallyCar(): THREE.Group {
   outline(box(1.60, 0.040, 0.26, M.ink, 0, 1.225, -2.140), 1.02);
   box(1.60, 0.030, 0.030, M.ink, 0, 1.230, -2.275); // Gurney flap
 
-  const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.14, 10), M.ink);
-  exhaust.rotation.x = Math.PI / 2;
-  exhaust.position.set(0.55, 0.215, -2.350);
-  shell.car.add(exhaust);
+  shell.cylZ(0.048, 0.14, 10, M.ink, 0.55, 0.215, -2.35); // exhaust
 
   // ---------- Wheels: silver rims, ten tread blocks ----------
   return shell.finish({

@@ -192,20 +192,10 @@ export function buildDesertCar(): THREE.Group {
     box(0.12, 0.30, 0.12, M.ink, side * 0.82, 0.44, 2.14);        // bumper stub
     box(0.34, 0.08, 0.07, M.ink, side * 0.27, 0.46, 2.17);        // grille slot
     box(0.10, 0.035, 0.05, M.amber, side * 0.72, 0.375, 2.16);    // indicator
-    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.135, 0.04, 14), M.lamp);
-    lens.rotation.x = Math.PI / 2;
-    lens.position.set(side * 0.30, 0.555, 2.16);
-    shell.car.add(lens);
-    const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.146, 0.016, 4, 14), M.ink);
-    bezel.position.set(side * 0.30, 0.555, 2.185);
-    shell.car.add(bezel);
-    const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.03, 10), M.lamp);
-    pod.rotation.x = Math.PI / 2;
-    pod.position.set(side * 0.52, 0.50, 2.13);
-    shell.car.add(pod);
-    const podRim = new THREE.Mesh(new THREE.TorusGeometry(0.063, 0.010, 4, 10), M.ink);
-    podRim.position.set(side * 0.52, 0.50, 2.145);
-    shell.car.add(podRim);
+    shell.cylZ(0.135, 0.04, 14, M.lamp, side * 0.30, 0.555, 2.16);      // driving lamp
+    shell.torusZ(0.146, 0.016, 14, M.ink, side * 0.30, 0.555, 2.185);   // lamp bezel
+    shell.cylZ(0.056, 0.03, 10, M.lamp, side * 0.52, 0.50, 2.13);       // pod lamp
+    shell.torusZ(0.063, 0.010, 10, M.ink, side * 0.52, 0.50, 2.145);    // pod rim
   }
   box(0.10, 0.055, 0.05, M.orange, -0.62, 0.22, 2.19); // tow hook
 
@@ -230,10 +220,7 @@ export function buildDesertCar(): THREE.Group {
   shell.car.add(spare);
   box(0.09, 0.34, 0.07, M.ink, 0, 0.98, -2.22); // spare mount
 
-  const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.14, 10), M.ink);
-  exhaust.rotation.x = Math.PI / 2;
-  exhaust.position.set(0.54, 0.22, -2.32);
-  shell.car.add(exhaust);
+  shell.cylZ(0.05, 0.14, 10, M.ink, 0.54, 0.22, -2.32); // exhaust
 
   // ---------- Wheels: gold rims, chunky tread, white sidewall band ----------
   return shell.finish({

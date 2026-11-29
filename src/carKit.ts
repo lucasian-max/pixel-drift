@@ -160,6 +160,23 @@ export class CarShell {
     return m;
   }
 
+  /** Cylinder pointing along z (forward): lamps, lenses, exhausts. */
+  cylZ(r: number, h: number, seg: number, mat: THREE.Material, x: number, y: number, z: number) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat);
+    m.rotation.x = Math.PI / 2;
+    m.position.set(x, y, z);
+    this.car.add(m);
+    return m;
+  }
+
+  /** Flat torus facing forward: lamp bezels and pod rims. */
+  torusZ(r: number, tube: number, seg: number, mat: THREE.Material, x: number, y: number, z: number) {
+    const m = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 4, seg), mat);
+    m.position.set(x, y, z);
+    this.car.add(m);
+    return m;
+  }
+
   beam(a: THREE.Vector3, b: THREE.Vector3, t: number, mat: THREE.Material) {
     const d = new THREE.Vector3().subVectors(b, a);
     const m = new THREE.Mesh(new THREE.BoxGeometry(t, d.length(), t), mat);
