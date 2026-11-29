@@ -136,22 +136,23 @@ test('two wishes written in the same millisecond still have one order', () => {
 
 test('a vote lands once per account and the second click takes it back', () => {
   const { store } = tempStore();
-  // the competition's gate: both voters hold a top-10 time, and neither owns
-  // the map (carol does), so every weight below is the plain 1x the test reads
+  // the competition's gate: both voters hold a top-10 time, and carol leads
+  // the map, so the weights below are the F1 podium points each rank earns —
+  // alice is 2nd (4x) and bob 3rd (3x), one floor vote already inside
   store.submitTime(carol, 9_000, 'coast');
   store.submitTime(alice, 10_000, 'coast');
   store.submitTime(bob, 11_000, 'coast');
   const req = store.addRequest(alice, 'a wish');
-  assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 1, voted: true });
+  assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 4, voted: true });
   // same account again: this is a toggle, not a second vote
   assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 0, voted: false });
   // a different account is a different vote
-  assert.deepEqual(store.voteRequest(bob, req.id), { id: req.id, votes: 1, voted: true });
-  assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 2, voted: true });
+  assert.deepEqual(store.voteRequest(bob, req.id), { id: req.id, votes: 3, voted: true });
+  assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 7, voted: true });
   // the stored vote is an entry now: who, and the weight the server gave it
   assert.deepEqual(store.listRequests()[0].votes, [
-    { userId: bob.id, weight: 1 },
-    { userId: alice.id, weight: 1 },
+    { userId: bob.id, weight: 3 },
+    { userId: alice.id, weight: 4 },
   ]);
   store.close();
 });
@@ -173,16 +174,16 @@ test('voting for a request that is not there is a 404', () => {
 
 test('wishes and votes survive a reload of the db', () => {
   const { file, store } = tempStore();
-  store.submitTime(carol, 9_000, 'coast');  // carol owns the map, not the voter
+  store.submitTime(carol, 9_000, 'coast');  // carol leads the map
   store.submitTime(alice, 10_000, 'coast');
-  store.submitTime(bob, 11_000, 'coast');  // the voter clears the top-10 gate, owning nothing: 1x
+  store.submitTime(bob, 11_000, 'coast');  // the voter is 3rd: F1 points make it a 3x
   const req = store.addRequest(alice, 'keep me');
   store.voteRequest(bob, req.id);
   store.flush();
   const reloaded = reopen(file);
   const [row] = reloaded.listRequests();
   assert.equal(row.text, 'keep me');
-  assert.deepEqual(row.votes, [{ userId: bob.id, weight: 1 }]);
+  assert.deepEqual(row.votes, [{ userId: bob.id, weight: 3 }]);
   // the toggle still knows this account already voted
   assert.deepEqual(reloaded.voteRequest(bob, req.id), { id: req.id, votes: 0, voted: false });
   store.close();
@@ -192,41 +193,42 @@ test('wishes and votes survive a reload of the db', () => {
 /* ---------------------------------------------------- weighted votes */
 
 /** A store with seeded drivers so the weight matrix has real leaderboards to
- *  read: `alice` holds rank 1 on a single map, `bob` on two maps, the two
- *  carols-of-the-world on none. Weights come from the stored best times,
- *  never from a claim. */
+ *  read: `alice` stands rank 1 on one map, `bob` rank 1 on two, `carol` and
+ *  `dave` rank 2 on theirs. Weights come from the stored best times, never
+ *  from a claim. */
 function weightedStore() {
   const { store } = tempStore();
   store.submitTime(alice, 10_000, 'coast');               // alice: rank 1 on coast only
   store.submitTime(bob, 8_000, 'alpine');                 // bob: rank 1 on alpine + sakura
   store.submitTime(bob, 9_000, 'sakura');
-  store.submitTime(carol, 30_000, 'coast');              // carol: on the board, never rank 1
-  store.submitTime(dave, 30_000, 'sakura');               // dave: same, another map
+  store.submitTime(carol, 30_000, 'coast');              // carol: rank 2 on coast
+  store.submitTime(dave, 30_000, 'sakura');               // dave: rank 2 on sakura
   return { store, carol, dave };
 }
 
-test('vote weight is 2^(maps where you are rank 1), 1x with none', () => {
+test('vote weight is 1 plus F1 podium points: 1st is 4, 2nd is 3, 3rd is 2', () => {
   const { store, carol, dave } = weightedStore();
-  assert.equal(store.mapsOwnedBy(bob.id), 2);
-  assert.equal(store.voteWeight(alice.id), 2);   // one map owned: 2x
-  assert.equal(store.voteWeight(bob.id), 4);     // two maps owned: 4x
-  assert.equal(store.voteWeight(carol.id), 1);   // on boards, never rank 1: 1x
-  assert.equal(store.voteWeight(dave.id), 1);    // same, another map
-  assert.equal(store.voteWeight('u-nobody'), 1); // never drove: 1x
+  assert.equal(store.podiumPoints(alice.id), 4);  // one map led
+  assert.equal(store.podiumPoints(bob.id), 8);    // two maps led
+  assert.equal(store.voteWeight(alice.id), 5);   // 1 + 4
+  assert.equal(store.voteWeight(bob.id), 9);      // 1 + 8
+  assert.equal(store.voteWeight(carol.id), 4);    // rank 2 somewhere: 1 + 3
+  assert.equal(store.voteWeight(dave.id), 4);     // same, another map
+  assert.equal(store.voteWeight('u-nobody'), 1);  // never drove: the floor
   store.close();
 });
 
 test('a weighted vote lands as its full weight and the toggle takes all of it back', () => {
   const { store, carol } = weightedStore();
   const req = store.addRequest(alice, 'weighted wish');
-  store.voteRequest(carol, req.id);                        // 1x
-  assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 3, voted: true });   // +2
-  assert.deepEqual(store.voteRequest(bob, req.id), { id: req.id, votes: 7, voted: true });    // +4
+  store.voteRequest(carol, req.id);                        // 4x
+  assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 9, voted: true });   // +5
+  assert.deepEqual(store.voteRequest(bob, req.id), { id: req.id, votes: 18, voted: true });    // +9
   // second click on the same account: the toggle takes the whole weight out
-  assert.deepEqual(store.voteRequest(bob, req.id), { id: req.id, votes: 3, voted: false });    // -4
-  assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 1, voted: false }); // -2
+  assert.deepEqual(store.voteRequest(bob, req.id), { id: req.id, votes: 9, voted: false });    // -9
+  assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 4, voted: false });   // -5
   // and puts the whole weight back in again
-  assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 3, voted: true });
+  assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 9, voted: true });
   store.close();
 });
 
@@ -234,43 +236,43 @@ test('the board sorts and sums by weighted votes', () => {
   const { store, carol } = weightedStore();
   const plain = store.addRequest(alice, 'plain wish');
   const heavy = store.addRequest(bob, 'heavy wish');
-  store.voteRequest(carol, plain.id);              // 1
-  store.voteRequest(bob, heavy.id);                // 4
+  store.voteRequest(carol, plain.id);              // 4
+  store.voteRequest(bob, heavy.id);                // 9
   assert.deepEqual(store.listRequests().map((r) => r.text), ['heavy wish', 'plain wish']);
   // the entries keep who voted with what, the API sums them for the rows
   const [top] = store.listRequests();
-  assert.deepEqual(top.votes, [{ userId: bob.id, weight: 4 }]);
+  assert.deepEqual(top.votes, [{ userId: bob.id, weight: 9 }]);
   store.close();
 });
 
 test('weight is recomputed at vote time: a rank lost after voting does not rewrite the vote', () => {
   const { store } = weightedStore();
   const req = store.addRequest(bob, 'rank moves wish');
-  // alice owns the coast at 10s: her vote lands as 2x
-  assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 2, voted: true });
-  // then dave takes the coast off her — the vote already cast keeps its 2
+  // alice leads the coast at 10s: her vote lands as 5x (1 + rank-1 4)
+  assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 5, voted: true });
+  // then dave takes the coast off her — the vote already cast keeps its 5
   store.submitTime({ id: 'u-dave', username: 'dave' }, 5_000, 'coast');
-  assert.equal(store.voteWeight(alice.id), 1);
-  assert.deepEqual(store.listRequests()[0].votes, [{ userId: alice.id, weight: 2 }]);
-  // the toggle still takes the full 2 out, and the next vote lands as 1
+  assert.equal(store.voteWeight(alice.id), 4);    // rank 2 now: 1 + 3
+  assert.deepEqual(store.listRequests()[0].votes, [{ userId: alice.id, weight: 5 }]);
+  // the toggle still takes the full 5 out, and the next vote lands as 4
   assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 0, voted: false });
-  assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 1, voted: true });
+  assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 4, voted: true });
   store.close();
 });
 
-test('owning every map caps the weight at 32, and a sixth map does not lift it', () => {
+test('leading every map caps the weight at 21, and a sixth map does not lift it', () => {
   const { store, carol } = weightedStore();
   const everyone = { id: 'u-everyone', username: 'everyone' };
   for (const map of ['coast', 'alpine', 'sakura', 'mesa', 'interlagos']) {
     store.submitTime(everyone, 1_000, map);
   }
-  assert.equal(store.mapsOwnedBy(everyone.id), 5);
-  assert.equal(store.voteWeight(everyone.id), VOTE_WEIGHT_CAP);
+  assert.equal(store.podiumPoints(everyone.id), 20);   // 4 points x five maps
+  assert.equal(store.voteWeight(everyone.id), VOTE_WEIGHT_CAP);   // 1 + 20, the all-gold cap
   // a sixth map some day: the cap is a rule, not an observation
   store.submitTime(everyone, 1_000, 'night');
   assert.equal(store.voteWeight(everyone.id), VOTE_WEIGHT_CAP);
   const req = store.addRequest(carol, 'cap wish');
-  assert.deepEqual(store.voteRequest(everyone, req.id), { id: req.id, votes: 32, voted: true });
+  assert.deepEqual(store.voteRequest(everyone, req.id), { id: req.id, votes: VOTE_WEIGHT_CAP, voted: true });
   store.close();
 });
 
@@ -280,7 +282,7 @@ test('an api layer weight above the cap is clamped, and a bad one falls back to 
   // the api passes its own math; nonsense from a caller can only shrink to it
   assert.equal(store.voteRequest(alice, req.id, 999).votes, VOTE_WEIGHT_CAP);
   assert.equal(store.voteRequest(alice, req.id).votes, 0);   // toggle off
-  assert.equal(store.voteRequest(alice, req.id, 0).votes, 2);  // 0 is not a weight: leaderboard
+  assert.equal(store.voteRequest(alice, req.id, 0).votes, 5);  // 0 is not a weight: leaderboard
   store.close();
 });
 
@@ -341,7 +343,7 @@ test('one feature request per account: the second is refused, other accounts wri
 test('the vote cap: three active votes, the fourth refused, un-voting frees the slot', () => {
   const { store } = tempStore();
   assert.equal(VOTE_SLOTS, 3);
-  store.submitTime(alice, 10_000, 'coast');      // alice may vote
+  store.submitTime(alice, 10_000, 'coast');      // alice leads the only map: 5x
   const r1 = store.addRequest(bob, 'wish one');
   const r2 = store.addRequest(carol, 'wish two');
   const r3 = store.addRequest(dave, 'wish three');
@@ -355,7 +357,7 @@ test('the vote cap: three active votes, the fourth refused, un-voting frees the 
   );
   // taking one back frees the slot for the fourth
   assert.deepEqual(store.voteRequest(alice, r2.id), { id: r2.id, votes: 0, voted: false });
-  assert.deepEqual(store.voteRequest(alice, r4.id), { id: r4.id, votes: 2, voted: true });
+  assert.deepEqual(store.voteRequest(alice, r4.id), { id: r4.id, votes: 5, voted: true });
   store.close();
 });
 
@@ -393,9 +395,9 @@ test('the deadline: after Monday 2pm AEDT no new wishes and no new votes, the bo
   assert.equal(competitionEnded(DURING), false);
   assert.equal(competitionEnded(AFTER), true);
   store.submitTime(alice, 10_000, 'coast');   // alice is top-10: eligible
-  store.submitTime(bob, 8_000, 'coast');       // bob owns the coast: weight 2
+  store.submitTime(bob, 8_000, 'coast');       // bob leads the coast: 1 + 4 = 5x
   const req = store.addRequest(alice, 'a wish before the end');
-  assert.deepEqual(store.voteRequest(bob, req.id), { id: req.id, votes: 2, voted: true });
+  assert.deepEqual(store.voteRequest(bob, req.id), { id: req.id, votes: 5, voted: true });
   // the clock moves past the deadline
   store.now = () => AFTER;
   // a new wish is refused — even a first one from a new account
@@ -411,6 +413,6 @@ test('the deadline: after Monday 2pm AEDT no new wishes and no new votes, the bo
   // the board itself is still readable, votes and all
   const [row] = store.listRequests();
   assert.equal(row.text, 'a wish before the end');
-  assert.deepEqual(row.votes, [{ userId: bob.id, weight: 2 }]);
+  assert.deepEqual(row.votes, [{ userId: bob.id, weight: 5 }]);
   store.close();
 });

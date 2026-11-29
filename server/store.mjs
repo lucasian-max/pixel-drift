@@ -32,10 +32,11 @@ export const FEATURES_DEFAULT_OFF = ['botguard', 'requests'];
 export const REQUEST_TEXT_MIN = 2;
 export const REQUEST_TEXT_MAX = 80;
 
-/** The owner's vote system: a vote weighs 2^(maps where you are rank 1),
- *  capped at 32 for owning all five. The cap is a rule, not an observation —
- *  a sixth circuit some day must not hand out 64. */
-export const VOTE_WEIGHT_CAP = 32;
+/** The owner's vote system, F1-style: a vote weighs 1 plus podium points —
+ *  rank 1 on a map is 4, rank 2 is 3, rank 3 is 2 — summed across every
+ *  circuit. The cap is the all-gold five-map 21: a rule, not an observation —
+ *  a sixth circuit some day must not hand out more than the boards promised. */
+export const VOTE_WEIGHT_CAP = 21;
 
 /* ---- the feature competition (temporary: delete this block at submission) -
    The owner's announcement, enforced here rather than trusted from clients:
@@ -607,25 +608,33 @@ export class Store {
     return n;
   }
 
-  /** How many maps this player is rank 1 on, read straight off the
-      leaderboard at the moment someone asks. Rank lost later re-prices the
-      next vote; it never rewrites one already cast. */
-  mapsOwnedBy(userId) {
-    const best = new Map(); // map -> its rank-1 time
+  /** This player's F1 podium points, read straight off the leaderboards at
+      the moment someone asks: rank 1 on a map is 4, rank 2 is 3, rank 3 is
+      2, summed across every circuit. A rank lost later re-prices the next
+      vote; it never rewrites one already cast. */
+  podiumPoints(userId) {
+    const best = new Map(); // map -> this user's best time on it
     for (const t of this.db.times) {
+      if (t.userId !== userId) continue;
       const cur = best.get(t.map);
       if (!cur || t.ms < cur.ms) best.set(t.map, t);
     }
-    let owned = 0;
-    for (const t of best.values()) if (t.userId === userId) owned++;
-    return owned;
+    let points = 0;
+    for (const t of best.values()) {
+      const rank = this.db.times.filter((o) => o.map === t.map && o.ms < t.ms).length + 1;
+      if (rank === 1) points += 4;
+      else if (rank === 2) points += 3;
+      else if (rank === 3) points += 2;
+    }
+    return points;
   }
 
-  /** This account's vote weight: 2^rank-1-maps, capped at VOTE_WEIGHT_CAP.
-      No maps owned — or an unknown account — is 1, exactly the vote the
-      board always counted. */
+  /** This account's vote weight: one vote for anyone the gate lets in, plus
+      the podium points earned on the boards, capped at VOTE_WEIGHT_CAP. No
+      podiums — or an unknown account — is 1, exactly the vote the board
+      always counted. */
   voteWeight(userId) {
-    return Math.min(VOTE_WEIGHT_CAP, 2 ** this.mapsOwnedBy(userId));
+    return Math.min(VOTE_WEIGHT_CAP, 1 + this.podiumPoints(userId));
   }
 
   /** The board in display order: most votes first, newest first inside a tie.
