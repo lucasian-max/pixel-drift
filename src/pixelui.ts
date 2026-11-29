@@ -699,7 +699,7 @@ export class PixelUI {
     pxRect(c, mx, my, ms, ms, SLAB);
     pxBorder(c, mx, my, ms, ms, LINE);
     this.drawMap(car, mx + 5, my + 5, ms - 10, mapAccent(state.maps?.[state.mapIndex ?? 0]?.id));
-    while (stage.length > 1 && Math.ceil(c.measureText(stage).width) > ms - 10) stage = stage.slice(0, -1);
+    stage = this.fit(stage, ms - 10, 8, 700);
     pxRect(c, mx, my + ms + 6, ms, 14, CREAM);
     this.text(stage, mx + ms / 2, my + ms + 8, { size: 8, weight: 700, color: INK, align: "center" });
 
@@ -1028,11 +1028,16 @@ export class PixelUI {
        where the car's rear bumper used to be cut off at a short board */
     this.garageBandTop = by;
 
-    const rLabelX = compact ? 14 : 18;
-    const rBarX = compact ? 66 : 78;
-    const rSegW = compact ? 4 : 6;
+    /* the ratings keep their ten segments at every board: the whole point of
+       the column is that 6 and 7 read apart, so the segments narrow instead of
+       the count. A 400-wide board (800x600 at 2x) has room for them only at
+       3 px a segment — before the integer scale it had 480 and never noticed */
+    const narrow = w < 440;
+    const rLabelX = narrow ? 10 : compact ? 14 : 18;
+    const rBarX = narrow ? 60 : compact ? 66 : 78;
+    const rSegW = narrow ? 3 : compact ? 4 : 6;
     const rEdge = rBarX + 10 * (rSegW + 1) + 22;
-    const ratings = rows.length > 0 && cx - 34 - rEdge - 6 >= 40;
+    const ratings = rows.length > 0 && cx - 34 - rEdge - 6 >= (narrow ? 24 : 40);
     const maxHalf = ratings ? cx - 34 - (rEdge + 6) : Math.round((w - 96) / 2);
 
     let nameSize = 16;
