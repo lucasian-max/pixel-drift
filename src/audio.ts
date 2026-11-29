@@ -1,12 +1,12 @@
 /* Pixel Drift's audio numbers, as data.
  *
- * Everything the synth plays is described here first: the per-car engine
- * voices (each car's idle, stop and harmonic stack), the low wide tyre scrub,
- * the layered impacts, and the note sequences the power stingers play. The
- * mix is the engine under the powers, with the scrub and the hits as the
- * physics the driver feels. sound.ts does nothing but wire nodes and push
- * these numbers into them, which means the tuning can be read, reviewed and
- * tested without a speaker.
+ * Everything the game plays is described here first: the per-car engine
+ * voices (each one a stack of partials over a firing note, tuned per car and
+ * capped in the midrange), the low wide tyre scrub, the layered impacts, and
+ * the note sequences the power stingers play. The mix is the engine under the
+ * powers, with the scrub and the hits as the physics the driver feels.
+ * sound.ts does nothing but wire nodes and push these numbers into them,
+ * which means the tuning can be read, reviewed and tested without a speaker.
  *
  * Pure: no AudioContext, no window, no side effects. scripts/audio.check.mjs
  * holds that line.
@@ -56,48 +56,25 @@ export const revsOf = (frac: number, v: EngineVoice) =>
 /** a four-stroke crank, in hertz: revolutions per minute over sixty */
 export const crankHz = (revs: number) => revs / 60;
 
-export interface OrderSpec {
-  /** multiple of the crank frequency. Half-integer orders exist because a
-      four-stroke fires once every two revolutions */
-  readonly order: number;
-  readonly type: Wave;
-  /** full-throttle level of this partial */
-  readonly gain: number;
-  /** how much of this partial only exists under load, 0..1 */
-  readonly load: number;
-  /** partials that fade in with revs (the bright ones) rather than sit at idle */
-  readonly withRevs: number;
-}
-
-/** the extra partial at the top of the box: a shimmer (Pearl) or a gear whine
- *  (Dune). The order is where it sits against the crank; a non-integer order
- *  reads as mesh and body noise rather than as a valve event. */
-export interface HighSpec {
+/**
+ * One partial of the generic engine: an oscillator at a multiple of the
+ * car's firing note. The orders are kept low and the gains decaying, so the
+ * whole voice lives in the midrange — the character comes from the waveform
+ * mix (smooth triangles, rough saws, a half-order lope), never from
+ * brightness.
+ */
+export interface StackSpec {
+  /** the partial's frequency, in multiples of the firing note */
   readonly order: number;
   readonly type: Wave;
   readonly gain: number;
-  /** the fraction of a gearband it starts to appear at, 0..1 */
-  readonly from: number;
-  /** seconds to open and close: a slow bloom is a shimmer, a tight one is mesh */
-  readonly bloom: number;
 }
 
-/** a turbo. The whistle needs sustained throttle to wind up and lets go when
- *  the throttle shuts, which is where the wastegate flutter and the anti-lag
- *  crackle come from. */
-export interface TurboSpec {
-  /** hertz at rest, before it spools */
-  readonly from: number;
-  /** hertz fully spooled */
-  readonly to: number;
-  /** how narrow the whistle is — a whistle, never a hiss */
-  readonly q: number;
-  /** its level against the engine's */
-  readonly gain: number;
-  /** seconds of sustained throttle to reach full boost */
-  readonly spool: number;
-  /** seconds off the throttle to lose it again */
-  readonly bleed: number;
+/** the wastegate, as an off-throttle event only: the bark and the anti-lag
+ *  ticks when the throttle shuts. There is deliberately no sustained
+ *  whistle — the owner hears one as a squeal, so the boost itself is silent
+ *  and only its release speaks. */
+export interface WastegateSpec {
   /** hertz the wastegate barks at when the throttle shuts */
   readonly flutter: number;
   /** peak gain of one overrun crackle */
@@ -112,10 +89,9 @@ export interface LimiterSpec {
   readonly depth: number;
 }
 
-/** Everything a car does around its note. The harmonic stack above is the
- *  pitch; this is the identity: the air it breathes, the limiter, the whistle
- *  or the whine on top, what it does when the throttle shuts, and how its tyres
- *  and its sheet metal sound. */
+/** Everything a car does around its note. The stack above is the pitch; this
+ *  is the identity: the air it breathes, the limiter, what it does when the
+ *  throttle shuts, and how its tyres and its sheet metal sound. */
 export interface VoiceCharacter {
   /** intake and exhaust air: a level multiplier on the shared hiss band, and a
    *  hertz offset — positive is a bright intake, negative a deep exhaust */
@@ -124,13 +100,9 @@ export interface VoiceCharacter {
   /** how far the filter sits from the shared curve: the pearl opens up, the
    *  truck stays dark */
   readonly cutoffHz: number;
-  /** the 0.5-order knock's extra weight under load — torque, heard */
-  readonly knock: number;
   readonly limiter: LimiterSpec;
-  /** null for a car with no turbo */
-  readonly turbo: TurboSpec | null;
-  /** null for a car with nothing on top */
-  readonly high: HighSpec | null;
+  /** null for a car with no wastegate to bark */
+  readonly wastegate: WastegateSpec | null;
   /** how hard the off-throttle texture lands; 0 is a car with none at all */
   readonly lift: number;
   /** tyre scrub: a hertz offset, a Q offset, and a level multiplier */
@@ -139,94 +111,93 @@ export interface VoiceCharacter {
   readonly thud: { readonly hz: number; readonly level: number };
 }
 
-/** one car's engine: its idle, its stop, and the harmonic stack that gives it a
- *  voice. The gear bands are shared (the HUD owns them), so what differs per
- *  car is the character: where the note starts, where it stops, which partials
- *  shout, and everything in its VoiceCharacter. */
+/** one car's engine: its idle, its stop, the firing note's voice, and the
+ *  partials that give it a body. The gear bands are shared (the HUD owns
+ *  them), so what differs per car is the character: where the note starts,
+ *  where it stops, and how the generic engine is coloured. */
 export interface EngineVoice {
   readonly idle: number;
   readonly redline: number;
-  readonly orders: readonly OrderSpec[];
+  /** the firing note, in multiples of the crank: how many firing events the
+   *  ear hears per crank turn — more cylinders, higher voice */
+  readonly fire: number;
+  /** the partials over the firing note, lowest first */
+  readonly stack: readonly StackSpec[];
   readonly character: VoiceCharacter;
 }
 
-/* PEARL GT — the smooth screamer: evens forward, sine and triangle, so the
-   note climbs without a snarl and sings at the top of the box. Its air is
-   bright, its limiter is a sung warble rather than a cut, and the last fifth of
-   every band blooms into a high shimmer. Nothing happens off the throttle:
-   a clean engine has nothing to burble. */
+/* PEARL GT — the smooth six: a high-revving voice that stays civil. The
+   firing note sits higher than the other two (a six hears more events per
+   turn), and the stack is all triangles and sines — the brightness of a
+   saw is deliberately absent, so the pearl wails without ever rasping.
+   Its air is the brightest of the three and its limiter is a sung warble
+   rather than a cut. Nothing happens off the throttle: a clean engine has
+   nothing to burble. */
 const PEARL_ENGINE: EngineVoice = {
-  idle: 1000, redline: 7800,
+  idle: 1000, redline: 7800, fire: 2.6,
   character: {
-    intake: 1.18, intakeHz: 190, cutoffHz: 180, knock: 0.15,
+    intake: 1.18, intakeHz: 40, cutoffHz: 180,
     limiter: { wave: 'sine', hz: 17, depth: 0.20 },
-    turbo: null,
-    high: { order: 12, type: 'sine', gain: 0.035, from: 0.78, bloom: 0.16 },
+    wastegate: null,
     lift: 0,
     scrub: { hz: 40, q: 0.18, level: 0.92 },
     thud: { hz: 1.0, level: 1.0 },
   },
-  orders: [
-    { order: 0.5, type: 'sine', gain: 0.07, load: 0.0, withRevs: 0 },
-    { order: 1, type: 'sine', gain: 0.10, load: 0.0, withRevs: 0 },
-    { order: 2, type: 'sine', gain: 0.22, load: 0.15, withRevs: 0 },
-    { order: 3, type: 'triangle', gain: 0.08, load: 0.5, withRevs: 0.5 },
-    { order: 4, type: 'sine', gain: 0.15, load: 0.45, withRevs: 0.5 },
-    { order: 6, type: 'triangle', gain: 0.10, load: 0.4, withRevs: 0.75 },
-    { order: 8, type: 'sine', gain: 0.05, load: 0.55, withRevs: 0.9 },
+  stack: [
+    { order: 1, type: 'triangle', gain: 0.45 },
+    { order: 2, type: 'triangle', gain: 0.34 },
+    { order: 3, type: 'triangle', gain: 0.18 },
+    { order: 4, type: 'sine', gain: 0.10 },
   ],
 };
 
-/* GROUP B — the rally grumble: strong half-orders for the lope, sawtooth mid,
-   and it stops early because a Group B engine is all midrange. The turbo is the
-   identity: a narrow whistle that needs half a second of throttle to spool, a
-   wastegate bark when it shuts, and a few dry anti-lag ticks behind it. The
-   limiter here is a hard cut, because a Group B car is not polite about it. */
+/* GROUP B — the rally bark, rebuilt from zero after the owner heard a squeal
+   where the turbo whistle used to be: there is no whistle now, sustained or
+   otherwise, and there will not be one — boost is silent and only its
+   release speaks (the wastegate bark and a few dry anti-lag ticks on the
+   shut). The voice itself is saws over a soft triangle lope, darker than
+   before: the filter sits 120 Hz under the shared curve, the top partial is
+   a sine so nothing above it sings, and the whole thing peaks under
+   three-quarters of a kilohertz at the very stop. Rough, low, and quiet
+   about its boost — midrange and menace. */
 const GROUPB_ENGINE: EngineVoice = {
-  idle: 850, redline: 6600,
+  idle: 850, redline: 6600, fire: 2.0,
   character: {
-    intake: 0.86, intakeHz: -70, cutoffHz: 0, knock: 0.5,
+    intake: 0.86, intakeHz: -200, cutoffHz: -120,
     limiter: { wave: 'square', hz: 34, depth: 0.5 },
-    turbo: { from: 1750, to: 4600, q: 7, gain: 0.075, spool: 0.55, bleed: 0.35, flutter: 1150, crackle: 0.09 },
-    high: null,
+    wastegate: { flutter: 800, crackle: 0.09 },
     lift: 1,
     scrub: { hz: -25, q: -0.15, level: 1.15 },
     thud: { hz: 0.90, level: 1.05 },
   },
-  orders: [
-    { order: 0.5, type: 'sawtooth', gain: 0.14, load: 0.0, withRevs: 0 },
-    { order: 1, type: 'sawtooth', gain: 0.17, load: 0.0, withRevs: 0 },
-    { order: 1.5, type: 'square', gain: 0.06, load: 0.6, withRevs: 0.3 },
-    { order: 2, type: 'sawtooth', gain: 0.22, load: 0.3, withRevs: 0 },
-    { order: 3, type: 'square', gain: 0.12, load: 0.7, withRevs: 0.6 },
-    { order: 4, type: 'sawtooth', gain: 0.14, load: 0.5, withRevs: 0.6 },
-    { order: 6, type: 'square', gain: 0.05, load: 0.5, withRevs: 0.8 },
+  stack: [
+    { order: 0.5, type: 'triangle', gain: 0.20 },
+    { order: 1, type: 'sawtooth', gain: 0.40 },
+    { order: 2, type: 'sawtooth', gain: 0.22 },
+    { order: 3, type: 'sine', gain: 0.08 },
   ],
 };
 
-/* DUNE RUNNER — the torque truck: the low orders dominate, the note barely
-   bothers with the bright ones, and it stops lowest of the three. The knock is
-   its voice — the 0.5 order swells hardest under load — with a mechanical whine
-   at a high mesh order over it and the darkest filter of the three, so it feels
-   like torque rather than revs. */
+/* DUNE RUNNER — the torque truck: the lowest firing note of the three and the
+   heaviest half-order lope, a sine so the big engine rocks instead of
+   buzzing. The stack's top order is a quiet triangle — the truck's voice is
+   the bottom of it. The filter is the darkest of the three, so it feels like
+   torque rather than revs. */
 const DUNE_ENGINE: EngineVoice = {
-  idle: 750, redline: 5800,
+  idle: 750, redline: 5800, fire: 1.8,
   character: {
-    intake: 1.05, intakeHz: -150, cutoffHz: -140, knock: 1.4,
+    intake: 1.05, intakeHz: -260, cutoffHz: -140,
     limiter: { wave: 'square', hz: 22, depth: 0.34 },
-    turbo: null,
-    high: { order: 11.3, type: 'sine', gain: 0.05, from: 0.5, bloom: 0.05 },
+    wastegate: null,
     lift: 0.35,
     scrub: { hz: -75, q: -0.1, level: 1.05 },
     thud: { hz: 0.72, level: 1.22 },
   },
-  orders: [
-    { order: 0.5, type: 'triangle', gain: 0.18, load: 0.0, withRevs: 0 },
-    { order: 1, type: 'triangle', gain: 0.22, load: 0.0, withRevs: 0 },
-    { order: 2, type: 'triangle', gain: 0.20, load: 0.25, withRevs: 0 },
-    { order: 3, type: 'sawtooth', gain: 0.10, load: 0.55, withRevs: 0.5 },
-    { order: 4, type: 'triangle', gain: 0.08, load: 0.4, withRevs: 0.6 },
-    { order: 6, type: 'sawtooth', gain: 0.035, load: 0.5, withRevs: 0.85 },
+  stack: [
+    { order: 0.5, type: 'sine', gain: 0.28 },
+    { order: 1, type: 'sawtooth', gain: 0.46 },
+    { order: 2, type: 'sine', gain: 0.30 },
+    { order: 3, type: 'triangle', gain: 0.16 },
   ],
 };
 
@@ -240,39 +211,45 @@ export function engineVoice(variant: number): EngineVoice {
 
 /**
  * Where the lowpass sits. Off the throttle the note is a dull rumble; on it,
- * the filter opens and the bright partials above come through — the on-load /
- * off-load split that engine audio lives on.
+ * the filter opens and the top end comes through — the on-load / off-load
+ * split that engine audio lives on. The floor passes the stack's body at
+ * idle, and the top keeps every partial under ~1.6 kHz even at the stop: a
+ * saw stretched past that stops sounding like an engine and starts sounding
+ * like a buzzer, and the owner has ears.
  */
 export const engineCutoff = (frac: number, load: number) =>
-  240 + Math.max(0, Math.min(1, frac)) * 1900 + Math.max(0, Math.min(1, load)) * 700;
+  420 + Math.max(0, Math.min(1, frac)) * 550 + Math.max(0, Math.min(1, load)) * 560;
 
 /** the same curve, moved by the car: the pearl opens up, the truck stays dark */
 export const voiceCutoff = (v: EngineVoice, frac: number, load: number) =>
   Math.max(200, engineCutoff(frac, load) + v.character.cutoffHz);
 
-/** exhaust and induction: a band of noise over the notes, which is what gives
- *  the car presence on the small speakers most players actually use */
+/** exhaust and induction: a thin band of noise under the notes — company, not
+ *  a wash. The recordings carry their own air now, so this only adds a whisper
+ *  of presence for the small speakers, and it stays in the low mids where it
+ *  reads as breath rather than as a hiss over the engine */
 export const hissCentre = (frac: number, load: number) =>
-  460 + Math.max(0, Math.min(1, frac)) * 900 + Math.max(0, Math.min(1, load)) * 260;
+  400 + Math.max(0, Math.min(1, frac)) * 380 + Math.max(0, Math.min(1, load)) * 160;
 
 /** the shared air band, coloured by the car: a bright intake or a deep exhaust */
 export const voiceHissCentre = (v: EngineVoice, frac: number, load: number) =>
   Math.max(220, hissCentre(frac, load) + v.character.intakeHz);
 
-/** how many oscillators a car keeps running: its stack, plus its whistle or its
- *  top-end partial. The limiter's chop is shared by all three, so it is not
- *  counted here. */
-export const voiceOscillators = (v: EngineVoice) =>
-  v.orders.length + (v.character.turbo ? 1 : 0) + (v.character.high ? 1 : 0);
+/** the firing note, in hertz: the crank's own rate times the car's `fire`.
+ *  This is the fundamental the stack's partials sit on — a four-stroke's
+ *  events per crank turn, as the ear hears them */
+export const firingHz = (revs: number, v: EngineVoice) => crankHz(revs) * v.fire;
 
-/** engine level 0..1 of the master: idle is quiet, flat out and loaded is not.
- *  Held low on purpose: the mix is a quiet engine under the power stingers,
- *  and the car should never drown the game out. */
+/** engine level 0..1 of the master: the music is the company now, so the
+ *  engine sits a good third under where it used to — idle is a murmur,
+ *  flat out is a voice in the mix, and the powers stay the loudest thing
+ *  in the game */
 export const engineLevel = (kmh: number, throttle: number) =>
-  0.034 + Math.abs(throttle) * 0.030 + Math.min(1, kmh / 130) * 0.014;
+  0.032 + Math.abs(throttle) * 0.030 + Math.min(1, kmh / 130) * 0.016;
 
-/** the hiss layer's own level, as a share of the engine's */
-export const hissLevel = (load: number) => 0.28 + Math.max(0, Math.min(1, load)) * 0.34;
+/** the hiss layer's own level, as a share of the engine's: a fifth of it at
+ *  most, so the stack stays the voice and the band stays underneath */
+export const hissLevel = (load: number) => 0.10 + Math.max(0, Math.min(1, load)) * 0.12;
 
 /* ----------------------------------------------------------------- tyre scrub */
 
@@ -373,16 +350,16 @@ export function impactEvents(strength: number, variant = 0): Event[] {
 export function liftEvents(variant: number): Event[] {
   const ch = engineVoice(variant).character;
   if (ch.lift <= 0) return [];
-  const flutter = ch.turbo ? ch.turbo.flutter : 900;
+  const flutter = ch.wastegate ? ch.wastegate.flutter : 900;
   const out: Event[] = [
     noise(0, flutter, 1.4, 0.09, 0.11 * ch.lift, flutter * 0.55),
     noise(0.045, flutter * 0.6, 1.1, 0.07, 0.07 * ch.lift, flutter * 0.33, 0.9),
   ];
   // anti-lag: a few dry ticks behind the air, never a machine gun
-  if (ch.turbo) {
-    out.push(noise(0.10, flutter * 2.1, 2.2, 0.03, ch.turbo.crackle));
-    out.push(noise(0.19, flutter * 1.7, 2.4, 0.028, ch.turbo.crackle * 0.8));
-    out.push(noise(0.30, flutter * 2.4, 2.6, 0.025, ch.turbo.crackle * 0.62));
+  if (ch.wastegate) {
+    out.push(noise(0.10, flutter * 2.1, 2.2, 0.03, ch.wastegate.crackle));
+    out.push(noise(0.19, flutter * 1.7, 2.4, 0.028, ch.wastegate.crackle * 0.8));
+    out.push(noise(0.30, flutter * 2.4, 2.6, 0.025, ch.wastegate.crackle * 0.62));
   }
   return out;
 }
@@ -392,7 +369,7 @@ export function liftEvents(variant: number): Event[] {
 export function burbleEvents(variant: number): Event[] {
   const ch = engineVoice(variant).character;
   if (ch.lift <= 0) return [];
-  const centre = ch.turbo ? ch.turbo.flutter * 0.45 : 420;
+  const centre = ch.wastegate ? ch.wastegate.flutter * 0.45 : 420;
   return [noise(0, centre, 1.6, 0.06 + 0.02 * ch.lift, 0.05 * ch.lift, centre * 0.62, 0.85)];
 }
 

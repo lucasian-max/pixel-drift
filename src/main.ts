@@ -7,7 +7,7 @@ if (location.protocol === 'http:' && location.hostname !== 'localhost' && locati
 
 import { buildWorld, MAPS } from './world';
 import { createWormAimRing } from './wormFx';
-import { Music } from './music';
+import { Music, trackForMap } from './music';
 import { Car } from './car';
 import { CAR_NAMES } from './carModel';
 import { carStatRows } from './carStats';
@@ -963,11 +963,18 @@ async function boot() {
      finished world */
   if (covered) { PixelUI.checkerField(uiCanvas); ui.startCovered(); window.clearTimeout(curtainTimer); }
   const sound = new Sound();   // two voices: the engine and the powers
-  /* the music rides the sound's own bus (the mute key covers it) and shares
-     the same gesture unlock: nothing plays until the first key or click */
+  /* the music rides its own bus, past the master: SOUND off leaves the songs
+     playing, MUSIC off leaves the car talking, and it shares the same gesture
+     unlock — nothing plays until the first key or click */
   const music = new Music({ context: () => sound.context, destination: () => sound.musicBus });
+  /* every map brings its own music — the vibe of the place it is — and the
+     menu's house track covers a map that names none */
+  const mapTrack = trackForMap(mapId)?.id ?? 'chibi-ninja';
   const wakeAudio = () => {
     sound.wake();
+    /* the music only lives inside a race: leaving the map is silence, so the
+       keys unlock the context but only a running race starts the song */
+    if (running && !music.playing) void music.play(mapTrack);
   };
   window.addEventListener('pointerdown', wakeAudio);
   window.addEventListener('keydown', wakeAudio);
@@ -980,9 +987,6 @@ async function boot() {
   let acc = 0;   // fixed-step carry; declared before begin so skip can clear it
   const begin = () => {
     if (running) return;
-    /* chibi-ninja is the house track of the race: the one the loop trim was
-       cut for. It starts here and stops the moment the map is left */
-    if (!music.playing) void music.play('chibi-ninja');
     // never carry a queued F/C/V/X/R press or a stored boost into a new run
     input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
     input.consumeReset();
@@ -1004,6 +1008,8 @@ async function boot() {
     contestUp = false;   // the card is title furniture; it never rides into a race
     recorder.beginLap({ ...lapInfo(), launch: true });
     sound.start();
+    /* the race brings the music with it: the map's own track, from silence */
+    if (!music.playing) void music.play(mapTrack);
   };
 
   const gotoMapAbs = (i: number) => {
@@ -1286,7 +1292,7 @@ async function boot() {
       wishlist.open();
     } },
     { key: 'setting-sound', run: () => sound.toggleMute() },
-    // the music's own switch, beside the sound's: same row pattern, same bus
+    // the music's own switch, beside the sound's: same row pattern, two buses
     { key: 'setting-music', run: () => music.toggle() },
     { key: 'setting-ghost', run: () => {
       playerGhost = !playerGhost;
@@ -1655,7 +1661,9 @@ async function boot() {
     chase = false;
     acc = 0;
     input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
-    music.stop();              // the map is left: the track ends with it, instantly
+    /* leaving the map is silence: the song went with the race, so it stops
+       here and does not come back until the next one begins */
+    music.stop();
     tweenView(overview ? 96 : 14);
     void account.refresh(mapId);        // fresh board, like boot
   };
@@ -2122,7 +2130,9 @@ async function boot() {
        exactly there, and steps aside the moment there is no window */
     garageClip.place(ui.demoWindow, car.variant);
     garageBandTop = ui.garageBandTop;
-    sound.update(car, controls.throttle, input.paused || devFrozen);
+    /* off the map the car is silent too: no idle murmur under the title, the
+       same silent treatment a pause gets */
+    sound.update(car, controls.throttle, input.paused || devFrozen || !running);
   };
   frame();
   void sessionReady.then(async () => {
@@ -2148,7 +2158,7 @@ async function boot() {
   });
 
   (window as unknown as { game: unknown }).game = {
-    car, world, camera, renderer, scene, account, recorder, ui, sound,
+    car, world, camera, renderer, scene, account, recorder, ui, sound, music,
     get laps() { return laps; },
     get lapTime() { return lapTime; },
     get started() { return started; },
