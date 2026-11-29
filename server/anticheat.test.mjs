@@ -180,6 +180,24 @@ test('two marked placements at or past the cooldown pass', () => {
   assert.equal(v.summary.blinks, 2, v.reason);
 });
 
+test('two marked placements at the fastest in-game cadence pass', () => {
+  // DUNE RUNNER's cooldown is 8 s x the 0.90 power stat (powers.ts x
+  // carStats.ts) = 7.2 s, so a driver placing two tunnels back to back is
+  // legal play; the floor must take the lap, not refuse it. The marks sit
+  // 7.4 s apart on the trace clock (the placement jump covers the extra
+  // arc, same as the live game).
+  const jump = RULES.BLINK_MAX;
+  const lap = drive(30, { blinks: [{ at: REL(0.2) }, { at: REL(0.2) + 7.4 * 30 + jump }] });
+  const at = markTimes(lap.trace);
+  assert.equal(at.length, 2, `marks ${at}`);
+  const gap = Math.abs(at[1] - at[0]);
+  assert.ok(gap >= RULES.WORMHOLE_COOLDOWN * 1000, `gap ${gap} under the floor`);
+  assert.ok(gap < 9000, `gap ${gap} is the fast cadence, not the old floor`);
+  const v = validateLap('coast', lap.ms, lap.trace);
+  assert.equal(v.ok, true, v.reason);
+  assert.equal(v.summary.blinks, 2, v.reason);
+});
+
 test('an unmarked 14 m teleport fails', () => {
   // same geometry as a legal placement, but the frame carries no mark
   const lap = drive(30);
@@ -313,7 +331,7 @@ test('laps on circuits without trace data are refused', () => {
 test('rules keep the derived numbers honest', () => {
   assert.equal(RULES.MAX_SPEED, 72); // 32 hard clamp × 1.5 power × 1.5 headroom
   assert.equal(RULES.BLINK_MAX, 22);
-  assert.equal(RULES.WORMHOLE_COOLDOWN, 9);
+  assert.equal(RULES.WORMHOLE_COOLDOWN, 7); // under DUNE RUNNER's 7.2 s cadence
   assert.ok(!('BLINK_ANGLE' in RULES), 'aimed placements have no direction rule');
 });
 

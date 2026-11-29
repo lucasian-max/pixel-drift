@@ -44,7 +44,11 @@ const SPEED_HEADROOM = 1.5;  // slip, shoves and sampling jitter
 const MAX_SPEED = HARD_TOP * POWER_TOP_MULT * SPEED_HEADROOM; // 72 units/s
 
 const BLINK_MAX = 22;        // metres, TUNNEL placement radius (powers.ts)
-const WORMHOLE_COOLDOWN = 9; // seconds between WORMHOLE placements (powers.ts)
+// the fastest legal cadence is DUNE RUNNER's 8 s cooldown x the 0.90 power
+// stat (powers.ts x carStats.ts) = 7.2 s between placements; the floor sits
+// just under it because the check reads the sample *before* each mark, up to
+// one sampling period earlier than the placement itself
+const WORMHOLE_COOLDOWN = 7;
 // the client clamps a placement to BLINK_MAX and then lets collide() nudge the
 // car out of any barrier it landed against; a push-out may cross the promise
 // by a hair before the client walks it back onto the circle — one metre of
