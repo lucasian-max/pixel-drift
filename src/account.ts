@@ -409,7 +409,7 @@ export const account = {
     if (!this.user) return 0;      // they wait for a session that can carry them
     const list = readPending();
     if (!list.length) return 0;
-    const left: PendingLap[] = [];
+    const answered: PendingLap[] = [];   // laps this flush got a verdict for
     let landed = 0;
     for (const lap of list) {
       const r = await request<{ times?: TimeEntry[]; bests?: Record<string, number> }>('/api/times', 'POST', lap);
@@ -419,12 +419,21 @@ export const account = {
         // the response carries the board for the lap's own map: only take it
         // when that is the board on screen
         if (lap.map === this.map) this.times = r.body?.times ?? this.times;
+        answered.push(lap);
         continue;
       }
+      // a 401 means the session is dead, same verdict as submitLap; the laps
+      // stay queued for the next signed-in session
+      if (r.status === 401) this.user = null;
       // still no answer: keep it. An answered rejection is a finished lap.
-      if (r.status === 0 || r.status === 401 || r.status >= 500) left.push(lap);
+      if (r.status === 0 || r.status === 401 || r.status >= 500) continue;
+      answered.push(lap);
     }
-    writePending(left);
+    // write back by removal, not replacement: a lap queued while this flush's
+    // POSTs were in flight is in the store now, and a wholesale write of the
+    // flush's own survivors would drop it. Only the answered laps leave.
+    const done = new Set(answered.map((l) => JSON.stringify(l)));
+    writePending(readPending().filter((l) => !done.has(JSON.stringify(l))));
     return landed;
   },
 };

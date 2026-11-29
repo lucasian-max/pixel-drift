@@ -1,55 +1,51 @@
 import type { Car } from './car';
 import {
-  LIMITER_FRAC, POWER_LAND_EVENTS, burbleEvents, crankHz, engineLevel, engineVoice,
+  LIMITER_FRAC, POWER_LAND_EVENTS, burbleEvents, crankHz, engineLevel, engineVoice, firingHz,
   gearOf, hissLevel, impactEvents, liftEvents, revsOf, stingerFor,
   voiceCutoff, voiceHissCentre, voiceSquealCentre, voiceSquealQ,
 } from './audio';
-import type { EngineVoice, Event, OrderSpec } from './audio';
+import type { EngineVoice, Event, StackSpec } from './audio';
 
 /**
- * Pixel Drift's soundtrack: the cars, and the powers. No sampled engine — every
- * voice here is oscillators and one shared noise buffer, built on the first
- * input and then only ever retuned. The numbers it plays live in src/audio.ts;
- * this file is the wiring.
+ * Pixel Drift's soundtrack: the cars, and the powers. The engine is built, not
+ * borrowed: each car plays a small stack of oscillators over its firing
+ * note, low orders with decaying gains, so the voice lives in the midrange
+ * and never shrieks — smooth triangles for the pearl, rough saws and a
+ * half-order lope for the rally car, a heavy sine lope for the truck.
+ * Everything else is shared: the surfaces are one noise buffer, and the
+ * impacts and power stingers are one-shots rendered from the event tables.
+ * The numbers it plays live in src/audio.ts; this file is the wiring.
  *
- * Layout: the engine (a per-car harmonic stack through one lowpass, with a
- * limiter chop on top, plus whatever the car adds — a turbo whistle, a top-end
- * shimmer or whine, an off-throttle bark), and the tyre scrub run continuously
- * off the car's state; impacts and power stingers are one-shots rendered from
- * the event tables. Switching cars rebuilds the whole engine, so each of the
- * three has its own voice and nothing is shared but the filter curve and the
- * noise buffer. Master sits low and a compressor catches the frames where a
- * stinger and an impact land together. Music is not built here: it arrives as
- * its own module and plugs into musicBus, which is under the master, so the
- * mute key silences it too.
+ * Layout: the engine (the stack's oscillators into one lowpass, with a
+ * limiter chop on top and an off-throttle bark), and the tyre scrub runs
+ * continuously off the car's state. Switching cars rebuilds the whole engine,
+ * so each of the three has its own voice and nothing is shared but the
+ * filter curve and the noise buffer. Master sits low and a compressor
+ * catches the frames where a stinger and an impact land together. Music is
+ * not built here: it arrives as its own module and plugs into musicBus,
+ * which lands past the master on the pump — muting the sounds (the master)
+ * leaves the music playing, and the music's own switch is the music's.
  */
 export class Sound {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private pump!: DynamicsCompressorNode;
 
-  // engine: one oscillator per harmonic order, into one lowpass — rebuilt per car
+  // engine: the car's partials, each its own oscillator, into one lowpass —
+  // rebuilt per car
   private filter!: BiquadFilterNode;
   private engGain!: GainNode;
-  private orders: { osc: OscillatorNode; gain: GainNode; spec: OrderSpec }[] = [];
+  private stack: { osc: OscillatorNode; gain: GainNode; spec: StackSpec }[] = [];
   private limiterLfo!: OscillatorNode;
   private limiterDepth!: GainNode;
   private voice: EngineVoice = engineVoice(0);
   private voiceOf = -1;
-
-  // what the car adds on top of its stack: a turbo whistle, a high partial
-  private turboOsc: OscillatorNode | null = null;
-  private turboBp: BiquadFilterNode | null = null;
-  private turboGain: GainNode | null = null;
-  private highOsc: OscillatorNode | null = null;
-  private highGain: GainNode | null = null;
-  private spool = 0;         // 0..1, the turbo's wind-up
   private lastLoad = 0;      // last frame's throttle: the lift is a change, not a state
-  private lastT = -1;        // for the spool's rate of change
   private nextFlutter = 0;
   private nextBurble = 0;
 
-  // music plugs in here: under the master, so N mutes it with everything else
+  // music plugs in here: past the master, so the sound's mute is not the
+  // music's mute — two switches, two buses, one compressor
   private musicGain: GainNode | null = null;
 
   // surfaces
@@ -72,7 +68,8 @@ export class Sound {
    *  share the same unlock, so a first keypress starts both */
   get context() { return this.ctx; }
 
-  /** where music lands: under the master, so it mutes and mixes with the game */
+  /** where music lands: past the master, so the sound's mute is not the
+   *  music's mute — the two toggles are genuinely two things */
   get musicBus() { return this.musicGain; }
 
   /** An autostarted race (?skip, ?demo) builds the context with no user
@@ -101,17 +98,20 @@ export class Sound {
     this.pump.release.value = 0.18;
     this.master.connect(this.pump).connect(ctx.destination);
 
-    // music bus: the game's music module connects here, so it rides under the
-    // master's mute and level without the music code knowing about either
+    // music bus: the game's music module connects here. It lands on the
+    // pump, NOT the master — the master is the sound effects' own mute, and
+    // the owner's word is that sound off and music off are two different
+    // switches: muting the car leaves the songs playing. The 0.55 keeps the
+    // music at the level it had when it rode the master's volume.
     this.musicGain = ctx.createGain();
-    this.musicGain.gain.value = 1;
-    this.musicGain.connect(this.master);
+    this.musicGain.gain.value = 0.55;
+    this.musicGain.connect(this.pump);
 
     /* ---- engine ----------------------------------------------------------
-       Each order is its own oscillator, tuned to a multiple of the crank
-       frequency, and its own gain so the load/revs mix can move per partial.
-       One lowpass across the stack does the on-load/off-load timbre. The
-       stack itself is the car's: see buildEngine. */
+       Each order is its own oscillator, tuned to a multiple of the firing
+       note, and its own gain so the mix is per order. One lowpass across the
+       stack does the on-load/off-load timbre. The stack itself is the car's:
+       see buildEngine. */
     this.filter = ctx.createBiquadFilter();
     this.filter.type = 'lowpass';
     this.filter.frequency.value = voiceCutoff(engineVoice(0), 0, 0);
@@ -255,28 +255,18 @@ export class Sound {
       base: crankHz(revsOf(this.lastFrac, this.voice)),
       cutoff: this.filter ? this.filter.frequency.value : 0,
       limiter: this.limiterDepth ? this.limiterDepth.gain.value : 0,
-      spool: this.spool,
-      turbo: this.turboGain ? this.turboGain.gain.value : 0,
-      high: this.highGain ? this.highGain.gain.value : 0,
     };
   }
 
   /* ---------------------------------------------------------------- per frame */
 
-  /** build (or rebuild) the engine's oscillators for a car variant: each of
-      the three cars has its own stack and its own extras, so a car switch
-      swaps the whole voice rather than retuning one */
+  /** build (or rebuild) the engine for a car variant: each of the three cars
+   *  has its own stack, so a car switch swaps the whole voice rather than
+   *  retuning one */
   private buildEngine(variant: number) {
     const ctx = this.ctx;
     if (!ctx) return;
-    for (const o of this.orders) {
-      o.gain.gain.value = 0;
-      try { o.osc.stop(); } catch { /* already stopped */ }
-      o.osc.disconnect();
-      o.gain.disconnect();
-    }
-    this.orders.length = 0;
-    this.teardownExtras();
+    this.teardownStack();
     this.voice = engineVoice(variant);
     this.voiceOf = variant;
     // the limiter is one node for all three; only how it bites changes
@@ -284,67 +274,37 @@ export class Sound {
       this.limiterLfo.type = this.voice.character.limiter.wave;
       this.limiterLfo.frequency.value = this.voice.character.limiter.hz;
     }
-    for (const spec of this.voice.orders) {
-      const osc = ctx.createOscillator();
-      osc.type = spec.type;
-      osc.frequency.value = crankHz(revsOf(0, this.voice)) * spec.order;
-      const gain = ctx.createGain();
-      gain.gain.value = spec.gain * (1 - spec.load);
-      osc.connect(gain).connect(this.filter);
-      osc.start();
-      this.orders.push({ osc, gain, spec });
-    }
-    this.spool = 0;
     this.lastLoad = 0;
-    this.buildExtras();
+    this.buildStack();
   }
 
-  /** the car's own top end, built with the stack and silent until the car asks
-   *  for it: a turbo whistle through its own narrow band, or the high partial
-   *  that only opens at the top of a gearband */
-  private buildExtras() {
+  /** the car's voice: one oscillator per partial of its stack, each into its
+   *  own gain so the mix is per order, all into the engine's lowpass. A hair
+   *  of detune per partial so the stack beats gently against itself — the
+   *  wavering reads as machinery, not as math */
+  private buildStack() {
     const ctx = this.ctx;
     if (!ctx) return;
-    const ch = this.voice.character;
-    if (ch.turbo) {
-      const tr = ch.turbo;
-      this.turboOsc = ctx.createOscillator();
-      this.turboOsc.type = 'sine';
-      this.turboOsc.frequency.value = tr.from;
-      this.turboBp = ctx.createBiquadFilter();
-      this.turboBp.type = 'bandpass';
-      this.turboBp.frequency.value = tr.from;
-      this.turboBp.Q.value = tr.q;
-      this.turboGain = ctx.createGain();
-      this.turboGain.gain.value = 0;
-      this.turboOsc.connect(this.turboBp).connect(this.turboGain).connect(this.master);
-      this.turboOsc.start();
-    }
-    if (ch.high) {
-      this.highOsc = ctx.createOscillator();
-      this.highOsc.type = ch.high.type;
-      this.highOsc.frequency.value = crankHz(revsOf(0, this.voice)) * ch.high.order;
-      this.highGain = ctx.createGain();
-      this.highGain.gain.value = 0;
-      this.highOsc.connect(this.highGain).connect(this.master);
-      this.highOsc.start();
+    for (const spec of this.voice.stack) {
+      const osc = ctx.createOscillator();
+      osc.type = spec.type;
+      osc.frequency.value = firingHz(revsOf(0, this.voice), this.voice) * spec.order;
+      osc.detune.value = (Math.random() * 2 - 1) * 4;
+      const gain = ctx.createGain();
+      gain.gain.value = spec.gain;
+      osc.connect(gain).connect(this.filter);
+      osc.start();
+      this.stack.push({ osc, gain, spec });
     }
   }
 
-  private teardownExtras() {
-    for (const osc of [this.turboOsc, this.highOsc]) {
-      if (!osc) continue;
-      try { osc.stop(); } catch { /* already stopped */ }
-      osc.disconnect();
+  private teardownStack() {
+    for (const p of this.stack) {
+      try { p.osc.stop(); } catch { /* already stopped */ }
+      p.osc.disconnect();
+      p.gain.disconnect();
     }
-    this.turboBp?.disconnect();
-    this.turboGain?.disconnect();
-    this.highGain?.disconnect();
-    this.turboOsc = null;
-    this.turboBp = null;
-    this.turboGain = null;
-    this.highOsc = null;
-    this.highGain = null;
+    this.stack.length = 0;
   }
 
   update(car: Car, throttle: number, paused: boolean) {
@@ -363,20 +323,13 @@ export class Sound {
     const base = crankHz(revsOf(frac, this.voice));
     const load = paused ? 0 : Math.min(1, Math.abs(throttle));
     const ch = this.voice.character;
-    // frame time, for the turbo's wind-up: it is a rate, not a level
-    const dt = this.lastT < 0 ? 0 : Math.min(0.1, Math.max(0, t - this.lastT));
-    this.lastT = t;
 
-    /* engine: pitch follows the crank, each partial's level follows load and
-       revs, so the shift drops the note and closing the throttle dulls it. The
-       half-order knock gets a load boost of its own — that weight under the
-       throttle is what makes the truck feel like torque */
-    for (const o of this.orders) {
-      o.osc.frequency.setTargetAtTime(base * o.spec.order, t, 0.05);
-      const open = 1 - o.spec.load + o.spec.load * load;
-      const bright = 1 - o.spec.withRevs + o.spec.withRevs * frac;
-      const knock = o.spec.order === 0.5 ? 1 + ch.knock * load : 1;
-      o.gain.gain.setTargetAtTime(o.spec.gain * open * bright * knock, t, 0.08);
+    /* engine: the stack's partials all follow the same needle — the firing
+       note carries the pitch and every order is its multiple, so the whole
+       voice climbs as one engine, and the shift drops it as one */
+    const revs = revsOf(frac, this.voice);
+    for (const p of this.stack) {
+      p.osc.frequency.setTargetAtTime(firingHz(revs, this.voice) * p.spec.order, t, 0.05);
     }
     this.filter.frequency.setTargetAtTime(voiceCutoff(this.voice, frac, load), t, 0.08);
 
@@ -386,30 +339,6 @@ export class Sound {
     this.hiss.gain.setTargetAtTime(paused ? 0 : level * hissLevel(load) * ch.intake, t, 0.08);
     const onLimit = !paused && !reverse && frac > LIMITER_FRAC && load > 0.55;
     this.limiterDepth.gain.setTargetAtTime(onLimit ? level * ch.limiter.depth : 0, t, 0.02);
-
-    /* the top-end partial: nothing at the bottom of a band, opening as the
-       needle climbs past this car's threshold — a bloom on the pearl, a bite
-       on the truck */
-    if (ch.high && this.highOsc && this.highGain) {
-      const hi = ch.high;
-      this.highOsc.frequency.setTargetAtTime(base * hi.order, t, 0.05);
-      const room = Math.max(0.01, 1 - hi.from);
-      const on = Math.max(0, Math.min(1, (frac - hi.from) / room));
-      this.highGain.gain.setTargetAtTime(on * on * hi.gain * (paused ? 0 : 0.6 + 0.4 * load), t, hi.bloom);
-    }
-
-    /* the turbo: sustained throttle winds it up, a shut throttle lets it go.
-       The whistle rides the engine level so it can never sit on top of it */
-    if (ch.turbo && this.turboOsc && this.turboBp && this.turboGain) {
-      const tr = ch.turbo;
-      const held = !paused && load > 0.45 && kmh > 4;
-      this.spool = Math.max(0, Math.min(1, this.spool + dt * (held ? 1 / tr.spool : -1 / tr.bleed)));
-      const hz = tr.from + (tr.to - tr.from) * Math.pow(this.spool, 0.7);
-      this.turboOsc.frequency.setTargetAtTime(hz, t, 0.06);
-      this.turboBp.frequency.setTargetAtTime(hz, t, 0.06);
-      const air = 0.55 + 0.45 * Math.min(1, kmh / 60);
-      this.turboGain.gain.setTargetAtTime(this.spool * this.spool * tr.gain * air, t, 0.05);
-    }
 
     /* the throttle shutting is an event, not a state: the wastegate barks the
        moment it closes, and the overrun burbles after it. Both are throttled by
