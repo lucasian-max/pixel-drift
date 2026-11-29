@@ -106,22 +106,23 @@ test('the three cars are three identities, not one engine with three tunings', a
   const p = pearl.character, g = groupb.character, d = dune.character;
 
   // the pearl: smooth and airy, nothing off the throttle, and a limiter that sings
-  assert.equal(p.turbo, null, 'the pearl has no turbo');
+  assert.equal(p.wastegate, null, 'the pearl has no wastegate');
   assert.equal(p.lift, 0, 'a clean engine has nothing to burble');
   assert.equal(p.limiter.wave, 'sine', "the pearl's limiter sings rather than barks");
   assert.ok(p.limiter.depth < g.limiter.depth, 'and it is the gentlest chop of the three');
 
-  // the Group B: the turbo *is* the identity, and it barks when the throttle shuts
-  assert.ok(g.turbo, 'group B has a turbo');
-  assert.ok(g.turbo.q >= 5, 'a whistle, not a hiss');
-  assert.ok(g.turbo.to > g.turbo.from * 1.5, 'it spools up a long way');
-  assert.ok(g.turbo.spool >= 0.3, 'and needs sustained throttle to get there');
-  assert.ok(g.turbo.bleed < g.turbo.spool, 'losing boost is quicker than building it');
+  // the Group B: the wastegate is the identity — a bark and a few ticks when
+  // the throttle shuts. There is deliberately no sustained whistle anywhere:
+  // the owner hears one as a squeal, so boost is silent and only its release
+  // speaks
+  assert.ok(g.wastegate, 'group B has a wastegate');
+  assert.ok(g.wastegate.flutter < 1000, 'the bark sits in the midrange');
   assert.equal(g.limiter.wave, 'square', 'group B does not sing its limiter');
   assert.equal(g.lift, 1, 'the loudest overrun of the three');
   assert.ok(g.scrub.level >= 1, 'rally tyres scrub hardest');
 
   // the Dune: the heavy lope, the darkest filter, the deepest slam
+  assert.equal(d.wastegate, null, 'the truck chuffs, it has no wastegate');
   const lope = (v) => v.stack.find((q) => q.order === 0.5)?.gain ?? 0;
   assert.ok(lope(dune) > lope(groupb) && lope(groupb) > lope(pearl), 'the truck lope is heaviest, the pearl has none');
   assert.ok(d.lift > 0 && d.lift < g.lift, 'a heavy chuff, not a rally bark');
@@ -510,42 +511,47 @@ test('switching cars swaps the engine: a new stack, a lower stop', async () => {
   const pearlBase = sound.engineState.base;
   const pearlOscs = audio.log.osc.length;
   drive(sound, audio, { speed: 20, variant: 1 }, 30, 1 / 120, 1);
-  // group B's voice replaced pearl's: its own stack plus its turbo whistle
+  // group B's voice replaced pearl's: its own stack, and nothing else
   const groupbBase = sound.engineState.base;
   assert.ok(groupbBase < pearlBase, `group B ${groupbBase.toFixed(1)} vs pearl ${pearlBase.toFixed(1)} Hz`);
   assert.equal(
     audio.log.osc.length - pearlOscs,
-    ENGINE_VOICES[1].stack.length + 1,
-    'a whole new stack and the turbo, not a retune',
+    ENGINE_VOICES[1].stack.length,
+    'a whole new stack, not a retune',
   );
   drive(sound, audio, { speed: 20, variant: 2 }, 30, 1 / 120, 1);
   assert.ok(sound.engineState.base < groupbBase, 'the truck stops lowest of all');
   assert.equal(
     audio.log.osc.length - pearlOscs,
-    ENGINE_VOICES[1].stack.length + 1 + ENGINE_VOICES[2].stack.length,
+    ENGINE_VOICES[1].stack.length + ENGINE_VOICES[2].stack.length,
     'the truck built its own stack too',
   );
 });
 
-test('the turbo spools on held throttle and barks when it shuts', async () => {
+test('the wastegate barks when the throttle shuts, and the boost itself is silent', async () => {
   const { sound, audio } = await boot();
+  // the whistle is gone on the owner's orders: holding the throttle builds
+  // nothing — every oscillator ever built is the limiter or a stack partial,
+  // and no sustained tone node exists for any car
   drive(sound, audio, { speed: 20, slip: 0, variant: 1 }, 90, 1 / 120, 1);
-  assert.ok(sound.engineState.spool > 0.9, `spooled to ${sound.engineState.spool}`);
-  assert.ok(sound.engineState.turbo > 0.05, 'the whistle is audible at full boost');
+  assert.equal(
+    audio.log.osc.length,
+    1 + ENGINE_VOICES[0].stack.length + ENGINE_VOICES[1].stack.length,
+    'the limiter lfo and the two stacks, and no whistle',
+  );
   // the shut throttle is an event: the wastegate and the burble both speak
   const sources = audio.log.sourceCount;
   drive(sound, audio, { speed: 20, slip: 0, variant: 1 }, 6, 1 / 120, 0);
   assert.ok(audio.log.sourceCount > sources, 'the lift has a voice');
-  drive(sound, audio, { speed: 20, slip: 0, variant: 1 }, 120, 1 / 120, 0);
-  assert.equal(sound.engineState.spool, 0, 'and the boost bleeds away');
-  assert.equal(sound.engineState.turbo, 0, 'leaving a silent whistle');
+  // and the bark's centres stay out of squeal country
+  for (const e of liftEvents(1)) {
+    if (e.k === 'noise') assert.ok(e.centre < 2000, `bark at ${e.centre} Hz`);
+  }
 });
 
-test('the pearl has no turbo and nothing to say off the throttle', async () => {
+test('the pearl has no wastegate and nothing to say off the throttle', async () => {
   const { sound, audio } = await boot();
   drive(sound, audio, { speed: 20, slip: 0, variant: 0 }, 90, 1 / 120, 1);
-  assert.equal(sound.engineState.spool, 0);
-  assert.equal(sound.engineState.turbo, 0);
   const sources = audio.log.sourceCount;
   drive(sound, audio, { speed: 20, slip: 0, variant: 0 }, 120, 1 / 120, 0);
   assert.equal(audio.log.sourceCount, sources, 'no burble and no flutter: it is simply quiet');

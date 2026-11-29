@@ -70,22 +70,11 @@ export interface StackSpec {
   readonly gain: number;
 }
 
-/** a turbo. The whistle needs sustained throttle to wind up and lets go when
- *  the throttle shuts, which is where the wastegate flutter and the anti-lag
- *  crackle come from. */
-export interface TurboSpec {
-  /** hertz at rest, before it spools */
-  readonly from: number;
-  /** hertz fully spooled */
-  readonly to: number;
-  /** how narrow the whistle is — a whistle, never a hiss */
-  readonly q: number;
-  /** its level against the engine's */
-  readonly gain: number;
-  /** seconds of sustained throttle to reach full boost */
-  readonly spool: number;
-  /** seconds off the throttle to lose it again */
-  readonly bleed: number;
+/** the wastegate, as an off-throttle event only: the bark and the anti-lag
+ *  ticks when the throttle shuts. There is deliberately no sustained
+ *  whistle — the owner hears one as a squeal, so the boost itself is silent
+ *  and only its release speaks. */
+export interface WastegateSpec {
   /** hertz the wastegate barks at when the throttle shuts */
   readonly flutter: number;
   /** peak gain of one overrun crackle */
@@ -100,10 +89,9 @@ export interface LimiterSpec {
   readonly depth: number;
 }
 
-/** Everything a car does around its note. The harmonic stack above is the
- *  pitch; this is the identity: the air it breathes, the limiter, the whistle
- *  or the whine on top, what it does when the throttle shuts, and how its tyres
- *  and its sheet metal sound. */
+/** Everything a car does around its note. The stack above is the pitch; this
+ *  is the identity: the air it breathes, the limiter, what it does when the
+ *  throttle shuts, and how its tyres and its sheet metal sound. */
 export interface VoiceCharacter {
   /** intake and exhaust air: a level multiplier on the shared hiss band, and a
    *  hertz offset — positive is a bright intake, negative a deep exhaust */
@@ -113,8 +101,8 @@ export interface VoiceCharacter {
    *  truck stays dark */
   readonly cutoffHz: number;
   readonly limiter: LimiterSpec;
-  /** null for a car with no turbo */
-  readonly turbo: TurboSpec | null;
+  /** null for a car with no wastegate to bark */
+  readonly wastegate: WastegateSpec | null;
   /** how hard the off-throttle texture lands; 0 is a car with none at all */
   readonly lift: number;
   /** tyre scrub: a hertz offset, a Q offset, and a level multiplier */
@@ -150,7 +138,7 @@ const PEARL_ENGINE: EngineVoice = {
   character: {
     intake: 1.18, intakeHz: 40, cutoffHz: 180,
     limiter: { wave: 'sine', hz: 17, depth: 0.20 },
-    turbo: null,
+    wastegate: null,
     lift: 0,
     scrub: { hz: 40, q: 0.18, level: 0.92 },
     thud: { hz: 1.0, level: 1.0 },
@@ -163,29 +151,30 @@ const PEARL_ENGINE: EngineVoice = {
   ],
 };
 
-/* GROUP B — the rally bark: a mid-revving voice built out of saws, so the
-   note is rough the way a competition engine is rough, with a half-order
-   square lope under it for the uneven-fire menace. The partials stop at the
-   third order, so the bark lives below a kilohertz at the very stop — the
-   identity is the rasp and the lope, never the shriek. The turbo is a low
-   breathy whistle, the wastegate barks when the throttle shuts, and a few
-   dry anti-lag ticks sit behind it. The limiter is a hard cut, because a
-   Group B car is not polite about it. */
+/* GROUP B — the rally bark, rebuilt from zero after the owner heard a squeal
+   where the turbo whistle used to be: there is no whistle now, sustained or
+   otherwise, and there will not be one — boost is silent and only its
+   release speaks (the wastegate bark and a few dry anti-lag ticks on the
+   shut). The voice itself is saws over a soft triangle lope, darker than
+   before: the filter sits 120 Hz under the shared curve, the top partial is
+   a sine so nothing above it sings, and the whole thing peaks under
+   three-quarters of a kilohertz at the very stop. Rough, low, and quiet
+   about its boost — midrange and menace. */
 const GROUPB_ENGINE: EngineVoice = {
-  idle: 850, redline: 6600, fire: 2.2,
+  idle: 850, redline: 6600, fire: 2.0,
   character: {
-    intake: 0.86, intakeHz: -200, cutoffHz: 0,
+    intake: 0.86, intakeHz: -200, cutoffHz: -120,
     limiter: { wave: 'square', hz: 34, depth: 0.5 },
-    turbo: { from: 700, to: 1100, q: 7, gain: 0.055, spool: 0.55, bleed: 0.35, flutter: 800, crackle: 0.09 },
+    wastegate: { flutter: 800, crackle: 0.09 },
     lift: 1,
     scrub: { hz: -25, q: -0.15, level: 1.15 },
     thud: { hz: 0.90, level: 1.05 },
   },
   stack: [
-    { order: 0.5, type: 'square', gain: 0.16 },
-    { order: 1, type: 'sawtooth', gain: 0.42 },
-    { order: 2, type: 'sawtooth', gain: 0.24 },
-    { order: 3, type: 'triangle', gain: 0.12 },
+    { order: 0.5, type: 'triangle', gain: 0.20 },
+    { order: 1, type: 'sawtooth', gain: 0.40 },
+    { order: 2, type: 'sawtooth', gain: 0.22 },
+    { order: 3, type: 'sine', gain: 0.08 },
   ],
 };
 
@@ -199,7 +188,7 @@ const DUNE_ENGINE: EngineVoice = {
   character: {
     intake: 1.05, intakeHz: -260, cutoffHz: -140,
     limiter: { wave: 'square', hz: 22, depth: 0.34 },
-    turbo: null,
+    wastegate: null,
     lift: 0.35,
     scrub: { hz: -75, q: -0.1, level: 1.05 },
     thud: { hz: 0.72, level: 1.22 },
@@ -361,16 +350,16 @@ export function impactEvents(strength: number, variant = 0): Event[] {
 export function liftEvents(variant: number): Event[] {
   const ch = engineVoice(variant).character;
   if (ch.lift <= 0) return [];
-  const flutter = ch.turbo ? ch.turbo.flutter : 900;
+  const flutter = ch.wastegate ? ch.wastegate.flutter : 900;
   const out: Event[] = [
     noise(0, flutter, 1.4, 0.09, 0.11 * ch.lift, flutter * 0.55),
     noise(0.045, flutter * 0.6, 1.1, 0.07, 0.07 * ch.lift, flutter * 0.33, 0.9),
   ];
   // anti-lag: a few dry ticks behind the air, never a machine gun
-  if (ch.turbo) {
-    out.push(noise(0.10, flutter * 2.1, 2.2, 0.03, ch.turbo.crackle));
-    out.push(noise(0.19, flutter * 1.7, 2.4, 0.028, ch.turbo.crackle * 0.8));
-    out.push(noise(0.30, flutter * 2.4, 2.6, 0.025, ch.turbo.crackle * 0.62));
+  if (ch.wastegate) {
+    out.push(noise(0.10, flutter * 2.1, 2.2, 0.03, ch.wastegate.crackle));
+    out.push(noise(0.19, flutter * 1.7, 2.4, 0.028, ch.wastegate.crackle * 0.8));
+    out.push(noise(0.30, flutter * 2.4, 2.6, 0.025, ch.wastegate.crackle * 0.62));
   }
   return out;
 }
@@ -380,7 +369,7 @@ export function liftEvents(variant: number): Event[] {
 export function burbleEvents(variant: number): Event[] {
   const ch = engineVoice(variant).character;
   if (ch.lift <= 0) return [];
-  const centre = ch.turbo ? ch.turbo.flutter * 0.45 : 420;
+  const centre = ch.wastegate ? ch.wastegate.flutter * 0.45 : 420;
   return [noise(0, centre, 1.6, 0.06 + 0.02 * ch.lift, 0.05 * ch.lift, centre * 0.62, 0.85)];
 }
 

@@ -12,20 +12,18 @@ import type { EngineVoice, Event, StackSpec } from './audio';
  * note, low orders with decaying gains, so the voice lives in the midrange
  * and never shrieks — smooth triangles for the pearl, rough saws and a
  * half-order lope for the rally car, a heavy sine lope for the truck.
- * Everything else is shared: the surfaces are one noise buffer, the turbo
- * whistle is an oscillator, and the impacts and power stingers are one-shots
- * rendered from the event tables. The numbers it plays live in src/audio.ts;
- * this file is the wiring.
+ * Everything else is shared: the surfaces are one noise buffer, and the
+ * impacts and power stingers are one-shots rendered from the event tables.
+ * The numbers it plays live in src/audio.ts; this file is the wiring.
  *
  * Layout: the engine (the stack's oscillators into one lowpass, with a
- * limiter chop on top, plus whatever the car adds — a turbo whistle, an
- * off-throttle bark), and the tyre scrub runs continuously off the car's
- * state. Switching cars rebuilds the whole engine, so each of the three has
- * its own voice and nothing is shared but the filter curve and the noise
- * buffer. Master sits low and a compressor catches the frames where a stinger
- * and an impact land together. Music is not built here: it arrives as its own
- * module and plugs into musicBus, which is under the master, so the mute key
- * silences it too.
+ * limiter chop on top and an off-throttle bark), and the tyre scrub runs
+ * continuously off the car's state. Switching cars rebuilds the whole engine,
+ * so each of the three has its own voice and nothing is shared but the
+ * filter curve and the noise buffer. Master sits low and a compressor
+ * catches the frames where a stinger and an impact land together. Music is
+ * not built here: it arrives as its own module and plugs into musicBus,
+ * which is under the master, so the mute key silences it too.
  */
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -41,14 +39,7 @@ export class Sound {
   private limiterDepth!: GainNode;
   private voice: EngineVoice = engineVoice(0);
   private voiceOf = -1;
-
-  // what the car adds on top of its stack: a turbo whistle
-  private turboOsc: OscillatorNode | null = null;
-  private turboBp: BiquadFilterNode | null = null;
-  private turboGain: GainNode | null = null;
-  private spool = 0;         // 0..1, the turbo's wind-up
   private lastLoad = 0;      // last frame's throttle: the lift is a change, not a state
-  private lastT = -1;        // for the spool's rate of change
   private nextFlutter = 0;
   private nextBurble = 0;
 
@@ -258,23 +249,18 @@ export class Sound {
       base: crankHz(revsOf(this.lastFrac, this.voice)),
       cutoff: this.filter ? this.filter.frequency.value : 0,
       limiter: this.limiterDepth ? this.limiterDepth.gain.value : 0,
-      spool: this.spool,
-      turbo: this.turboGain ? this.turboGain.gain.value : 0,
     };
   }
 
   /* ---------------------------------------------------------------- per frame */
 
   /** build (or rebuild) the engine for a car variant: each of the three cars
-   *  has its own ladder of loops and its own extras, so a car switch swaps the
-   *  whole voice rather than retuning one. The loops arrive a moment after
-   *  the switch — fetched once, then cached — and the engine stays silent
-   *  until they land, rather than playing the wrong car's voice */
+   *  has its own stack, so a car switch swaps the whole voice rather than
+   *  retuning one */
   private buildEngine(variant: number) {
     const ctx = this.ctx;
     if (!ctx) return;
     this.teardownStack();
-    this.teardownExtras();
     this.voice = engineVoice(variant);
     this.voiceOf = variant;
     // the limiter is one node for all three; only how it bites changes
@@ -282,10 +268,8 @@ export class Sound {
       this.limiterLfo.type = this.voice.character.limiter.wave;
       this.limiterLfo.frequency.value = this.voice.character.limiter.hz;
     }
-    this.spool = 0;
     this.lastLoad = 0;
     this.buildStack();
-    this.buildExtras();
   }
 
   /** the car's voice: one oscillator per partial of its stack, each into its
@@ -317,40 +301,6 @@ export class Sound {
     this.stack.length = 0;
   }
 
-  /** the car's own top end, built with the stack and silent until the car asks
-   *  for it: a turbo whistle through its own narrow band */
-  private buildExtras() {
-    const ctx = this.ctx;
-    if (!ctx) return;
-    const ch = this.voice.character;
-    if (ch.turbo) {
-      const tr = ch.turbo;
-      this.turboOsc = ctx.createOscillator();
-      this.turboOsc.type = 'sine';
-      this.turboOsc.frequency.value = tr.from;
-      this.turboBp = ctx.createBiquadFilter();
-      this.turboBp.type = 'bandpass';
-      this.turboBp.frequency.value = tr.from;
-      this.turboBp.Q.value = tr.q;
-      this.turboGain = ctx.createGain();
-      this.turboGain.gain.value = 0;
-      this.turboOsc.connect(this.turboBp).connect(this.turboGain).connect(this.master);
-      this.turboOsc.start();
-    }
-  }
-
-  private teardownExtras() {
-    if (this.turboOsc) {
-      try { this.turboOsc.stop(); } catch { /* already stopped */ }
-      this.turboOsc.disconnect();
-    }
-    this.turboBp?.disconnect();
-    this.turboGain?.disconnect();
-    this.turboOsc = null;
-    this.turboBp = null;
-    this.turboGain = null;
-  }
-
   update(car: Car, throttle: number, paused: boolean) {
     if (!this.ctx) return;
     const ctx = this.ctx;
@@ -367,9 +317,6 @@ export class Sound {
     const base = crankHz(revsOf(frac, this.voice));
     const load = paused ? 0 : Math.min(1, Math.abs(throttle));
     const ch = this.voice.character;
-    // frame time, for the turbo's wind-up: it is a rate, not a level
-    const dt = this.lastT < 0 ? 0 : Math.min(0.1, Math.max(0, t - this.lastT));
-    this.lastT = t;
 
     /* engine: the stack's partials all follow the same needle — the firing
        note carries the pitch and every order is its multiple, so the whole
@@ -386,19 +333,6 @@ export class Sound {
     this.hiss.gain.setTargetAtTime(paused ? 0 : level * hissLevel(load) * ch.intake, t, 0.08);
     const onLimit = !paused && !reverse && frac > LIMITER_FRAC && load > 0.55;
     this.limiterDepth.gain.setTargetAtTime(onLimit ? level * ch.limiter.depth : 0, t, 0.02);
-
-    /* the turbo: sustained throttle winds it up, a shut throttle lets it go.
-       The whistle rides the engine level so it can never sit on top of it */
-    if (ch.turbo && this.turboOsc && this.turboBp && this.turboGain) {
-      const tr = ch.turbo;
-      const held = !paused && load > 0.45 && kmh > 4;
-      this.spool = Math.max(0, Math.min(1, this.spool + dt * (held ? 1 / tr.spool : -1 / tr.bleed)));
-      const hz = tr.from + (tr.to - tr.from) * Math.pow(this.spool, 0.7);
-      this.turboOsc.frequency.setTargetAtTime(hz, t, 0.06);
-      this.turboBp.frequency.setTargetAtTime(hz, t, 0.06);
-      const air = 0.55 + 0.45 * Math.min(1, kmh / 60);
-      this.turboGain.gain.setTargetAtTime(this.spool * this.spool * tr.gain * air, t, 0.05);
-    }
 
     /* the throttle shutting is an event, not a state: the wastegate barks the
        moment it closes, and the overrun burbles after it. Both are throttled by
