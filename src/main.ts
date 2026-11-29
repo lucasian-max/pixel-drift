@@ -52,7 +52,8 @@ const loginForm = (() => {
   place-items: center; background: rgba(12,14,18,0.55);
   font-family: Silkscreen, ui-monospace, monospace; color: #f2eee1; }
 #login-overlay.open { display: grid; }
-#login-overlay form { width: 22em; padding: 1em; background: #14161a;
+#login-overlay form { width: 26em; min-width: 21rem; max-width: calc(100vw - 2em);
+  padding: 1em 1em 1.1em; background: #14161a;
   border: 2px solid #f2eee1; box-shadow: 4px 4px 0 rgba(8,10,12,0.8); }
 #login-overlay h2 { margin: 0 0 0.75em; font-size: 1em; font-weight: 700;
   letter-spacing: 0.3em; color: #e0513f; }
@@ -61,16 +62,34 @@ const loginForm = (() => {
   background: #0e1013; border: 2px solid rgba(242,238,225,0.35); caret-color: #e0513f; }
 #login-overlay input:focus { outline: none; border-color: #f2eee1; }
 #login-overlay button:focus-visible { outline: 2px solid #e0513f; outline-offset: 2px; }
-#login-error { min-height: 1.2em; margin: 0.7em 0 0; color: #e0513f; }
-#login-turnstile { min-height: 4.2em; margin: 0.7em 0 0; }
-#login-turnstile:empty { min-height: 0; margin: 0; }
-.login-row { display: flex; gap: 0.5em; margin-top: 0.9em; }
-.login-row button { flex: 1; font: inherit; padding: 0.55em 0.2em; cursor: pointer;
-  border: 2px solid #f2eee1; }
+/* an empty error line is no line: nothing reserved, nothing shifted */
+#login-error { margin: 0.7em 0 0; color: #e0513f; }
+#login-error:empty { display: none; }
+/* the human check lives in a frame of its own: the Cloudflare iframe arrives
+   light-grey and widget-sized, so the container gives it the panel's own ink,
+   its own pixel border and the width the widget needs */
+#login-turnstile { margin: 0.8em 0 0; }
+#login-turnstile:empty { margin: 0; }
+#login-turnstile > div, .login-check-fail { display: flex; align-items: center;
+  justify-content: center; gap: 0.6em; padding: 0.45em;
+  background: #0e1013; border: 2px solid rgba(242,238,225,0.35); }
+.login-check-fail { flex-wrap: wrap; color: rgba(242,238,225,0.65); font-size: 0.72em;
+  letter-spacing: 0.1em; }
+.login-check-fail button { font: inherit; font-size: 1em; padding: 0.4em 0.8em;
+  cursor: pointer; color: #f2eee1; background: #1c2026;
+  border: 2px solid rgba(242,238,225,0.55); white-space: nowrap; }
+.login-check-fail button:hover { border-color: #f2eee1; }
+/* three buttons on one grid: equal cells, one line each. CREATE ACCOUNT used
+   to wrap inside its own box while its neighbours sat on one line, which read
+   as three differently-sized buttons rather than one row */
+.login-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5em; margin-top: 0.9em; }
+.login-row button { font: inherit; font-size: 0.92em; padding: 0.6em 0.2em;
+  cursor: pointer; border: 2px solid #f2eee1; white-space: nowrap; }
 #login-go { background: #e0513f; color: #f2eee1; }
 #login-new { background: #f2eee1; color: #14161a; }
-#login-cancel { background: #14161a; border-color: rgba(242,238,225,0.55);
-  color: rgba(242,238,225,0.8); }`;
+/* cancel is the whole second row: a quiet way out, not a third competing chip */
+#login-cancel { grid-column: 1 / -1; background: #14161a;
+  border-color: rgba(242,238,225,0.55); color: rgba(242,238,225,0.8); }`;
   document.head.appendChild(style);
 
   const overlay = document.createElement('div');
@@ -105,26 +124,79 @@ const loginForm = (() => {
   const allBtns = Array.from(overlay.querySelectorAll<HTMLButtonElement>('button'));
 
   /* Turnstile: loaded on first open, rendered once. Tokens are one-use, so a
-     failed signup resets the widget to mint a fresh one for the retry. */
+     failed signup resets the widget to mint a fresh one for the retry.
+     A strict network can also leave the widget spinning forever, so the box is
+     on a 20-second clock: no token by then and it says so, in plain words, with
+     the chip that asks again. An infinite "Verifying…" explained nothing. */
+  const CHECK_TIMEOUT = 20_000;
   let widgetId: string | null = null;
-  function loadTurnstile() {
+  let checkTimer = 0;
+  let checkFailed = false;
+
+  const clearCheckTimer = () => {
+    if (checkTimer) { clearTimeout(checkTimer); checkTimer = 0; }
+  };
+
+  /** the widget's own options, so the first render and every retry agree */
+  const widgetOpts = () => ({
+    sitekey: TURNSTILE_SITEKEY, theme: 'dark',
+    callback: () => clearCheckTimer(),
+    'error-callback': () => showCheckFailed(),
+    'timeout-callback': () => showCheckFailed(),
+  });
+
+  /** the check gave up: the same box now holds the words and the way back */
+  function showCheckFailed() {
+    if (checkFailed) return;
+    checkFailed = true;
+    clearCheckTimer();
+    widgetId = null;
+    const box = document.createElement('div');
+    box.className = 'login-check-fail';
+    const msg = document.createElement('span');
+    msg.textContent = 'HUMAN CHECK DID NOT LOAD';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.id = 'login-retry';
+    retry.textContent = 'RETRY';
+    retry.addEventListener('click', () => {
+      checkFailed = false;
+      turnstileEl.replaceChildren();
+      loadTurnstile(true);
+      armCheck();
+    });
+    box.append(msg, retry);
+    turnstileEl.replaceChildren(box);
+  }
+
+  /** start the clock: the widget has CHECK_TIMEOUT to hand over a token */
+  function armCheck() {
+    clearCheckTimer();
+    checkTimer = window.setTimeout(() => {
+      checkTimer = 0;
+      if (!overlay.classList.contains('open')) return;
+      if (!turnstileToken()) showCheckFailed();
+    }, CHECK_TIMEOUT);
+  }
+
+  function loadTurnstile(force = false) {
     if (window.turnstile) {
-      if (!widgetId) widgetId = window.turnstile.render(turnstileEl, {
-        sitekey: TURNSTILE_SITEKEY, theme: 'dark',
-      });
+      if (!widgetId) widgetId = window.turnstile.render(turnstileEl, widgetOpts());
       return;
     }
-    if (document.querySelector('script[data-turnstile]')) return;
+    const older = document.querySelector('script[data-turnstile]');
+    if (older) {
+      if (!force) return;
+      older.remove();        // a blocked first load gets one more chance
+    }
     const s = document.createElement('script');
     s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
     s.async = true;
     s.defer = true;
     s.setAttribute('data-turnstile', '');
     s.addEventListener('load', () => {
-      if (window.turnstile && !widgetId) {
-        widgetId = window.turnstile.render(turnstileEl, {
-          sitekey: TURNSTILE_SITEKEY, theme: 'dark',
-        });
+      if (window.turnstile && !widgetId && !checkFailed) {
+        widgetId = window.turnstile.render(turnstileEl, widgetOpts());
       }
     });
     document.head.appendChild(s);
@@ -135,7 +207,10 @@ const loginForm = (() => {
       : undefined;
   }
   function resetTurnstile() {
-    if (window.turnstile && widgetId !== null) window.turnstile.reset(widgetId);
+    if (window.turnstile && widgetId !== null) {
+      window.turnstile.reset(widgetId);
+      armCheck();
+    }
   }
 
   /* match the HUD grid: 8px Silkscreen at the canvas upscale factor */
@@ -170,9 +245,9 @@ const loginForm = (() => {
     if (mode === 'signup') {
       const t = turnstileToken();
       if (!t) {
-        errEl.textContent = window.turnstile
-          ? 'human check still running — try again in a second'
-          : 'human check is loading — try again in a second';
+        errEl.textContent = checkFailed
+          ? 'human check did not load — press RETRY'
+          : 'human check still running — one moment';
         return;
       }
       working = true;
@@ -198,13 +273,20 @@ const loginForm = (() => {
     errEl.textContent = '';
     overlay.classList.add('open');
     rescale();
-    loadTurnstile();
+    /* a check that already gave up asks again on the next open: the player
+       never has to know a timeout happened, only that it worked this time */
+    const retry = checkFailed;
+    checkFailed = false;
+    if (retry) turnstileEl.replaceChildren();
+    loadTurnstile(retry);
+    armCheck();
     /* defer: the opening click's default focus action would otherwise win */
     setTimeout(() => userEl.focus(), 0);
   }
   function close() {
     overlay.classList.remove('open');   // display:none -> no focus, no keys
     errEl.textContent = '';
+    clearCheckTimer();
     (document.activeElement as HTMLElement | null)?.blur?.();
   }
 
