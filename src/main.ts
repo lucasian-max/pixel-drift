@@ -968,9 +968,6 @@ async function boot() {
   const music = new Music({ context: () => sound.context, destination: () => sound.musicBus });
   const wakeAudio = () => {
     sound.wake();
-    /* chibi-ninja is the house track: the one the loop trim was cut for, and
-       a bright chiptune that suits the title as much as the race */
-    if (!music.playing) void music.play('chibi-ninja');
   };
   window.addEventListener('pointerdown', wakeAudio);
   window.addEventListener('keydown', wakeAudio);
@@ -983,6 +980,9 @@ async function boot() {
   let acc = 0;   // fixed-step carry; declared before begin so skip can clear it
   const begin = () => {
     if (running) return;
+    /* chibi-ninja is the house track of the race: the one the loop trim was
+       cut for. It starts here and stops the moment the map is left */
+    if (!music.playing) void music.play('chibi-ninja');
     // never carry a queued F/C/V/X/R press or a stored boost into a new run
     input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
     input.consumeReset();
@@ -1655,6 +1655,7 @@ async function boot() {
     chase = false;
     acc = 0;
     input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
+    music.stop();              // the map is left: the track ends with it, instantly
     tweenView(overview ? 96 : 14);
     void account.refresh(mapId);        // fresh board, like boot
   };
@@ -1857,11 +1858,17 @@ async function boot() {
     let dIdx = idx - nearest;
     if (dIdx > track.length / 2) dIdx -= track.length;
     if (dIdx < -(track.length / 2)) dIdx += track.length;
-    progress += dIdx / track.length;
+    // an index jump whose shortest way round exceeds the search window
+    // (nearestIndexNear's +-60) is a discontinuity: the wrap would only guess
+    // its sign, and a backwards cut across the circuit would book as forward
+    // travel. Continuous motion keeps the signed bookkeeping; a discontinuity
+    // books nothing and can never complete a lap on its own frame
+    const continuous = Math.abs(dIdx) <= 60;
+    if (continuous) progress += dIdx / track.length;
     // a lap is one full forward circuit: the server always rejected a
     // backwards-placement "lap", and now the client does not hand it a PB,
     // the lap bar or the lifetime stats either
-    const crossed = started && prevU > 0.8 && u < 0.2 && progress > 0.85;
+    const crossed = continuous && started && prevU > 0.8 && u < 0.2 && progress > 0.85;
     prevU = u;
     nearest = idx;
     car.trackIndex = idx;
