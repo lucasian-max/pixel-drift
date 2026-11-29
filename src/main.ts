@@ -1564,7 +1564,7 @@ async function boot() {
   };
   // the lap bar at the bottom of the HUD: armed the instant a lap completes,
   // independent of whether the server later accepts the trace
-  let lapBar: { ms: number; pb: boolean; delta: number | null } | null = null;
+  let lapBar: { ms: number; pb: boolean; delta: number | null; driftMs: number } | null = null;
   let lapBarUntil = 0;
   // laps that never reached the board (offline, redeploy, expired session)
   // are kept client-side and sent again here
@@ -1905,6 +1905,7 @@ async function boot() {
         ms: lapMs,
         pb: prevBest === 0 || lapSec < prevBest,
         delta: prevBest > 0 ? Math.round((lapSec - prevBest) * 1000) : null,
+        driftMs: bonusMs,
       };
       lapBarUntil = performance.now() / 1000 + 4;
       /* the circuit's medal, graded off the LOCAL clock like the lap bar, so it

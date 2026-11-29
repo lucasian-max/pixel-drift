@@ -8,6 +8,9 @@ import { MAPS } from './world';
    so the cards stamp and the toast fires without asking the server anything */
 import { MEDAL_COLOUR, MEDALS, earnedMedal, liveMedalToast } from './medals';
 import type { Medal } from './medals';
+/* the live drift combo's worth in clock: the time panel shows what the slide
+   is currently shaving off the lap */
+import { driftBonusMs } from './drift';
 
 const CREAM = '#f2eee1';
 const INK = '#14161a';
@@ -134,8 +137,9 @@ export interface UiState {
   warning?: string;
   notice?: string;
   /** the lap just completed, in a small bar at the bottom: ms is the lap
-      time, pb a new personal best, delta the gap to the old best */
-  lapBar?: { ms: number; pb: boolean; delta: number | null; a: number };
+      time, pb a new personal best, delta the gap to the old best, driftMs the
+      clock the slide bought off (the cue that the time is drift-reduced) */
+  lapBar?: { ms: number; pb: boolean; delta: number | null; a: number; driftMs?: number };
   /** how far round the circuit the live lap is, 0..1: the PB chip samples the
       clock against the stored best's pace once per tenth */
   lapProgress?: number;
@@ -545,6 +549,12 @@ export class PixelUI {
     this.text(lapLabel, tx + 2 + lapW / 2, ty - 7, { size: 8, weight: 700, color: CREAM, align: 'center' });
     this.text('TIME', tx + 10, ty + 7, { size: 8, color: INKD });
     this.text(fmt(state.lapTime), tx + tw - 8, ty + 4, { size: 16, weight: 700, color: INK, align: 'right' });
+    /* the live cue on the lap time: what the current drift combo shaves off,
+       under the clock, in the accent — gone the moment the combo bleeds out */
+    const liveDrift = driftBonusMs(car.driftScore);
+    if (liveDrift > 0) {
+      this.text(`-${(liveDrift / 1000).toFixed(2)}`, tx + 10, ty + 16, { size: 8, weight: 700, color: ACCENT });
+    }
     c.fillStyle = RULE;
     c.fillRect(tx + 8, ty + 27, tw - 14, 1);
     this.text('BEST', tx + 10, ty + 31, { size: 8, color: INKD });
@@ -758,17 +768,24 @@ export class PixelUI {
     if (state.lapBar && !state.aiming) {
       const lb = state.lapBar;
       const left = `LAP ${fmtMs(lb.ms)}`;
+      const drift = lb.driftMs && lb.driftMs > 0 ? `-${(lb.driftMs / 1000).toFixed(2)} DRIFT` : '';
       const tag = lb.pb ? 'NEW PB' : lb.delta == null ? '' : `+${(lb.delta / 1000).toFixed(2)}`;
       const lw = this.measure(left, 8, 700);
+      const dw2 = drift ? this.measure(drift, 8, 700) + 12 : 0;
       const tw = tag ? this.measure(tag, 8, 700) + 12 : 0;
-      const bw = lw + tw + 26;
+      const bw = lw + dw2 + tw + 26;
       const bx = Math.round(this.w / 2 - bw / 2), by = this.h - 18;
       c.globalAlpha = lb.a;
       pxRect(c, bx, by, bw, 14, SLAB);
       pxBorder(c, bx, by, bw, 14, lb.pb ? ACCENT : LINE);
       this.text(left, bx + 13, by + 3, { size: 8, weight: 700, color: CREAM });
+      if (drift) {
+        /* the slide's cut of the clock, in the accent: the time is lower
+           because of the drift, and the bar says so */
+        this.text(drift, bx + 13 + lw + 12, by + 3, { size: 8, weight: 700, color: ACCENT });
+      }
       if (tag) {
-        this.text(tag, bx + 13 + lw + 12, by + 3, {
+        this.text(tag, bx + 13 + lw + dw2 + 12, by + 3, {
           size: 8, weight: 700, color: lb.pb ? ACCENT : DIM,
         });
       }
