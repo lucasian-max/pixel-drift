@@ -1556,11 +1556,11 @@ export class PixelUI {
        drops out before the row ever crowds */
     const has = (o.best ?? 0) > 0;
     const bestTxt = o.best === undefined ? null : has ? fmtMs(o.best * 1000) : '–';
-    let label = o.label;
-    this.font(8, 700);
     if (bestTxt && cw >= 64) {
-      const bestW = Math.ceil(c.measureText(bestTxt).width);
-      while (label.length > 1 && c.measureText(label).width > cw - bestW - 12) label = label.slice(0, -1);
+      const bestW = this.measure(bestTxt, 8, has ? 700 : 400);
+      // INTERLAGOS is four pixels too long for the fifth card: it loses its
+      // tail to an ellipsis rather than reading as a typo
+      const label = this.fit(o.label, cw - bestW - 12, 8, 700);
       this.text(label, x + 4, y + ch - 11, {
         size: 8, weight: 700, color: o.on ? CREAM : o.hot ? CREAM : DIM,
       });
@@ -1571,7 +1571,7 @@ export class PixelUI {
           : has ? CREAM : DIM,
       });
     } else {
-      while (label.length > 1 && c.measureText(label).width > cw - 8) label = label.slice(0, -1);
+      const label = this.fit(o.label, cw - 8, 8, 700);
       this.text(label, x + cw / 2, y + ch - 11, {
         size: 8, weight: 700, color: o.on ? CREAM : o.hot ? CREAM : DIM, align: 'center',
       });
@@ -1665,9 +1665,7 @@ export class PixelUI {
       c.clip();
       this.text('TRACK', gx, y[1] + 1, { size: 8, color: HINT, spacing: 2 });
       const full = (maps[mi]?.name ?? 'Pixel Drift').toUpperCase();
-      let label = full;
-      this.font(8, 700);
-      while (label.length > 1 && c.measureText(label).width > colW * 0.62) label = label.slice(0, -1);
+      const label = this.fit(full, colW * 0.62, 8, 700);
       /* the caption name wears the same accent as the selected tile below it,
          so the caption and the grid read as one TRACK block in the map's colours */
       this.text(label, gridRight, y[1] + 1, {
@@ -2045,9 +2043,7 @@ export class PixelUI {
     const accent = mapAccent(state.maps?.[state.mapIndex ?? 0]?.id);
     c.fillStyle = accent;
     c.fillRect(lx + 5, py + 4, 2, 15);
-    let track = (state.mapName ?? '').toUpperCase();
-    this.font(8, 700);
-    while (track.length > 1 && c.measureText(track).width > right - lx - 14) track = track.slice(0, -1);
+    const track = this.fit((state.mapName ?? '').toUpperCase(), right - lx - 14, 8, 700);
     this.text('LEADERBOARD', lx + 12, py + 4, { size: 8, weight: 700, color: CREAM, spacing: 2 });
     this.text(track, lx + 12, py + 14, { size: 8, weight: 700, color: accent, spacing: 1 });
 
@@ -2130,12 +2126,8 @@ export class PixelUI {
     const admin = acct?.user?.role === 'admin';
     const tag = acct?.user ? acct.user.username.toUpperCase() : 'GUEST';
     const labelW = this.measure('MENU', 8, 700, 1);
-    let tagText = tag;
-    let tagW = this.measure(tagText, 8, 400);
-    while (tagText.length > 1 && tagW > 84) {
-      tagText = tagText.slice(0, -1);
-      tagW = this.measure(tagText, 8, 400);
-    }
+    const tagText = this.fit(tag, 84, 8, 400);
+    const tagW = this.measure(tagText, 8, 400);
     const bob = this.menuOpen ? 1 : 0;
     const b = this.bMenu;
     b.x = 8;
