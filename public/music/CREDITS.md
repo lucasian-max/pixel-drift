@@ -18,7 +18,7 @@ at `/music/CREDITS.md`, and is the source for the itch.io page credits.
 | We're the Resistors | Eric Skiff | CC BY 4.0 | 1:55 | `resistors.mp3` |
 | Surf Shimmy (Saltmarsh Coast) | Kevin MacLeod | CC BY 4.0 | 1:30 | `surf-shimmy.mp3` |
 | Super Power Cool Dude (Frostbite Pass) | Kevin MacLeod | CC BY 4.0 | 2:02 | `super-power-cool-dude.mp3` |
-| Mountain Emperor (Sakura Circuit) | Kevin MacLeod | CC BY 4.0 | 1:26 | `mountain-emperor.mp3` |
+| Ave Marimba (Sakura Circuit) | Kevin MacLeod | CC BY 4.0 | 1:39 | `ave-marimba.mp3` |
 | Cyborg Ninja (Mirage Mesa) | Kevin MacLeod | CC BY 4.0 | 2:00 | `cyborg-ninja.mp3` |
 | Latin Industries (Interlagos) | Kevin MacLeod | CC BY 4.0 | 1:03 | `latin-industries.mp3` |
 
@@ -54,10 +54,10 @@ Licensed under Creative Commons: By Attribution 4.0
 Source: <https://incompetech.com/music/royalty-free/>
 File: `super-power-cool-dude.mp3`
 
-**"Mountain Emperor"** — Kevin MacLeod (incompetech.com)
+**"Ave Marimba"** — Kevin MacLeod (incompetech.com)
 Licensed under Creative Commons: By Attribution 4.0
 Source: <https://incompetech.com/music/royalty-free/>
-File: `mountain-emperor.mp3`
+File: `ave-marimba.mp3`
 
 **"Cyborg Ninja"** — Kevin MacLeod (incompetech.com)
 Licensed under Creative Commons: By Attribution 4.0
@@ -77,7 +77,7 @@ nothing else:
 - **Trimmed.** Each track is cut to a loop point — the point where the music
   repeats its own opening — so the game can loop it without a seam. The menu
   cuts land at 1:48.0 / 1:51.5 / 1:59.9 / 1:54.9 respectively; the map cuts
-  at 1:30.4 / 2:02.2 / 1:26.0 / 2:00.0 / 1:03.0. No musical content was
+  at 1:30.4 / 2:02.2 / 1:39.4 / 2:00.0 / 1:03.0. No musical content was
   rearranged, edited inside a phrase, or removed from the middle.
 - **Loudness matched.** All nine are normalised to -16 LUFS — the menu tracks
   at a -2 dBTP ceiling, the map tracks at -1.5 dBTP — so switching tracks in

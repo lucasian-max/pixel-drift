@@ -107,9 +107,9 @@ export const TRACKS: readonly Track[] = [
     map: 'alpine',
   },
   {
-    id: 'mountain-emperor',
-    url: '/music/mountain-emperor.mp3',
-    title: 'Mountain Emperor',
+    id: 'ave-marimba',
+    url: '/music/ave-marimba.mp3',
+    title: 'Ave Marimba',
     artist: 'Kevin MacLeod',
     license: LICENSE,
     sourceUrl: 'https://incompetech.com/music/royalty-free/',
