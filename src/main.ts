@@ -539,7 +539,7 @@ const wishlist = (() => {
       ? 'THE COMPETITION HAS ENDED — THE BOARD IS READ-ONLY'
       : signedIn && !canVote
         ? 'TOP\u00A010 ON ANY MAP TO VOTE'
-        : 'ONE REQUEST EACH · VOTE FOR UP TO THREE · RANK\u00A01 DOUBLES YOUR VOTE';
+        : 'ONE REQUEST EACH · VOTE FOR UP TO THREE · EVERY TOP\u00A010 RANK YOU HOLD ADDS TO YOUR VOTE';
     const mult = board.weight ?? 1;
     weightEl.hidden = !(signedIn && board.enabled && mult > 1);
     weightEl.textContent = `YOUR VOTE: ${mult}X`;
