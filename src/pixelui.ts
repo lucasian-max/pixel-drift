@@ -2161,12 +2161,22 @@ export class PixelUI {
     const px = 8;
     const pw = Math.min(184, this.w - 16);
     const py = 40;
+    /* the panel's own inset: 10 above the first row and 10 under the last
+       chip. There is no header strip — the MENU button above is already lit
+       and named, and a second MENU two pixels away titled nothing at all. */
+    const pad = 10;
+    const rowW = pw - pad * 2;
+    /* the wishlist chip exists only while the server keeps the board public */
+    const wishChip = acct?.features?.requests === true;
+    const chips: { b: Button; label: string }[] = [
+      { b: this.bSettings, label: "SETTINGS" },
+      { b: this.bInfo, label: "POWER INFO" },
+    ];
+    if (wishChip) chips.push({ b: this.bRequests, label: "REQUESTS" });
     /* sized by its content, so a one-line name and a long one take the same
        box and nothing is left empty at the bottom */
     const acctH = acct?.user ? 48 : 33;
-    /* the wishlist chip exists only while the server keeps the board public */
-    const wishChip = acct?.features?.requests === true;
-    const full = 22 + acctH + (wishChip ? 60 : 40) + 9;
+    const full = pad * 2 + acctH + chips.length * 20 - 6;
     const ph = Math.round(full * this.stage(time - this.menuAt, 0.01, 0.09, 3));
     pxRect(c, px + 2, py + 2, pw, ph, SHADOW);
     pxRect(c, px, py, pw, ph, SLAB);
@@ -2175,27 +2185,20 @@ export class PixelUI {
     c.beginPath();
     c.rect(px, py, pw, ph);
     c.clip();
-    pxRect(c, px, py, pw, 14, INK);
-    c.fillStyle = ACCENT;
-    c.fillRect(px + 5, py + 4, 2, 8);
-    this.text("MENU", px + 12, py + 3, { size: 8, weight: 700, color: CREAM, spacing: 2 });
 
     const items: Button[] = [];
-    const rowW = pw - 20;
-    let y = py + 22;
+    let y = py + pad;
     if (acct?.user) {
-      this.text("SIGNED IN", px + 10, y, { size: 8, color: DIM, spacing: 2 });
+      this.text("SIGNED IN", px + pad, y, { size: 8, color: DIM, spacing: 2 });
       y += 10;
-      let nm = acct.user.username.toUpperCase();
-      this.font(8, 700);
-      while (nm.length > 1 && c.measureText(nm).width > rowW) nm = nm.slice(0, -1);
-      this.text(nm, px + 10, y, { size: 8, weight: 700, color: admin ? ACCENT : CREAM });
+      const nm = this.fit(acct.user.username.toUpperCase(), rowW, 8, 700);
+      this.text(nm, px + pad, y, { size: 8, weight: 700, color: admin ? ACCENT : CREAM });
       y += 16;
       if (admin) {
         this.bAdmin.label = "ADMIN";
         this.bAdmin.w = 64;
         this.bAdmin.h = 14;
-        this.bAdmin.x = px + 10;
+        this.bAdmin.x = px + pad;
         this.bAdmin.y = y;
         pxRect(c, this.bAdmin.x, this.bAdmin.y, this.bAdmin.w, this.bAdmin.h, ACCENT);
         pxBorder(c, this.bAdmin.x, this.bAdmin.y, this.bAdmin.w, this.bAdmin.h, CREAM);
@@ -2205,7 +2208,7 @@ export class PixelUI {
         this.bLogout.label = acct.busy ? "..." : "SIGN OUT";
         this.bLogout.w = 72;
         this.bLogout.h = 14;
-        this.bLogout.x = px + pw - this.bLogout.w - 10;
+        this.bLogout.x = px + pw - this.bLogout.w - pad;
         this.bLogout.y = y;
         pxRect(c, this.bLogout.x, this.bLogout.y, this.bLogout.w, this.bLogout.h, SLAB);
         pxBorder(c, this.bLogout.x, this.bLogout.y, this.bLogout.w, this.bLogout.h,
@@ -2217,7 +2220,7 @@ export class PixelUI {
         this.bLogout.label = acct.busy ? "..." : "SIGN OUT";
         this.bLogout.w = rowW;
         this.bLogout.h = 14;
-        this.bLogout.x = px + 10;
+        this.bLogout.x = px + pad;
         this.bLogout.y = y;
         pxRect(c, this.bLogout.x, this.bLogout.y, this.bLogout.w, this.bLogout.h, SLAB);
         pxBorder(c, this.bLogout.x, this.bLogout.y, this.bLogout.w, this.bLogout.h,
@@ -2228,12 +2231,12 @@ export class PixelUI {
       }
       y += 22;
     } else {
-      this.text("NOT SIGNED IN", px + 10, y, { size: 8, color: DIM, spacing: 2 });
+      this.text("NOT SIGNED IN", px + pad, y, { size: 8, color: DIM, spacing: 2 });
       y += 11;
       this.bLogin.label = acct?.busy ? "..." : "SIGN IN";
       this.bLogin.w = rowW;
       this.bLogin.h = 14;
-      this.bLogin.x = px + 10;
+      this.bLogin.x = px + pad;
       this.bLogin.y = y;
       pxRect(c, this.bLogin.x, this.bLogin.y, this.bLogin.w, this.bLogin.h, ACCENT);
       pxBorder(c, this.bLogin.x, this.bLogin.y, this.bLogin.w, this.bLogin.h, CREAM);
@@ -2243,26 +2246,19 @@ export class PixelUI {
       y += 22;
     }
 
-    const chips: { b: Button; label: string }[] = [
-      { b: this.bSettings, label: "SETTINGS" },
-      { b: this.bInfo, label: "POWER INFO" },
-    ];
-    if (wishChip) chips.push({ b: this.bRequests, label: "REQUESTS" });
     for (const spec of chips) {
       const b = spec.b;
       b.label = spec.label;
       b.w = rowW;
       b.h = 14;
-      b.x = px + 10;
+      b.x = px + pad;
       b.y = y;
       const hovered = hot === b.id;
       pxRect(c, b.x, b.y, b.w, b.h, hovered ? "rgba(242,238,225,0.16)" : SLAB);
       pxBorder(c, b.x, b.y, b.w, b.h, hovered ? CREAM : "rgba(242,238,225,0.55)");
       this.text(b.label, b.x + 6, b.y + 3, { size: 8, color: CREAM });
       if (b.id === "power-info") {
-        let nm = (state.power?.name ?? "").toUpperCase();
-        this.font(8, 400);
-        while (nm.length > 1 && c.measureText(nm).width > rowW - 96) nm = nm.slice(0, -1);
+        const nm = this.fit((state.power?.name ?? "").toUpperCase(), rowW - 96, 8, 400);
         this.text(nm, b.x + b.w - 6, b.y + 3, { size: 8, color: ACCENT, align: "right" });
       }
       items.push({ ...b });
