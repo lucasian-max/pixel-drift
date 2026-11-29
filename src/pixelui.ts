@@ -4,9 +4,9 @@ import { CAR_POWERS, powerColour } from './powers';
 /* the map cards draw every circuit's shape, not just the one you are on: the
    control polygons are the only thing this needs, and they are already loaded */
 import { MAPS } from './world';
-/* the live drift combo's worth in clock: the drift box shows what the slide
-   is currently worth off the lap */
-import { driftBonusMs } from './drift';
+/* the live drift combo's worth in clock: the drift box prices the slide in
+   time, and the lap bar names the cut it bought when the lap lands */
+import { driftBonusMs, DRIFT_BONUS_CAP_MS } from './drift';
 
 const CREAM = '#f2eee1';
 const INK = '#14161a';
@@ -545,19 +545,13 @@ export class PixelUI {
     this.text(lapLabel, tx + 2 + lapW / 2, ty - 7, { size: 8, weight: 700, color: CREAM, align: 'center' });
     this.text('TIME', tx + 10, ty + 7, { size: 8, color: INKD });
     this.text(fmt(state.lapTime), tx + tw - 8, ty + 4, { size: 16, weight: 700, color: INK, align: 'right' });
-    /* the live cue on the lap time: what the current drift combo shaves off,
-       under the clock, in the accent — gone the moment the combo bleeds out */
-    const liveDrift = driftBonusMs(car.driftScore);
-    if (liveDrift > 0) {
-      this.text(`-${(liveDrift / 1000).toFixed(2)}`, tx + 10, ty + 16, { size: 8, weight: 700, color: ACCENT });
-    }
     c.fillStyle = RULE;
     c.fillRect(tx + 8, ty + 27, tw - 14, 1);
     this.text('BEST', tx + 10, ty + 31, { size: 8, color: INKD });
     this.text(fmt(state.bestTime), tx + tw - 8, ty + 31, { size: 8, color: INK, align: 'right' });
     this.drawPaceChip(state);
 
-    const dw = 88, dh = 38, dx = this.w - dw - 8, dy = 34;
+    const dw = 88, dh = 46, dx = this.w - dw - 8, dy = 34;
     const drifting = car.drifting;
     pxRect(c, dx, dy, dw, dh, drifting ? ACCENT : SLAB);
     pxBorder(c, dx, dy, dw, dh, drifting
@@ -567,13 +561,22 @@ export class PixelUI {
     this.text(String(Math.round(car.driftScore)), dx + dw - 6, dy + 12, {
       size: 16, weight: 700, color: CREAM, align: 'right',
     });
+    /* the combo's price in clock, under the score it comes from: the slide is
+       worth this much off the lap right now. The bar under it fills toward the
+       cap, so the meter reads while you slide and drains when you straighten —
+       the worth behaves exactly like the score above it */
+    const worth = driftBonusMs(car.driftScore);
+    if (worth > 0) {
+      this.text(`-${(worth / 1000).toFixed(2)}`, dx + dw - 6, dy + 29, {
+        size: 8, weight: 700, color: CREAM, align: 'right',
+      });
+    }
     const bw = dw - 12;
     c.fillStyle = drifting ? 'rgba(242,238,225,0.2)' : SEG_OFF;
-    c.fillRect(dx + 6, dy + 30, bw, 3);
-    const slipFrac = Math.min(1, car.slip / 8);
-    if (slipFrac > 0) {
+    c.fillRect(dx + 6, dy + 39, bw, 3);
+    if (worth > 0) {
       c.fillStyle = drifting ? CREAM : DIM;
-      c.fillRect(dx + 6, dy + 30, Math.max(1, Math.round(bw * slipFrac)), 3);
+      c.fillRect(dx + 6, dy + 39, Math.max(1, Math.round((bw * worth) / DRIFT_BONUS_CAP_MS)), 3);
     }
 
     /* the banner and the key chips share the top edge: the chips are right
