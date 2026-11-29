@@ -628,7 +628,7 @@ export class PixelUI {
         ? 'POSITION SHIFTED · CLICK TO PLACE'
         : active
           ? (pw.charge !== undefined ? 'SLIDE TO CHARGE' : 'ACTIVE')
-          : 'PRESS SHIFT TO SHIFT';
+          : 'PRESS SHIFT';
       this.text(this.fit(hint, pwW - 12, 8), pwX + 6, pwY + 16, { size: 8, color: active ? (darkText ? INK : CREAM) : DIM });
     }
 
@@ -1896,14 +1896,6 @@ export class PixelUI {
       const dy = Math.round((1 - l2) * 12);
       this.text('DRIFT', cx + 3, y[0] + logoSize + 5 + dy, { size: logoSize, weight: 700, color: SHADOW, align: 'center' });
       this.text('DRIFT', cx, y[0] + logoSize + 2 + dy, { size: logoSize, weight: 700, color: ACCENT, align: 'center' });
-    }
-    /* the theme line: one wink under the wordmark, only where the layout has
-       the air for it — a tight title is not made tighter for a tagline */
-    if (l2 >= 1) {
-      const tagY = y[0] + logoSize * 2 + 13;
-      if (this.h >= 340 && tagY + 8 < y[1] - 1) {
-        this.text('PRESS SHIFT TO SHIFT', cx, tagY, { size: 8, color: DIM, align: 'center', spacing: 1 });
-      }
     }
 
     /* ---- TRACK: caption row + the tile grid ------------------------------ */
