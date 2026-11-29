@@ -607,6 +607,7 @@ const garageClip = (() => {
 })();
 
 async function boot() {
+  ((globalThis as any).__boot ??= {})['m:boot'] = Math.round(performance.now());
   const params = new URLSearchParams(location.search);
   /* gated features: public on the server, or always on for an admin session */
   const devOn = (name: string) =>
@@ -653,6 +654,7 @@ async function boot() {
   const mapId = MAPS.some((m) => m.id === wantedMap) ? wantedMap! : 'coast';
   const sessionReady = account.refresh(mapId);   // session + this map's leaderboard
   const world = await buildWorld(scene, mapId);
+  ((globalThis as any).__boot ??= {})['m:world'] = Math.round(performance.now());
   scene.background = new THREE.Color(world.sky);
   const mapIndex = Math.max(0, MAPS.findIndex((m) => m.id === mapId));
   const overview = params.has('overview');
@@ -663,6 +665,7 @@ async function boot() {
   };
   setGantryBanner(false);
   const car = await new Car().init(world);
+  ((globalThis as any).__boot ??= {})['m:car'] = Math.round(performance.now());
   // ?car=N stays for previews and probes; otherwise the player's DEFAULT CAR
   // from SETTINGS is what they start on (PEARL GT until they pick one).
   let defaultCar = 0;
@@ -772,6 +775,7 @@ async function boot() {
   addEventListener('resize', () => { resize(); ui.resize(); });
   resize();
   const ui = new PixelUI(uiCanvas, world.minimapPath, world.start);
+  ((globalThis as any).__boot ??= {})['m:ui'] = Math.round(performance.now());
   /* the constructor's resize cleared the boot curtain: repaint the field at its
      new size and arm the reveal — the first frame opens the chequers off the
      finished world */
@@ -792,7 +796,7 @@ async function boot() {
   const begin = () => {
     if (running) return;
     // never carry a queued F/C/V/X/R press or a stored boost into a new run
-    input.forget('KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
+    input.forget('ShiftLeft', 'ShiftRight', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
     input.consumeReset();
     input.paused = false;
     car.powerTime = 0;
@@ -936,7 +940,7 @@ async function boot() {
       car.groundY = 0.24;
       car.tilt.rotation.x = 0;
       car.trackIndex = 0;
-      input.forget('KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
+      input.forget('ShiftLeft', 'ShiftRight', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
       input.consumeReset();
       car.group.position.set(car.x, 0.24, car.z);
       car.group.rotation.y = car.heading;
@@ -1013,7 +1017,7 @@ async function boot() {
       car.groundY = 0;
       car.tilt.rotation.x = 0;
       car.trackIndex = 0;
-      input.forget('KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
+      input.forget('ShiftLeft', 'ShiftRight', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
       input.consumeReset();
       car.group.position.set(car.x, 0, car.z);
       car.group.rotation.y = car.heading;
@@ -1396,7 +1400,7 @@ async function boot() {
     input.look = 0;                     // a held look key would drag the title view
     chase = false;
     acc = 0;
-    input.forget('KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
+    input.forget('ShiftLeft', 'ShiftRight', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
     tweenView(overview ? 96 : 14);
     void account.refresh(mapId);        // fresh board, like boot
   };
@@ -1446,6 +1450,8 @@ async function boot() {
 
   const frame = () => {
     requestAnimationFrame(frame);
+    const bt = (globalThis as any).__boot;
+    if (bt && !bt['m:frame']) bt['m:frame'] = Math.round(performance.now());
     const now = performance.now() / 1000;
     const dt = Math.min(0.05, now - last);
     last = now;
@@ -1490,7 +1496,7 @@ async function boot() {
         car.group.position.set(car.x, 0.24, car.z);
       } else if (car.aiming) {
         /* the wrap is open: the sim freezes while the aim disc tracks the pointer */
-        input.forget('KeyF', 'KeyV', 'KeyX', 'KeyR');
+        input.forget('ShiftLeft', 'ShiftRight', 'KeyV', 'KeyX', 'KeyR');
         aimUI.place(car.x, car.z, car.heading);
         aimUI.marker(aimPoint.x, aimPoint.z);
         aimUI.show(true);
@@ -1508,7 +1514,7 @@ async function boot() {
             trackDist: Math.hypot(car.x - tp.x, car.z - tp.z),
           });
         }
-        if (input.consumeKey('KeyF') && running) {
+        if ((input.consumeKey('ShiftLeft') || input.consumeKey('ShiftRight')) && running) {
           const fired = car.activatePower(world);
           if (fired) sound.power(car.power.name);   // every power has a voice
           if (fired && !car.power.aim) {
