@@ -1448,19 +1448,6 @@ export class PixelUI {
     for (let i = 0; i < n; i++) c.fillRect(x + i * 3, y, 2, 4);
   }
 
-  /* the rank-1 row's crown, struck at 8x5: three fat points on a band, because
-     the font's own glyphs go soft at this size and a crown drawn out of thin
-     strokes reads as a squiggle */
-  private crown(x: number, y: number, col: string) {
-    const c = this.ctx;
-    c.fillStyle = col;
-    c.fillRect(x, y, 2, 2);          // the three points
-    c.fillRect(x + 3, y, 2, 2);
-    c.fillRect(x + 6, y, 2, 2);
-    c.fillRect(x, y + 2, 8, 2);      // the band under them
-    c.fillRect(x + 1, y + 4, 6, 1);  // and its base
-  }
-
   /* the marker the signed-in player's own row wears: a small solid arrow in the
      left gutter, legible on the leader's accent fill and on the slab alike */
   private selfMark(x: number, y: number, col: string) {
@@ -2331,7 +2318,7 @@ export class PixelUI {
         const mine = me !== '' && row.username.toUpperCase() === me;
         if (lead) {
           /* the leader's row wears the circuit's own accent — the panel says
-             SAKURA CIRCUIT in pink, so its crown is pink too, not the game red */
+             SAKURA CIRCUIT in pink, so the row is pink too, not the game red */
           pxRect(c, lx + 3, ry, pw - 6, rh, accent);
         } else if (mine) {
           c.fillStyle = 'rgba(242,238,225,0.1)';
@@ -2350,13 +2337,8 @@ export class PixelUI {
           size: 8, weight: lead ? 700 : 400, color: lead ? CREAM : DIM, align: 'right',
         });
         const weight = lead || mine ? 700 : 400;
-        /* the leader's crown rides beside its name, so the truncation budget
-           leaves it room instead of clipping it off the row */
-        const room = nameMax - (lead ? 12 : 0);
-        const name = this.fit(row.username.toUpperCase(), room, 8, weight);
-        const nameW = this.measure(name, 8, weight);
+        const name = this.fit(row.username.toUpperCase(), nameMax, 8, weight);
         this.text(name, nameX, ty, { size: 8, weight, color: CREAM });
-        if (lead) this.crown(nameX + nameW + 4, ty + 2, CREAM);
         this.text(fmtMs(row.ms), right, ty, { size: 8, weight: 700, color: CREAM, align: 'right' });
       }
     }
@@ -2804,16 +2786,9 @@ export class PixelUI {
           size: 8, weight: lead ? 700 : 400, color: lead ? CREAM : DIM, align: 'right',
         });
         const name = t.username.toUpperCase();
-        this.font(8, lead || mine ? 700 : 400);
-        const nameW = Math.ceil(c.measureText(name).width);
         this.text(name, left + 25, ty, {
           size: 8, weight: lead || mine ? 700 : 400, color: CREAM,
         });
-        /* the leader's crown, on the row that already wears the accent: it is
-           the one line everybody reads first, so it is the one that gets a mark */
-        if (lead && left + 25 + nameW + 12 <= right - this.measure('00:00.00', 8, 700) - 6) {
-          this.crown(left + 25 + nameW + 4, ty + 2, CREAM);
-        }
         this.text(fmtMs(t.ms), right, ty, { size: 8, weight: 700, color: CREAM, align: 'right' });
       }
     }
