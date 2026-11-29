@@ -512,6 +512,10 @@ export const MAPS: MapDef[] = [
       { x: 62, z: -88, rx: 26, rz: 17 },
       { x: 104, z: 118, rx: 28, rz: 21 },
     ],
+    // the park jetty on the big lake, walking out from the rim the west
+    // straight runs beside: the shore the lap is named for becomes a place
+    // instead of a patch of blue
+    jetty: { x: -72, z: -119, rot: 1.3, len: 11 },
     trees: 'palm', density: 1.05, tint: '#ffeccb',
     props: { trees: 1120, rocks: 300, buildings: 8, lampStride: 20, rockScale: 1.2 },
     // the pit block on the inside of the main straight, facing the stands
@@ -532,12 +536,22 @@ export const MAPS: MapDef[] = [
     /* The palm rows are the one thing this circuit is known by from the air, so
        they are placed by hand along the main straight and the run out of the
        Senna S rather than left to the grove scatter. The park between the
-       lakes stays the open lawn the grove pass already gives it. */
+       lakes stays the open lawn the grove pass already gives it. The hand
+       groves below anchor the three lake shores the lap reads by: the jetty
+       landing on the big lake, both ends of the tyre wall on the lake bend,
+       and the far rim of the run-out lake. */
     dressing: {
       rows: [
         { near: [121, 20], metres: 150, side: -1, offset: 11, step: 9, palm: true },
         { near: [121, 20], metres: 150, side: 1, offset: 11, step: 9, palm: true },
         { near: [-100, 116], metres: 90, side: 1, offset: 10, step: 9, palm: true },
+      ],
+      groves: [
+        { x: -77, z: -115, r: 4.5, n: 6, palm: true },  // the jetty landing, big lake
+        { x: -63, z: -134, r: 4.5, n: 5, palm: true },  // the south end of its tyre wall
+        { x: 76, z: -100, r: 4, n: 4, palm: true },     // the lake bend wall, north end
+        { x: 70, z: -67, r: 4, n: 4, palm: true },      // and its south end, off the descent
+        { x: 104, z: 146, r: 5, n: 5, palm: true },     // the far rim of the run-out lake
       ],
       open: [
         { x: -26, z: -60, r: 34 },     // the infield lawn inside the loop
@@ -1011,6 +1025,43 @@ function paintGround(track: P2[], map: MapDef): HTMLCanvasElement {
       surf(0.965, 3.6, 'rgba(238,247,243,0.30)');
       surf(0.925, 2.2, 'rgba(244,250,246,0.34)');
       surf(0.885, 1.6, 'rgba(226,246,244,0.30)');
+    }
+
+    /* Interlagos runs between its lakes, so the arcs the racing line can see
+       get a real shore: the sand runs out from the waterline toward the
+       circuit — a shelf the tyre wall stands on — with a pale lip where the
+       water is shallow over it. Only along the road-facing arcs, the same
+       gate the tyre wall uses. */
+    if (map.id === 'interlagos') {
+      const ca2 = Math.cos(0.35), sa2 = Math.sin(0.35);
+      const nearRoad = (x: number, z: number, r: number) =>
+        track.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r);
+      const shelf = (f: number, w: number, color: string) => {
+        g.strokeStyle = color;
+        g.lineWidth = w;
+        g.lineCap = 'round';
+        g.beginPath();
+        let pen = false;
+        for (let s = 0; s <= 96; s++) {
+          const t = (s / 96) * Math.PI * 2;
+          const wx = lake.x + Math.cos(t) * (lake.rx - 2) * f * ca2
+            - Math.sin(t) * (lake.rz - 1.8) * f * sa2;
+          const wz = lake.z + Math.cos(t) * (lake.rx - 2) * f * sa2
+            + Math.sin(t) * (lake.rz - 1.8) * f * ca2;
+          if (!nearRoad(wx, wz, ROAD_HALF + 18)) { pen = false; continue; }
+          const px = (wx + HALF_G) * PPU, py = (wz + HALF_G) * PPU;
+          pen ? g.lineTo(px, py) : g.moveTo(px, py);
+          pen = true;
+        }
+        g.stroke();
+      };
+      // the shelf itself, sand run out from the waterline toward the verge
+      shelf(1.04, 5.5 * PPU, map.palette.sand);
+      // dry cream at the top of it, where feet and tyres have been
+      shelf(1.09, 1.2 * PPU, 'rgba(246,236,206,0.8)');
+      // and shallow water lapping over the lip, inside the waterline
+      shelf(0.975, 1.6 * PPU, map.palette.waterLt);
+      g.lineCap = 'butt';
     }
   }
 
@@ -1857,23 +1908,40 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
 
   /* A tyre barrier along every lakeshore the circuit runs beside. The lakes
      are what this map is named for, so the water gets an edge you can read at
-     speed instead of a painted smudge behind the grass. */
+     speed instead of a painted smudge behind the grass. The wall is dense —
+     a tyre every metre of rim, not a dotted line — and where the road runs
+     closest a second rank stands behind the first, so the wall reads as a
+     wall following the curve. The jetty keeps a landing: the wall parts
+     for it. */
   if (map.shoreBarriers) {
     for (const lake of map.lakes ?? []) {
       const ca = Math.cos(0.35), sa = Math.sin(0.35);
-      const steps = Math.max(24, Math.round((lake.rx + lake.rz) * 1.6));
+      const steps = Math.max(24, Math.round((lake.rx + lake.rz) * 3.2));
       for (let s = 0; s < steps; s++) {
         const t = (s / steps) * Math.PI * 2;
         const u = Math.cos(t) * lake.rx, v = Math.sin(t) * lake.rz;
         const x = lake.x + u * ca - v * sa;
         const z = lake.z + u * sa + v * ca;
         // only where the racing line can see the water, and never on tarmac
-        if (!nearbyRoad(x, z, ROAD_HALF + 11)) continue;
+        if (!nearbyRoad(x, z, ROAD_HALF + 18)) continue;
         if (nearbyRoad(x, z, ROAD_HALF + 1.2)) continue;
-        if (tyres.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < 1.7 * 1.7)) continue;
+        // the jetty walks out over the water here: leave it a landing
+        if (map.jetty && Math.hypot(x - map.jetty.x, z - map.jetty.z) < 4.5) continue;
+        if (tyres.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < 0.9 * 0.9)) continue;
         tyres.push({ x, z, rot: rnd() * 6.28, scale: 0.95 + rnd() * 0.15 });
         colliders.push({ x, z, r: 0.62 });
         shadows.push({ x, z, rot: 0, scale: 0.9 });
+        // the road runs closest here: a second rank behind, off the radial,
+        // gives the wall its depth where the corner leans on it
+        if (nearbyRoad(x, z, ROAD_HALF + 9)) {
+          const bx = x + (x - lake.x) * 0.05, bz = z + (z - lake.z) * 0.05;
+          if (!nearbyRoad(bx, bz, ROAD_HALF + 1.2)
+            && !tyres.some((o) => (o.x - bx) ** 2 + (o.z - bz) ** 2 < 0.9 * 0.9)) {
+            tyres.push({ x: bx, z: bz, rot: rnd() * 6.28, scale: 0.95 + rnd() * 0.15 });
+            colliders.push({ x: bx, z: bz, r: 0.62 });
+            shadows.push({ x: bx, z: bz, rot: 0, scale: 0.9 });
+          }
+        }
       }
     }
   }
@@ -2614,6 +2682,42 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     g.position.set(start.x, 0, start.z);
     g.rotation.y = start.heading;
     group.add(g);
+  }
+
+  /* The Senna S kerb: the corner the circuit is known by is the one place on
+     the lap the flat painted edge gives way to raised blocks, alternating
+     the flag's yellow and green in two climbing tiers on the outside, from
+     the SENNA board at the run-up to the exit onto the lake straight — so
+     the S is announced by the road itself and read at speed as colour. Every
+     block is baked into the shared instanced mesh. */
+  if (map.id === 'interlagos') {
+    const kerbY = 0xf4c518, kerbG = 0x0e7f3c, kerbCream = 0xf2eee4;
+    const n = track.length;
+    const from = si + 50, to = si + 80;
+    for (let i = from; i <= to; i += 3) {
+      const p = track[((i % n) + n) % n], q = track[(((i + 3) % n) + n) % n];
+      const dx = q.x - p.x, dz = q.z - p.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = dz / len, nz = -dx / len;
+      const g = new THREE.Group();
+      g.position.set(p.x, 0, p.z);
+      g.rotation.y = Math.atan2(dx, dz);
+      const col = (((i - from) / 3) | 0) % 2 === 0 ? kerbY : kerbG;
+      // group-local +x is the road normal, and the outside of turn 1 is the
+      // +x side through the whole run. The tiers stay clear of the armco
+      // rail at +1.15: the kerb is the road's edge, the rail is the fence
+      // behind it
+      const d = Math.hypot(dx, dz) * 1.12;
+      addBox(g, 0.44, 0.13, d, col, ROAD_HALF + 0.37, 0.065, 0);
+      addBox(g, 0.54, 0.30, d, col, ROAD_HALF + 0.76, 0.15, 0);
+      addBox(g, 0.56, 0.05, d, kerbCream, ROAD_HALF + 0.76, 0.325, 0);
+      group.add(g);
+      if (((i - from) / 3) % 2 === 0) {
+        colliders.push({
+          x: p.x + nx * (ROAD_HALF + 0.76), z: p.z + nz * (ROAD_HALF + 0.76), r: 0.5,
+        });
+      }
+    }
   }
 
   {
