@@ -1475,6 +1475,16 @@ function arrowTexture(dir: number): THREE.Texture {
 
 export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<World> {
   const map = MAPS.find((m) => m.id === mapId) ?? MAPS[0];
+  /* sprite fetch+decode is the slowest single await in the build; started up
+     front it overlaps the grid and ground painting, which are pure main-thread
+     work — the sheets are ready about when the paint is */
+  const sheetsReady = Promise.all([
+    loadSheet('/sprites/pine.png'), loadSheet('/sprites/sakura.png'),
+    loadSheet('/sprites/pine-snow.png'), loadSheet('/sprites/palm.png'),
+    loadSheet('/sprites/rock.png'), loadSheet('/sprites/lamp.png'), loadSheet('/sprites/tyres.png'),
+    loadSheet('/sprites/building-a.png'), loadSheet('/sprites/building-b.png'),
+    loadSheet('/sprites/building-c.png'), loadSheet('/sprites/shadow.png'),
+  ]);
   ROAD_HALF = map.roadHalf ?? 4.4;
   WORLD = map.world ?? 172;
   GX = WORLD + 8;
@@ -1644,13 +1654,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     skidDirty = true;
   };
 
-  const [pineTex, sakuraTex, snowTex, palmTex, rockTex, lampTex, tyreTex, bldA, bldB, bldC, shadowTex] = await Promise.all([
-    loadSheet('/sprites/pine.png'), loadSheet('/sprites/sakura.png'),
-    loadSheet('/sprites/pine-snow.png'), loadSheet('/sprites/palm.png'),
-    loadSheet('/sprites/rock.png'), loadSheet('/sprites/lamp.png'), loadSheet('/sprites/tyres.png'),
-    loadSheet('/sprites/building-a.png'), loadSheet('/sprites/building-b.png'),
-    loadSheet('/sprites/building-c.png'), loadSheet('/sprites/shadow.png'),
-  ]);
+  const [pineTex, sakuraTex, snowTex, palmTex, rockTex, lampTex, tyreTex, bldA, bldB, bldC, shadowTex] = await sheetsReady;
 
   const defs: Record<string, StackDef> = {
     pine: { layers: 18, sheetW: 40, sheetH: 40, worldW: 3.1, lift: 0.125 },
