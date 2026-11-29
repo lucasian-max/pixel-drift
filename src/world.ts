@@ -2161,26 +2161,194 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
   }
 
-  /* Cacti: a saguaro has a trunk and two arms that turn up, which is four boxes
-     for the silhouette that says desert faster than any palm. */
+  /* Cacti: a desert garden in three species, built from the same flat box and
+     colour vocabulary as the buttes below rather than from a light. Every prop
+     on the map is lit from local +x, so a trunk is drawn as a sunlit face, a
+     mid face and a shaded one, and the ribs are the seams between them: the
+     silhouette reads at a hundred metres and keeps reading up close. */
   if (map.cacti) {
-    for (const c of map.cacti) {
+    const SUN = 0x83a555, MID = 0x4f7d3f, SHADE = 0x3c6330;
+    const DEEP = 0x2a4626, RIM = 0xa9c46b, BLOOM = 0xf2e4ab;
+    // the ground wears the mesas' own sand and scree, so it costs no new material
+    const DUST = 0xd8a877, PEBBLE = 0xb08a63;
+
+    /* The cacti are hand-placed, so their detail has to come from the index:
+       the shared rnd() stream belongs to the dressing that runs after this and
+       spending it here would move every rock on the map. */
+    const hsh = (n: number) => {
+      let x = (n * 2654435761 + 0x9e3779b9) >>> 0;
+      x = Math.imul(x ^ (x >>> 15), 0x2c1b3c6d) >>> 0;
+      return (x ^ (x >>> 12)) >>> 0;
+    };
+    const frac = (n: number) => (hsh(n) % 1000) / 1000;
+
+    /* One ribbed upright: a mid core with a sunlit and a shaded face laid over
+       it, plus the crease and the rim light a rib shows when the camera is
+       close. Returns the height it reaches. */
+    const column = (g: THREE.Group, cx: number, cz: number, w: number, d: number,
+      y0: number, h: number) => {
+      addBox(g, w * 0.54, h, d, MID, cx, y0 + h / 2, cz);
+      addBox(g, w * 0.34, h, d * 0.92, SUN, cx + w * 0.3, y0 + h / 2, cz);
+      addBox(g, w * 0.34, h, d * 0.92, SHADE, cx - w * 0.3, y0 + h / 2, cz);
+      addBox(g, w * 0.09, h * 0.98, 0.14, DEEP, cx - w * 0.1, y0 + h / 2, cz - d * 0.48);
+      addBox(g, w * 0.07, h * 0.94, 0.12, RIM, cx + w * 0.34, y0 + h / 2, cz - d * 0.46);
+      return y0 + h;
+    };
+
+    /* The crown: a sunlit shoulder, a domed cap, and one bright rib edge. */
+    const crown = (g: THREE.Group, cx: number, cz: number, w: number, d: number, y: number) => {
+      addBox(g, w * 1.02, 0.22, d * 1.02, SUN, cx, y + 0.11, cz);
+      addBox(g, w * 0.68, 0.26, d * 0.68, MID, cx, y + 0.35, cz);
+      addBox(g, w * 0.34, 0.13, d * 0.34, RIM, cx + w * 0.08, y + 0.53, cz);
+      return y + 0.6;
+    };
+
+    /* An arm leaves the trunk along a shoulder that sags outward, then turns up
+       into a forearm ribbed like the column and a blunt hand. The bend is a
+       staircase of boxes, which is how a box-drawn branch curves; the lit face
+       is always the outer one, or the arm reads as a smudge against the trunk. */
+    const arm = (g: THREE.Group, side: number, yJoin: number, out: number, rise: number,
+      sw: number) => {
+      const t = 0.46;
+      /* `sw` walks the arm out of the trunk's own plane as it reaches: an arm
+         that grows in the x-y plane alone disappears edge-on from the chase
+         camera, and the cactus it belongs to reads as a slab. */
+      const z1 = out * 0.28 * sw, z2 = out * 0.62 * sw, zf = out * 0.82 * sw;
+      addBox(g, out * 0.62, t * 0.9, t * 0.9, MID, side * (0.3 + out * 0.3), yJoin, z1);
+      addBox(g, out * 0.44, t * 0.76, t * 0.76, MID, side * (0.3 + out * 0.76), yJoin - 0.08, z2);
+      const xf = side * (0.3 + out * 0.92);
+      const y0 = yJoin - 0.12;
+      addBox(g, t * 0.54, rise, t, MID, xf, y0 + rise / 2, zf);
+      addBox(g, t * 0.34, rise, t * 0.92, SUN, xf + side * 0.14, y0 + rise / 2, zf);
+      addBox(g, t * 0.34, rise, t * 0.92, SHADE, xf - side * 0.14, y0 + rise / 2, zf);
+      addBox(g, t * 1.02, 0.18, t * 1.02, SUN, xf + side * 0.02, y0 + rise + 0.05, zf);
+      addBox(g, t * 0.5, 0.1, t * 0.5, RIM, xf + side * 0.04, y0 + rise + 0.19, zf);
+    };
+
+    /* Pale blossom at a crown or a hand: one warm note on an otherwise all-green
+       prop, and the detail that tells a saguaro from a palm at distance. */
+    const blossom = (g: THREE.Group, cx: number, cy: number, cz: number, n: number, seed: number) => {
+      for (let k = 0; k < n; k++) {
+        const a = frac(seed + k * 7) * 6.283;
+        const r = 0.06 + frac(seed + k * 13) * 0.14;
+        addBox(g, 0.16, 0.13, 0.16, BLOOM, cx + Math.cos(a) * r, cy, cz + Math.sin(a) * r);
+      }
+    };
+
+    /* The ground a cactus stands in: the shade it holds at its root, a few
+       stones kicked loose and the dead stub of something older. The patch is
+       the sand the map is made of one tone down, the way every shadow in this
+       world is drawn, and it stays inside the plant's own footprint so it reads
+       as ground and never as a plinth. */
+    const apron = (g: THREE.Group, w: number, seed: number) => {
+      const a0 = frac(seed + 7) * 6.283;
+      addBox(g, w * 0.66, 0.07, w * 0.54, PEBBLE, 0, 0.035, 0);
+      addBox(g, w * 0.34, 0.06, w * 0.3, PEBBLE,
+        Math.cos(a0) * w * 0.2, 0.06, Math.sin(a0) * w * 0.16);
+      for (let k = 0; k < 3; k++) {
+        const a = frac(seed + k * 17) * 6.283;
+        const r = w * (0.4 + frac(seed + k * 23) * 0.26);
+        const s = 0.17 + frac(seed + k * 29) * 0.12;
+        addBox(g, s, 0.14, s * 0.86, k === 1 ? DUST : PEBBLE,
+          Math.cos(a) * r, 0.1, Math.sin(a) * r * 0.8);
+      }
+      const a = frac(seed + 41) * 6.283;
+      addBox(g, 0.12, 0.36, 0.11, DUST, Math.cos(a) * w * 0.5, 0.18, Math.sin(a) * w * 0.42);
+      addBox(g, 0.09, 0.13, 0.09, PEBBLE, Math.cos(a) * w * 0.5 + 0.1, 0.29, Math.sin(a) * w * 0.42);
+    };
+
+    /* A barrel: a squat drum stepped in from a broad foot to a lit dome. The
+       tiers are each tall enough to be a step and wide enough to be seen, so
+       the box reads as round from the chase camera without a light. */
+    const drum = (g: THREE.Group, cx: number, cz: number, w: number, h: number) => {
+      // the foot sits in its own shade, then four tiers step in and lighten
+      addBox(g, w * 1.06, 0.1, w * 1.06, DEEP, cx, 0.05, cz);
+      const tiers = [
+        { f: 1, share: 0.42, core: MID, dark: SHADE, lit: SUN },
+        { f: 0.84, share: 0.3, core: MID, dark: SHADE, lit: SUN },
+        { f: 0.64, share: 0.2, core: MID, dark: SHADE, lit: SUN },
+        { f: 0.42, share: 0.12, core: SUN, dark: MID, lit: RIM },
+      ];
+      let y = 0.1;
+      for (const t of tiers) {
+        const bw = w * t.f, bh = h * t.share;
+        addBox(g, bw * 0.54, bh, bw, t.core, cx, y + bh / 2, cz);
+        addBox(g, bw * 0.34, bh, bw * 0.92, t.lit, cx + bw * 0.3, y + bh / 2, cz);
+        addBox(g, bw * 0.34, bh, bw * 0.92, t.dark, cx - bw * 0.3, y + bh / 2, cz);
+        // the rib crease, off centre on the face the camera gets
+        addBox(g, bw * 0.09, bh * 0.9, 0.13, DEEP, cx + bw * 0.1, y + bh / 2, cz - bw * 0.47);
+        y += bh;
+      }
+      addBox(g, w * 0.2, 0.07, w * 0.2, RIM, cx, y + 0.03, cz);
+    };
+
+    map.cacti.forEach((c, i) => {
       const g = new THREE.Group();
       g.position.set(c.x, 0, c.z);
       g.rotation.y = c.rot;
       g.scale.setScalar(c.scale);
-      const green = 0x4f7d3f, dark = 0x3c6330;
-      addBox(g, 0.95, 3.5, 0.95, green, 0, 1.75, 0);       // trunk
-      addBox(g, 0.78, 0.3, 0.78, dark, 0, 3.6, 0);         // crown
-      addBox(g, 0.7, 0.62, 0.7, green, -0.86, 1.85, 0);    // left elbow
-      addBox(g, 0.58, 1.45, 0.58, green, -0.86, 2.7, 0);   // left arm
-      addBox(g, 0.5, 0.22, 0.5, dark, -0.86, 3.45, 0);
-      addBox(g, 0.7, 0.62, 0.7, green, 0.88, 2.25, 0);     // right elbow
-      addBox(g, 0.58, 1.2, 0.58, green, 0.88, 3.0, 0);     // right arm
-      addBox(g, 0.5, 0.22, 0.5, dark, 0.88, 3.62, 0);
+      const seed = hsh(i * 7919 + 13);
+      /* Which species this placement is: a stable hash of the index, so the
+         garden is mixed and still the same garden on every load. */
+      const kind = hsh(i * 2654435761 + 19) % 3;
+      if (kind === 0) {
+        // the saguaro the map is known for: two arms, set at different heights
+        // and reaching in different directions, so no camera angle gets both
+        // edge-on at once
+        const w = 0.84;
+        const h = 3.0 + frac(seed) * 0.6;
+        const top = column(g, 0, 0, w, w, 0, h);
+        crown(g, 0, 0, w, w, top);
+        const hi = frac(seed + 8) > 0.5 ? 1 : -1;
+        arm(g, hi, h * (0.58 + frac(seed + 2) * 0.08), 0.62 + frac(seed + 4) * 0.2,
+          h * (0.3 + frac(seed + 6) * 0.12), 0.3 + frac(seed + 11) * 0.5);
+        arm(g, -hi, h * (0.42 + frac(seed + 3) * 0.08), 0.66 + frac(seed + 5) * 0.2,
+          h * (0.36 + frac(seed + 7) * 0.1), -(0.25 + frac(seed + 12) * 0.45));
+        if (hsh(seed) % 2 === 0) blossom(g, 0, top + 0.62, 0, 3 + (hsh(seed + 1) % 2), seed);
+        apron(g, 1.9, seed);
+      } else if (kind === 1) {
+        // the lean one: shorter, one arm, grown into the light in a staircase
+        const w = 0.82;
+        const h = 2.0 + frac(seed) * 0.6;
+        const lean = (frac(seed + 1) - 0.5) * 0.9;
+        const segs = 3;
+        for (let s = 0; s < segs; s++) {
+          const sh = h / segs;
+          column(g, lean * 0.16 * s, 0, w * (1 - s * 0.07), w * (1 - s * 0.07), s * sh, sh + 0.03);
+        }
+        const off = lean * 0.32;
+        const top = crown(g, off, 0, w * 0.8, w * 0.8, h);
+        arm(g, lean >= 0 ? -1 : 1, h * (0.5 + frac(seed + 2) * 0.1), 0.44 + frac(seed + 3) * 0.16,
+          h * (0.32 + frac(seed + 4) * 0.14), (frac(seed + 6) - 0.5) * 0.5);
+        blossom(g, off, top + 0.06, 0, 3 + (hsh(seed + 5) % 2), seed);
+        apron(g, 1.5, seed);
+      } else {
+        // the barrel and the fingers it has thrown up: a squat round mass with
+        // uprights through it reads as cactus at speed, where a lone drum on
+        // its own reads as a crate
+        const w = 0.7 + frac(seed) * 0.16;
+        const dh = 0.76 + frac(seed + 1) * 0.18;
+        const fingers = 3 + (hsh(seed + 9) % 2);
+        for (let k = 0; k < fingers; k++) {
+          const a = (k / fingers) * 6.283 + frac(seed + k * 5) * 0.7;
+          // the fingers rise out of the drum's own shoulder, not around it: a
+          // ring of uprights standing clear of the drum reads as a table
+          const r = w * (0.44 + frac(seed + k * 7) * 0.3);
+          const fh = 0.66 + frac(seed + k * 11) * 0.8;
+          const fx = Math.cos(a) * r, fz = Math.sin(a) * r * 0.85;
+          const top = column(g, fx, fz, w * 0.5, w * 0.5, 0, fh);
+          addBox(g, w * 0.5, 0.14, w * 0.5, SUN, fx, top + 0.07, fz);
+          addBox(g, w * 0.32, 0.12, w * 0.32, MID, fx, top + 0.19, fz);
+          addBox(g, w * 0.18, 0.08, w * 0.18, RIM, fx + w * 0.04, top + 0.28, fz);
+          // the flower rides the tallest fingers, where it is seen
+          if (fh > 1.12) blossom(g, fx, top + 0.36, fz, 2 + (hsh(seed + k) % 2), seed + k * 3);
+        }
+        drum(g, 0, 0, w, dh);
+        apron(g, 1.6, seed);
+      }
       group.add(g);
       colliders.push({ x: c.x, z: c.z, r: 0.7 });
-    }
+    });
   }
 
   /* Buttes: stepped strata with a talus skirt, standing out in the desert. The
