@@ -1,12 +1,13 @@
 /* Pixel Drift's audio numbers, as data.
  *
- * Everything the synth plays is described here first: the per-car engine
- * voices (each car's idle, stop and harmonic stack), the low wide tyre scrub,
- * the layered impacts, and the note sequences the power stingers play. The
- * mix is the engine under the powers, with the scrub and the hits as the
- * physics the driver feels. sound.ts does nothing but wire nodes and push
- * these numbers into them, which means the tuning can be read, reviewed and
- * tested without a speaker.
+ * Everything the game plays is described here first: the per-car engine
+ * voices (each one a ladder of recorded loops, cut from a real onboard
+ * recording of the car it stands for), the low wide tyre scrub, the layered
+ * impacts, and the note sequences the power stingers play. The mix is the
+ * engine under the powers, with the scrub and the hits as the physics the
+ * driver feels. sound.ts does nothing but wire nodes and push these numbers
+ * into them, which means the tuning can be read, reviewed and tested without
+ * a speaker.
  *
  * Pure: no AudioContext, no window, no side effects. scripts/audio.check.mjs
  * holds that line.
@@ -56,17 +57,19 @@ export const revsOf = (frac: number, v: EngineVoice) =>
 /** a four-stroke crank, in hertz: revolutions per minute over sixty */
 export const crankHz = (revs: number) => revs / 60;
 
-export interface OrderSpec {
-  /** multiple of the crank frequency. Half-integer orders exist because a
-      four-stroke fires once every two revolutions */
-  readonly order: number;
-  readonly type: Wave;
-  /** full-throttle level of this partial */
-  readonly gain: number;
-  /** how much of this partial only exists under load, 0..1 */
-  readonly load: number;
-  /** partials that fade in with revs (the bright ones) rather than sit at idle */
-  readonly withRevs: number;
+/**
+ * One recorded layer of an engine. Each car carries a ladder of these —
+ * idle, low, mid, high — cut from a steady-RPM plateau of a real onboard
+ * recording (see public/engines/CREDITS.md for where they came from). The
+ * layers crossfade over the rev range: the one whose `revs` the needle sits
+ * on plays at rate 1, its neighbours hand over at the midpoints, and the
+ * playback rate inside a layer's band carries the pitch between anchors.
+ */
+export interface SampleSpec {
+  /** served from public/engines; a loop cut at a whole number of firing periods */
+  readonly url: string;
+  /** the voice rpm this layer's pitch is true at: playback rate 1 */
+  readonly revs: number;
 }
 
 /** the extra partial at the top of the box: a shimmer (Pearl) or a gear whine
@@ -139,22 +142,22 @@ export interface VoiceCharacter {
   readonly thud: { readonly hz: number; readonly level: number };
 }
 
-/** one car's engine: its idle, its stop, and the harmonic stack that gives it a
- *  voice. The gear bands are shared (the HUD owns them), so what differs per
- *  car is the character: where the note starts, where it stops, which partials
- *  shout, and everything in its VoiceCharacter. */
+/** one car's engine: its idle, its stop, and the ladder of recorded loops that
+ *  gives it a voice. The gear bands are shared (the HUD owns them), so what
+ *  differs per car is the character: where the note starts, where it stops, and
+ *  which real car the recordings were made of. */
 export interface EngineVoice {
   readonly idle: number;
   readonly redline: number;
-  readonly orders: readonly OrderSpec[];
+  readonly samples: readonly SampleSpec[];
   readonly character: VoiceCharacter;
 }
 
-/* PEARL GT — the smooth screamer: evens forward, sine and triangle, so the
-   note climbs without a snarl and sings at the top of the box. Its air is
-   bright, its limiter is a sung warble rather than a cut, and the last fifth of
-   every band blooms into a high shimmer. Nothing happens off the throttle:
-   a clean engine has nothing to burble. */
+/* PEARL GT — the smooth screamer: an Alfa Romeo 4C's own engine, a 1750 turbo
+   four that sings at the top of the box. Its air is bright, its limiter is a
+   sung warble rather than a cut, and the last fifth of every band blooms into
+   a high shimmer over the recording. Nothing happens off the throttle: a
+   clean engine has nothing to burble. */
 const PEARL_ENGINE: EngineVoice = {
   idle: 1000, redline: 7800,
   character: {
@@ -166,22 +169,20 @@ const PEARL_ENGINE: EngineVoice = {
     scrub: { hz: 40, q: 0.18, level: 0.92 },
     thud: { hz: 1.0, level: 1.0 },
   },
-  orders: [
-    { order: 0.5, type: 'sine', gain: 0.07, load: 0.0, withRevs: 0 },
-    { order: 1, type: 'sine', gain: 0.10, load: 0.0, withRevs: 0 },
-    { order: 2, type: 'sine', gain: 0.22, load: 0.15, withRevs: 0 },
-    { order: 3, type: 'triangle', gain: 0.08, load: 0.5, withRevs: 0.5 },
-    { order: 4, type: 'sine', gain: 0.15, load: 0.45, withRevs: 0.5 },
-    { order: 6, type: 'triangle', gain: 0.10, load: 0.4, withRevs: 0.75 },
-    { order: 8, type: 'sine', gain: 0.05, load: 0.55, withRevs: 0.9 },
+  samples: [
+    { url: '/engines/pearl-idle.ogg', revs: 1100 },
+    { url: '/engines/pearl-low.ogg', revs: 2600 },
+    { url: '/engines/pearl-mid.ogg', revs: 4400 },
+    { url: '/engines/pearl-high.ogg', revs: 6600 },
   ],
 };
 
-/* GROUP B — the rally grumble: strong half-orders for the lope, sawtooth mid,
-   and it stops early because a Group B engine is all midrange. The turbo is the
-   identity: a narrow whistle that needs half a second of throttle to spool, a
-   wastegate bark when it shuts, and a few dry anti-lag ticks behind it. The
-   limiter here is a hard cut, because a Group B car is not polite about it. */
+/* GROUP B — the rally grumble: a Toyota Corolla rally car's exhaust, recorded
+   from the seat of a real stage car, and it stops early because a Group B
+   engine is all midrange. The turbo is the identity on top: a narrow whistle
+   that needs half a second of throttle to spool, a wastegate bark when it
+   shuts, and a few dry anti-lag ticks behind it. The limiter here is a hard
+   cut, because a Group B car is not polite about it. */
 const GROUPB_ENGINE: EngineVoice = {
   idle: 850, redline: 6600,
   character: {
@@ -193,22 +194,19 @@ const GROUPB_ENGINE: EngineVoice = {
     scrub: { hz: -25, q: -0.15, level: 1.15 },
     thud: { hz: 0.90, level: 1.05 },
   },
-  orders: [
-    { order: 0.5, type: 'sawtooth', gain: 0.14, load: 0.0, withRevs: 0 },
-    { order: 1, type: 'sawtooth', gain: 0.17, load: 0.0, withRevs: 0 },
-    { order: 1.5, type: 'square', gain: 0.06, load: 0.6, withRevs: 0.3 },
-    { order: 2, type: 'sawtooth', gain: 0.22, load: 0.3, withRevs: 0 },
-    { order: 3, type: 'square', gain: 0.12, load: 0.7, withRevs: 0.6 },
-    { order: 4, type: 'sawtooth', gain: 0.14, load: 0.5, withRevs: 0.6 },
-    { order: 6, type: 'square', gain: 0.05, load: 0.5, withRevs: 0.8 },
+  samples: [
+    { url: '/engines/groupb-idle.ogg', revs: 950 },
+    { url: '/engines/groupb-low.ogg', revs: 2200 },
+    { url: '/engines/groupb-mid.ogg', revs: 4000 },
+    { url: '/engines/groupb-high.ogg', revs: 6000 },
   ],
 };
 
-/* DUNE RUNNER — the torque truck: the low orders dominate, the note barely
-   bothers with the bright ones, and it stops lowest of the three. The knock is
-   its voice — the 0.5 order swells hardest under load — with a mechanical whine
-   at a high mesh order over it and the darkest filter of the three, so it feels
-   like torque rather than revs. */
+/* DUNE RUNNER — the torque truck: a 1971 Hemi Cuda's V8, an engine that
+   never met a torque band it didn't like, and it stops lowest of the three.
+   The knock is its voice — the lope swells hardest under load — with a
+   mechanical whine at a high mesh order over it and the darkest filter of
+   the three, so it feels like torque rather than revs. */
 const DUNE_ENGINE: EngineVoice = {
   idle: 750, redline: 5800,
   character: {
@@ -220,13 +218,11 @@ const DUNE_ENGINE: EngineVoice = {
     scrub: { hz: -75, q: -0.1, level: 1.05 },
     thud: { hz: 0.72, level: 1.22 },
   },
-  orders: [
-    { order: 0.5, type: 'triangle', gain: 0.18, load: 0.0, withRevs: 0 },
-    { order: 1, type: 'triangle', gain: 0.22, load: 0.0, withRevs: 0 },
-    { order: 2, type: 'triangle', gain: 0.20, load: 0.25, withRevs: 0 },
-    { order: 3, type: 'sawtooth', gain: 0.10, load: 0.55, withRevs: 0.5 },
-    { order: 4, type: 'triangle', gain: 0.08, load: 0.4, withRevs: 0.6 },
-    { order: 6, type: 'sawtooth', gain: 0.035, load: 0.5, withRevs: 0.85 },
+  samples: [
+    { url: '/engines/dune-idle.ogg', revs: 850 },
+    { url: '/engines/dune-low.ogg', revs: 2200 },
+    { url: '/engines/dune-mid.ogg', revs: 3600 },
+    { url: '/engines/dune-high.ogg', revs: 5200 },
   ],
 };
 
@@ -259,11 +255,34 @@ export const hissCentre = (frac: number, load: number) =>
 export const voiceHissCentre = (v: EngineVoice, frac: number, load: number) =>
   Math.max(220, hissCentre(frac, load) + v.character.intakeHz);
 
-/** how many oscillators a car keeps running: its stack, plus its whistle or its
- *  top-end partial. The limiter's chop is shared by all three, so it is not
- *  counted here. */
-export const voiceOscillators = (v: EngineVoice) =>
-  v.orders.length + (v.character.turbo ? 1 : 0) + (v.character.high ? 1 : 0);
+/** how fast a layer spins for a needle position: its rate is 1 at its own
+ *  revs and follows the needle between anchors, never straying past an
+ *  octave either way — a slowed or hurried recording, not a new one */
+export const sampleRateOf = (s: SampleSpec, revs: number) =>
+  Math.max(0.5, Math.min(2, revs / s.revs));
+
+/**
+ * The crossfade, as data: each layer is a tent that spans from its neighbour
+ * on one side to its neighbour on the other — full at its own revs, fading to
+ * silence at the next anchor across, equal-power so the handover keeps its
+ * loudness everywhere (at a midpoint both neighbours play at sqrt(1/2)).
+ * The bottom layer owns everything below it and the top layer everything
+ * above, so idle and redline are never silent.
+ */
+export function voiceSampleGains(v: EngineVoice, revs: number): number[] {
+  const L = v.samples;
+  return L.map((s, i) => {
+    if (i === 0 && revs <= s.revs) return 1;
+    if (i === L.length - 1 && revs >= s.revs) return 1;
+    const lo = i === 0 ? v.idle : L[i - 1].revs;
+    const hi = i === L.length - 1 ? v.redline : L[i + 1].revs;
+    if (revs <= lo || revs >= hi) return 0;
+    const t = revs <= s.revs
+      ? (revs - lo) / (s.revs - lo)
+      : (hi - revs) / (hi - s.revs);
+    return Math.sqrt(Math.max(0, Math.min(1, t)));
+  });
+}
 
 /** engine level 0..1 of the master: idle is quiet, flat out and loaded is not.
  *  Held low on purpose: the mix is a quiet engine under the power stingers,
