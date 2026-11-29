@@ -685,15 +685,23 @@ export class PixelUI {
       }
     }
 
-    const ms = 96, mx = 8, my = this.h - ms - 26;
+    /* the map is as wide as its longest stage name and no wider: the name sits
+       in a tab under it, and a tab that overhangs its own box by 32 CSS px
+       reads as a piece of the HUD that has come loose. A narrow board caps the
+       map instead — the strip between the map and the speedo is the only room
+       the key legend has, and the legend matters more than the last letters of
+       the circuit's name */
+    let stage = (state.mapName ?? state.maps?.[state.mapIndex ?? 0]?.name ?? 'PIXEL DRIFT').toUpperCase();
+    this.font(8, 700);
+    const stageW = Math.ceil(c.measureText(stage).width);
+    const ms = this.w < 480 ? 80 : Math.max(96, Math.min(112, stageW + 12));
+    const mx = 8, my = this.h - ms - 26;
     pxRect(c, mx, my, ms, ms, SLAB);
     pxBorder(c, mx, my, ms, ms, LINE);
     this.drawMap(car, mx + 5, my + 5, ms - 10, mapAccent(state.maps?.[state.mapIndex ?? 0]?.id));
-    const stage = (state.mapName ?? state.maps?.[state.mapIndex ?? 0]?.name ?? 'PIXEL DRIFT').toUpperCase();
-    this.font(8, 700);
-    const nw = Math.max(ms, Math.ceil(c.measureText(stage).width) + 12);
-    pxRect(c, mx, my + ms + 6, nw, 14, CREAM);
-    this.text(stage, mx + nw / 2, my + ms + 8, { size: 8, weight: 700, color: INK, align: "center" });
+    while (stage.length > 1 && Math.ceil(c.measureText(stage).width) > ms - 10) stage = stage.slice(0, -1);
+    pxRect(c, mx, my + ms + 6, ms, 14, CREAM);
+    this.text(stage, mx + ms / 2, my + ms + 8, { size: 8, weight: 700, color: INK, align: "center" });
 
     const sw = 150, sh = 82, sx = this.w - sw - 8, sy = this.h - sh - 8;
     pxRect(c, sx, sy, sw, sh, SLAB);
@@ -730,21 +738,28 @@ export class PixelUI {
       pxBorder(c, hx, hy, hw, 14, (time * 3) % 1 < 0.5 ? INK : 'rgba(21,24,26,0.35)');
       this.text(msg, this.w / 2, hy + 3, { size: 8, weight: 700, color: INK, align: 'center' });
     } else if (state.laps === 0) {
-      /* the strip has to clear the minimap on one side and the speedo on the
-         other; at 4:3 the full line ran under the speedo, so drop keys from the
-         end until it fits between them */
+      /* every hint the race has, in the strip between the minimap and the
+         speedo, wrapped before a single key is dropped: at 4:3 the old line
+         lost exactly POWER and RESET, which are the two keys a beached beginner
+         needs most. Three rows or more go on one plate instead of three loose
+         chips, so a narrow board reads as a legend rather than a stack. */
       const parts = ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT POWER', 'R RESET'];
+      const pad = this.w < 480 ? 12 : 16;
+      const gapL = mx + ms + 8, gapR = this.w - 158 - 8;
+      const rows = this.fitRows(parts, gapR - gapL, pad);
       this.font(8);
-      let msg = parts.join('   ');
-      while (parts.length > 1 && Math.ceil(c.measureText(msg).width) + 16 > this.w - 286) {
-        parts.pop();
-        msg = parts.join('   ');
-      }
-      const hw = Math.ceil(c.measureText(msg).width) + 16;
-      const hx = Math.round(this.w / 2 - hw / 2), hy = this.h - 18;
-      pxRect(c, hx, hy, hw, 14, SLAB);
-      pxBorder(c, hx, hy, hw, 14, LINE);
-      this.text(msg, this.w / 2, hy + 3, { size: 8, color: 'rgba(242,238,225,0.8)', align: 'center' });
+      const hw = Math.max(...rows.map((r) => Math.ceil(c.measureText(r).width))) + pad;
+      /* the strip sits centred on the board, unless that would run under one of
+         the instruments — then it is centred in the gap it has */
+      const mid = this.w / 2;
+      const cx0 = mid - hw / 2 >= gapL && mid + hw / 2 <= gapR ? mid : (gapL + gapR) / 2;
+      const hx = Math.round(cx0 - hw / 2);
+      const top = this.h - 18 - (rows.length - 1) * 16;
+      const ph = 14 + (rows.length - 1) * 16;
+      pxRect(c, hx, top, hw, ph, SLAB);
+      pxBorder(c, hx, top, hw, ph, LINE);
+      rows.forEach((row, i) => this.text(row, cx0, this.h - 18 - (rows.length - 1 - i) * 16 + 3,
+        { size: 8, color: 'rgba(242,238,225,0.8)', align: 'center' }));
     }
 
     if (state.lapBar && !state.aiming) {
@@ -1148,6 +1163,30 @@ export class PixelUI {
     if (line) out.push(line);
     c.letterSpacing = '0px';
     return out;
+  }
+
+  /** Key hints packed into a strip: one line while the widest separator still
+      fits, then two, and only then a narrower separator. Nothing is dropped
+      while a form of the whole set fits — the race legend lost POWER and RESET
+      exactly where a beginner needed them. `pad` is what the plate adds to the
+      text. */
+  private fitRows(parts: string[], budget: number, pad: number): string[] {
+    const wide = (r: string) => this.measure(r, 8, 400) + pad;
+    for (const maxRows of [1, 2]) {
+      for (const sep of ['   ', '  ', ' ']) {
+        const rows: string[] = [];
+        let fits = true;
+        for (const p of parts) {
+          if (!rows.length) { rows.push(p); continue; }
+          const joined = `${rows[rows.length - 1]}${sep}${p}`;
+          if (wide(joined) <= budget) rows[rows.length - 1] = joined;
+          else if (rows.length < maxRows) rows.push(p);
+          else { fits = false; break; }
+        }
+        if (fits && rows.every((r) => wide(r) <= budget)) return rows;
+      }
+    }
+    return parts;   // narrower than every form: one key per line, still all of them
   }
 
   /** The plate's live demo: a strip of road, the car, and the power doing what
@@ -2050,9 +2089,19 @@ export class PixelUI {
        keeps its own width instead of running off the board */
     if (state.contest) this.drawContestPill(state.contest.endsAt, chipY, boardFull ? boardLx : -1);
 
-    this.text('WASD DRIVE   SPACE DRIFT   SHIFT POWER   Q E LOOK   R RESET   N MUTE', cx, h - 26, {
-      size: 8, color: HINT, align: 'center',
-    });
+    /* the title's own key map, on one line while one line fits and on two
+       after that, sitting clear of the chequer band rather than crowding it:
+       at 8 px of type the old line had 2 px of air over the chequers and read
+       as part of them */
+    {
+      const parts = ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT POWER', 'Q E LOOK', 'R RESET', 'N MUTE'];
+      const rows = this.fitRows(parts, w - 16, 0);
+      rows.forEach((row, i) => {
+        this.text(row, cx, h - 28 - (rows.length - 1 - i) * 11, {
+          size: 8, color: HINT, align: 'center',
+        });
+      });
+    }
 
     if (state.powerInfo) this.drawPowerInfo(state);
     if (state.settings) this.drawSettings(state);
