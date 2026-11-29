@@ -1030,64 +1030,72 @@ async function boot() {
     }
   };
 
-  ui.onAction = (a) => {
-    if (a === 'solo') { begin(); fullBoardOpen = false; }
+  /* ---- one action table -------------------------------------------------
+     Every chip the UI draws answers to a row here, keyed by the id it pushed
+     into ui.buttons. This was a chain of `else if`s, which is how the
+     competition card's X shipped drawn, hoverable and inert: the chain had no
+     case for it and nothing ever checked. A table can be checked, so
+     ui.setActionTest hands the table's own test to the UI and a dev build
+     throws on the first chip that draws with nothing behind it.
+     Parametric ids carry `prefix`: pick-map-3 is the card for map 3. */
+  interface Action { key: string; prefix?: boolean; run: (id: string) => void }
+  const ACTIONS: Action[] = [
+    // PLAY is the only chip that starts a race
+    { key: 'solo', run: () => { begin(); fullBoardOpen = false; } },
     // the title's corner menu is the UI's own state: nothing here to switch
-    else if (a === 'menu') ui.toggleMenu();
-    else if (a.startsWith('pick-map-')) {
-      const i = Math.min(MAPS.length - 1, Math.max(0, Number(a.slice(9)) || 0));
+    { key: 'menu', run: () => ui.toggleMenu() },
+    { key: 'pick-map-', prefix: true, run: (id) => {
+      const i = Math.min(MAPS.length - 1, Math.max(0, Number(id.slice(9)) || 0));
       if (i !== mapIndex) gotoMapAbs(i);
-    }
-    else if (a === 'prev-car') cycleCar(-1);
-    else if (a === 'next-car') cycleCar(1);
-    else if (a === 'power-info') { powerInfo = !powerInfo; if (powerInfo) fullBoardOpen = false; }
-    else if (a === 'board-all') openFullBoard();
-    else if (a === 'fullboard-close') fullBoardOpen = false;
-    else if (a.startsWith('fb-map-')) {
-      fullPage = Math.min(MAPS.length - 1, Math.max(0, Number(a.slice(7)) || 0));
+    } },
+    { key: 'prev-car', run: () => cycleCar(-1) },
+    { key: 'next-car', run: () => cycleCar(1) },
+    { key: 'power-info', run: () => { powerInfo = !powerInfo; if (powerInfo) fullBoardOpen = false; } },
+    { key: 'board-all', run: () => openFullBoard() },
+    { key: 'fullboard-close', run: () => { fullBoardOpen = false; } },
+    { key: 'fb-map-', prefix: true, run: (id) => {
+      fullPage = Math.min(MAPS.length - 1, Math.max(0, Number(id.slice(7)) || 0));
       fullScroll = 0;
-    }
-    else if (a === 'settings') {
+    } },
+    { key: 'settings', run: () => {
       settings = !settings;
       if (settings) { powerInfo = false; fullBoardOpen = false; }
-    }
-    else if (a === 'requests') {
-      // the temporary wishlist: the server's own dispatch, not a game feature
+    } },
+    // the temporary wishlist: the server's own dispatch, not a game feature
+    { key: 'requests', run: () => {
       powerInfo = false;
       settings = false;
       fullBoardOpen = false;
       wishlist.open();
-    }
-    else if (a === 'contest-close') {
-      // the card's own X: dismiss for this visit
-      closeContest();
-    }
-    else if (a === 'contest-write') {
-      // the competition card's way in: straight to the board, pen in hand
+    } },
+    // the card's own X: dismiss for this visit
+    { key: 'contest-close', run: () => closeContest() },
+    // the competition card's way in: straight to the board, pen in hand
+    { key: 'contest-write', run: () => {
       closeContest();
       powerInfo = false;
       settings = false;
       fullBoardOpen = false;
       wishlist.open();
-    }
-    else if (a === 'setting-sound') sound.toggleMute();
-    else if (a === 'setting-ghost') {
+    } },
+    { key: 'setting-sound', run: () => sound.toggleMute() },
+    { key: 'setting-ghost', run: () => {
       playerGhost = !playerGhost;
       ghostEventsSeen = 0;
       try { localStorage.setItem(GHOST_KEY, playerGhost ? '1' : '0'); } catch { /* private mode */ }
-    }
-    else if (a === 'setting-board') {
+    } },
+    { key: 'setting-board', run: () => {
       boardOn = !boardOn;
       try { localStorage.setItem(BOARD_KEY, boardOn ? '1' : '0'); } catch { /* private mode */ }
-    }
-    else if (a === 'setting-car') {
-      // point at the next real car and take it out for a spin on the spot
+    } },
+    // point at the next real car and take it out for a spin on the spot
+    { key: 'setting-car', run: () => {
       defaultCar = (defaultCar + 1) % CAR_NAMES.length;
       car.setVariant(defaultCar);
       try { localStorage.setItem('pixel-drift:car', String(defaultCar)); } catch { /* private mode */ }
-    }
-    else if (a === 'setting-reset') {
-      // wipes every map's local best, the current one included
+    } },
+    // wipes every map's local best, the current one included
+    { key: 'setting-reset', run: () => {
       for (const m of MAPS) {
         try {
           localStorage.removeItem(`pixel-drift:best:${m.id}`);
@@ -1096,24 +1104,22 @@ async function boot() {
       }
       bestTime = 0;
       note('BESTS CLEARED');
-    }
-    else if (a === 'garage') setGarage(true);
-    else if (a === 'garage-back') setGarage(false);
-    else if (a === 'login') loginForm.open();
-    else if (a === 'logout') void account.logout();
-    else if (a === 'admin') {
+    } },
+    { key: 'garage', run: () => setGarage(true) },
+    { key: 'garage-back', run: () => setGarage(false) },
+    { key: 'login', run: () => loginForm.open() },
+    { key: 'logout', run: () => void account.logout() },
+    { key: 'admin', run: () => {
       adminPanel = true;
       adminConfirmUntil = 0;
       void account.refresh(mapId);
-    }
-    else if (a === 'admin-close') {
+    } },
+    { key: 'admin-close', run: () => {
       adminPanel = false;
       adminConfirmUntil = 0;
-    }
-    else if (a === 'admin-dashboard') {
-      window.open('/dashboard.html', '_blank', 'noopener');
-    }
-    else if (a === 'admin-upload') {
+    } },
+    { key: 'admin-dashboard', run: () => window.open('/dashboard.html', '_blank', 'noopener') },
+    { key: 'admin-upload', run: () => {
       const started = performance.now() / 1000;
       adminUploadMsg = 'UPLOADING…';
       adminUploadUntil = started + 20;
@@ -1126,8 +1132,8 @@ async function boot() {
           adminUploadMsg = 'UPLOAD FAILED';
           adminUploadUntil = performance.now() / 1000 + 5;
         });
-    }
-    else if (a === 'admin-clear') {
+    } },
+    { key: 'admin-clear', run: () => {
       const now = performance.now() / 1000;
       if (now < adminConfirmUntil) {
         adminConfirmUntil = 0;
@@ -1137,17 +1143,24 @@ async function boot() {
       } else {
         adminConfirmUntil = now + 3;
       }
-    }
-    else if (a.startsWith('admin-del-')) {
-      const i = Number(a.slice('admin-del-'.length));
+    } },
+    { key: 'admin-del-', prefix: true, run: (id) => {
+      const i = Number(id.slice('admin-del-'.length));
       const name = account.times[i]?.username;
       if (name) {
         void account.adminDeleteTime(mapId, name).then((r) => {
           if (!r.ok) warn(r.error ?? 'DELETE FAILED');
         });
       }
-    }
+    } },
+  ];
+  const answers = (id: string) => ACTIONS.some((a) => (a.prefix ? id.startsWith(a.key) : id === a.key));
+  ui.onAction = (id) => {
+    const hit = ACTIONS.find((a) => (a.prefix ? id.startsWith(a.key) : id === a.key));
+    hit?.run(id);
   };
+  /* dev builds: a chip that draws but answers to nothing throws where it draws */
+  if (import.meta.env.DEV) ui.setActionTest(answers);
 
   const input = new Input();
   if (params.has('skip') || params.has('demo')) begin();

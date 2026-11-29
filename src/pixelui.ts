@@ -248,6 +248,28 @@ export class PixelUI {
 
   onAction?: (a: HitId) => void;
 
+  /** The handler table lives with the handlers (src/main.ts); this side only
+      insists that every id it draws answers to one. A dev build installs the
+      table's own test, and the first chip that draws with nothing behind it
+      throws here instead of shipping dead — the competition card's X was
+      drawn, hoverable and inert for exactly that reason. A player-facing build
+      never installs the test and pays a null check per frame. */
+  private actionTest: ((id: string) => boolean) | null = null;
+  /** ids that drew with no handler, recorded so a probe can read the verdict
+      even though the throw stops the frame */
+  private deadIds = new Set<string>();
+  setActionTest(test: (id: string) => boolean) { this.actionTest = test; }
+  get deadButtons(): string[] { return [...this.deadIds]; }
+  private audit() {
+    const test = this.actionTest;
+    if (!test) return;
+    for (const b of this.buttons) {
+      if (test(b.id) || this.deadIds.has(b.id)) continue;
+      this.deadIds.add(b.id);
+      throw new Error(`ui: "${b.id}" is drawn but no handler answers to it (see ACTIONS in src/main.ts)`);
+    }
+  }
+
   constructor(private canvas: HTMLCanvasElement, track: { x: number; z: number }[], start?: { x: number; z: number }) {
     this.ctx = canvas.getContext('2d')!;
 
@@ -353,6 +375,13 @@ export class PixelUI {
   }
 
   draw(state: UiState, time: number) {
+    this.paint(state, time);
+    this.audit();
+  }
+
+  /** the frame itself. draw() wraps it, because every path through it leaves
+      the frame's buttons behind and those are what the audit reads. */
+  private paint(state: UiState, time: number) {
     const c = this.ctx;
     this.now = time;
     this.demoWindow = null;
@@ -2294,7 +2323,17 @@ export class PixelUI {
     /* the whole modal follows the circuit on show: header bar, the open tab,
        the leader's row — the same accent the corner panel wears */
     const accent = mapAccent(maps[page]?.id);
-    const w = Math.min(this.w - 16, 620), h = Math.min(this.h - 16, 348);
+    /* the box is the content's, not a fixed slab of void: the tallest page
+       decides the height (capped, past which the wheel scrolls), so eleven
+       names get an eleven-row board and three get a three-row one, and the
+       footer sits under the last row instead of a page away from it */
+    const rh = 13;
+    const ROW_CAP = 12;
+    const rowCount = Math.max(1, Math.min(ROW_CAP,
+      maps.reduce((n, m) => Math.max(n, m.rows.length), 0)));
+    const headH = 44, footH = 22;
+    const w = Math.min(this.w - 16, 620);
+    const h = Math.min(this.h - 16, headH + rowCount * rh + footH);
     const x = Math.round((this.w - w) / 2), y = Math.round((this.h - h) / 2);
     pxRect(c, x, y, w, h, SLAB);
     pxRect(c, x, y, w, 14, INK);
@@ -2302,8 +2341,9 @@ export class PixelUI {
     c.fillStyle = accent;
     c.fillRect(x + 5, y + 4, 2, 8);
     this.text('FULL LEADERBOARD', x + 12, y + 3, { size: 8, weight: 700, color: CREAM, spacing: 2 });
+    /* the state says OFFLINE once, in the header; the body owns the retry */
     if (fb.offline) {
-      this.text('OFFLINE · DRIFT.LUCASIAN.TECH', x + w - 12, y + 3, { size: 8, color: ACCENT, align: 'right' });
+      this.text('OFFLINE', x + w - 12, y + 3, { size: 8, color: ACCENT, align: 'right' });
     }
 
     // the map tabs: one per circuit, the open page painted in accent
@@ -2322,25 +2362,25 @@ export class PixelUI {
       this.buttons.push({ id: `fb-map-${i}` as HitId, x: tx, y: tabY, w: tw, h: tabH, label });
       tx += tw + 6;
     }
-    // page counter on the right of the tab row
-    this.text(`${page + 1}/${maps.length}`, x + w - 10, tabY + 2.5, { size: 8, color: DIM, align: 'right' });
 
     // the page: one map's full board, full names, no truncation needed
     const m = maps[page];
-    const listTop = y + 44;
-    const footerH = 22;
-    const listH = h - 44 - footerH;
-    const rh = 13;
-    const visible = Math.floor(listH / rh);
+    const listTop = y + headH;
+    const listH = h - headH - footH;
+    const visible = Math.max(1, Math.floor(listH / rh));
     const left = x + 12;
     const right = x + w - 16;
     if (m.rows.length === 0) {
-      this.text(fb.offline ? 'OFFLINE' : 'NO TIMES YET', x + w / 2, listTop + 10, {
-        size: 8, weight: 700, color: fb.offline ? ACCENT : CREAM, align: 'center', spacing: 2,
-      });
-      this.text(fb.offline ? 'DRIFT.LUCASIAN.TECH' : 'BE THE FIRST', x + w / 2, listTop + 22, {
-        size: 8, color: DIM, align: 'center',
-      });
+      /* offline is named once, in the header: this strip is where the way out
+         lives, never a second copy of the state */
+      if (!fb.offline) {
+        this.text('NO TIMES YET', x + w / 2, listTop + 10, {
+          size: 8, weight: 700, color: CREAM, align: 'center', spacing: 2,
+        });
+        this.text('BE THE FIRST', x + w / 2, listTop + 22, {
+          size: 8, color: DIM, align: 'center',
+        });
+      }
     } else {
       for (let r = 0; r < visible; r++) {
         const idx = r + fb.scroll;
@@ -2385,11 +2425,13 @@ export class PixelUI {
       c.fillRect(x + w - 8, thumbY, 2, thumbH);
     }
 
-    // footer: flip hint, prev/next chips, close
+    /* footer: one row on the modal's own grid — the hint at the left inset the
+       tabs use, CLOSE at the right inset the times use, so the strip has one
+       alignment instead of a legend at x+12 and a chip centred in the void */
     const fy = y + h - 15;
     this.text('A D FLIP · WHEEL SCROLLS · L CLOSES', x + 12, fy, { size: 8, color: DIM });
     const bw = 48;
-    const bx = Math.round(x + w / 2 - bw / 2);
+    const bx = right - bw;
     pxRect(c, bx, fy - 4, bw, 14, SLAB);
     pxBorder(c, bx, fy - 4, bw, 14, 'rgba(242,238,225,0.6)');
     this.text('CLOSE', bx + bw / 2, fy, { size: 8, color: CREAM, align: 'center' });
