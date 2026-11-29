@@ -1548,20 +1548,31 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   const grid = new Uint8Array(dim * dim);
   const kerbs = new Uint8Array(dim * dim);
   const gx = (x: number) => Math.floor((x + HALF) / cell);
-  for (let i = 0; i < dim; i++) {
-    for (let j = 0; j < dim; j++) {
+  /* Road and kerb cells all sit within ROAD_HALF + 0.55 of a track point, so
+     the field is stamped point by point with a running nearest-distance
+     minimum instead of scanning every track point for every cell: same grid,
+     O(track * band) rather than O(cells * track) — an order less work on
+     every map switch. */
+  const near = new Float64Array(dim * dim).fill(Infinity);
+  const band = Math.ceil(ROAD_HALF + 0.55) + 1;
+  for (const p of track) {
+    const ci = gx(p.x), cj = gx(p.z);
+    for (let i = ci - band; i <= ci + band; i++) {
+      if (i < 0 || i >= dim) continue;
       const x = i * cell - HALF + cell / 2;
-      const z = j * cell - HALF + cell / 2;
-      let best = 1e9;
-      for (const p of track) {
-        const d = (p.x - x) ** 2 + (p.z - z) ** 2;
-        if (d < best) best = d;
+      for (let j = cj - band; j <= cj + band; j++) {
+        if (j < 0 || j >= dim) continue;
+        const z = j * cell - HALF + cell / 2;
+        const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
+        const at = j * dim + i;
+        if (d2 < near[at]) near[at] = d2;
       }
-      const d = Math.sqrt(best);
-      const at = j * dim + i;
-      if (d < ROAD_HALF) grid[at] = 1;
-      if (d >= ROAD_HALF - 1.0 && d <= ROAD_HALF + 0.55) kerbs[at] = 1;
     }
+  }
+  for (let at = 0; at < near.length; at++) {
+    const d = Math.sqrt(near[at]);
+    if (d < ROAD_HALF) grid[at] = 1;
+    if (d >= ROAD_HALF - 1.0 && d <= ROAD_HALF + 0.55) kerbs[at] = 1;
   }
   const roadAt = (x: number, z: number) => {
     const i = gx(x), j = gx(z);
