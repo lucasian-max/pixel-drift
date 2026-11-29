@@ -4,6 +4,10 @@ import { CAR_POWERS, powerColour } from './powers';
 /* the map cards draw every circuit's shape, not just the one you are on: the
    control polygons are the only thing this needs, and they are already loaded */
 import { MAPS } from './world';
+/* each circuit's medal targets and what has been earned on it: local records,
+   so the cards stamp and the toast fires without asking the server anything */
+import { MEDAL_COLOUR, MEDALS, earnedMedal, liveMedalToast } from './medals';
+import type { Medal } from './medals';
 
 const CREAM = '#f2eee1';
 const INK = '#14161a';
@@ -38,15 +42,38 @@ const RULE = 'rgba(20,22,26,0.18)';
 const SHADOW = 'rgba(8,10,12,0.8)';
 const HINT = 'rgba(242,238,225,0.58)';
 const ASPHALT = '#2b2b33';
+/* the other half of the state coding the game already speaks: red is behind or
+   against you, this teal — the coast accent's own hue — is ahead of your best */
+const AHEAD = '#3fc7a8';
 
 export interface AccountView {
   user: User | null;
   times: TimeEntry[];
   offline: boolean;
   busy: boolean;
+  /** the board's first answer is still on the wire: the panel shows the
+      loading dots, never a "NO TIMES YET" it is about to contradict */
+  loading?: boolean;
+  /** the map's rank-1 lap, when the server sent one: the title board only
+      promises a ghost that actually exists to race */
+  ghost?: { username: string } | null;
   /** public availability of the gated features; `requests` switches the
       temporary wishlist chip in and out of the corner menu */
   features?: Features | null;
+}
+
+/** Will the ghost car actually race this map? The title board sells the ghost,
+    so the promise has to agree with the two gates src/main.ts applies: the
+    server making the feature public (or an admin session), and the player's own
+    SETTINGS switch, which is stored rather than passed. `?ghost=0` is the
+    owner's kill switch and outranks both. */
+function ghostRaceable(acct: AccountView): boolean {
+  if (!acct.ghost) return false;
+  if (acct.features?.ghost !== true && acct.user?.role !== 'admin') return false;
+  try {
+    if (localStorage.getItem('sprite-drift:ghost') === '0') return false;
+  } catch { /* private mode: the toggle reads as on */ }
+  return new URLSearchParams(location.search).get('ghost') !== '0';
 }
 
 export interface UiState {
@@ -95,6 +122,7 @@ export interface UiState {
     page: number;            // which map is on show (index into maps)
     scroll: number;          // rows scrolled past, clamped by the caller
     offline: boolean;
+    loading?: boolean;      // the hierarchy is still on the wire
     me: string;             // uppercase own username, '' when signed out
   };
   /** the title leaderboard panel is a choice now: false hides it */
@@ -122,6 +150,13 @@ export interface UiState {
   /** the lap just completed, in a small bar at the bottom: ms is the lap
       time, pb a new personal best, delta the gap to the old best */
   lapBar?: { ms: number; pb: boolean; delta: number | null; a: number };
+  /** how far round the circuit the live lap is, 0..1: the PB chip samples the
+      clock against the stored best's pace once per tenth */
+  lapProgress?: number;
+  /** the settled gap to the best on the lap that just ended, ms, positive
+      behind: the PB chip's reading at the line, whether or not the lap bar's
+      own gate is on */
+  lapDelta?: number | null;
   offTrack?: boolean;
   /** the ghost car is inside one of the record's power windows: the power's
       name, shown in a chip so the burst on the ghost reads as an event */
@@ -156,6 +191,12 @@ const fmtMs = (ms: number) => {
   return `${m}:${s.toString().padStart(2, '0')}.${cs.toString().padStart(2, '0')}`;
 };
 
+/** a gap in seconds, always signed: +1.24 behind, -0.38 ahead, +0.00 level */
+const signed = (sec: number) => {
+  const r = Math.round(sec * 100) / 100;
+  return `${r >= 0 ? '+' : ''}${r.toFixed(2)}`;
+};
+
 function pxRect(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string) {
   c.fillStyle = fill;
   c.fillRect(x + 1, y, w - 2, h);
@@ -174,6 +215,7 @@ export type HitId = 'prev-car' | 'next-car' | 'solo' | 'login' | 'logout'
   | 'admin' | 'admin-close' | 'admin-clear' | 'admin-dashboard' | 'admin-upload' | `admin-del-${number}`
   | 'settings' | `setting-${string}` | 'requests'
   | 'contest-write' | 'contest-close'
+  | 'retry'
   | 'board-all' | 'fullboard-close' | `fb-map-${string}` | `pick-map-${string}`;
 
 interface Button { id: HitId; x: number; y: number; w: number; h: number; label: string }
@@ -210,9 +252,15 @@ export class PixelUI {
   private bAdminUpload: Button = { id: 'admin-upload', x: 0, y: 0, w: 120, h: 16, label: 'UPLOAD RUNS' };
   private bAdminClose: Button = { id: 'admin-close', x: 0, y: 0, w: 58, h: 16, label: 'CLOSE' };
   private buttons: Button[] = [];
+  /** the panels' one way out of OFFLINE — the same chip on the title panel
+      and in the full board, so the way back is the same gesture everywhere */
+  private bRetry: Button = { id: 'retry', x: 0, y: 0, w: 50, h: 14, label: 'RETRY' };
 
   private lastBest = -1;
   private bestUntil = -1;
+  /** the tenth of the circuit the PB chip last sampled, and the gap it read */
+  private paceMark = -1;
+  private paceDelta: number | null = null;
 
   /** when the title's entrance timeline started, and the last clock seen */
   private titleAt = -1;
@@ -246,7 +294,39 @@ export class PixelUI {
       film and the animation it falls back to cover the same ground. */
   demoWindow: { x: number; y: number; w: number; h: number } | null = null;
 
+  /** the garage band's top edge in canvas pixels, or 0 when no band is up.
+      src/main.ts centres the studio shot in the space above it, so the car is
+      never sliced by the spec sheet at a short board. */
+  garageBandTop = 0;
+
   onAction?: (a: HitId) => void;
+
+  /** The handler table lives with the handlers (src/main.ts); this side only
+      insists that every id it draws answers to one. A dev build installs the
+      table's own test, and the first chip that draws with nothing behind it
+      throws here instead of shipping dead — the competition card's X was
+      drawn, hoverable and inert for exactly that reason. A player-facing build
+      never installs the test and pays a null check per frame. */
+  private actionTest: ((id: string) => boolean) | null = null;
+  /** ids that drew with no handler: recorded so the verdict is readable from a
+      probe or the console long after the frame went by */
+  private deadIds = new Set<string>();
+  setActionTest(test: (id: string) => boolean) { this.actionTest = test; }
+  get deadButtons(): string[] { return [...this.deadIds]; }
+  private audit() {
+    const test = this.actionTest;
+    if (!test) return;
+    for (const b of this.buttons) {
+      if (test(b.id) || this.deadIds.has(b.id)) continue;
+      this.deadIds.add(b.id);
+      /* Thrown out of band: the frame finishes, the game stays on screen, and
+         the error still lands in the console uncaught. A throw from inside the
+         frame would come up through boot()'s catch and replace the whole title
+         with a stack trace — loud, but it hides the chip it is reporting. */
+      const msg = `ui: "${b.id}" is drawn but no handler answers to it (see ACTIONS in src/main.ts)`;
+      setTimeout(() => { throw new Error(msg); }, 0);
+    }
+  }
 
   constructor(private canvas: HTMLCanvasElement, track: { x: number; z: number }[], start?: { x: number; z: number }) {
     this.ctx = canvas.getContext('2d')!;
@@ -336,6 +416,49 @@ export class PixelUI {
     c.letterSpacing = '0px';
   }
 
+  /** The one truncation policy: a string that does not fit loses its tail and
+      wears an ellipsis. The title's fifth card used to read INTERLAGO and a
+      long name IMSOAWESOMECO — the first looks like a typo, the second like a
+      second player. A cut string says it was cut, everywhere. */
+  private fit(s: string, maxW: number, size: number, weight = 400, spacing = 0) {
+    if (this.measure(s, size, weight, spacing) <= maxW) return s;
+    let cut = s;
+    while (cut.length > 1 && this.measure(`${cut}…`, size, weight, spacing) > maxW) {
+      cut = cut.slice(0, -1);
+    }
+    return `${cut}…`;
+  }
+
+  /** the pre-data state: three dots lighting in turn, so a panel that is still
+      waiting says so instead of announcing an empty board it will contradict a
+      breath later. Purely visual, like every other cue here. */
+  private skeleton(cx: number, y: number) {
+    const c = this.ctx;
+    const phase = Math.floor((this.now * 2.4) % 3);
+    for (let i = 0; i < 3; i++) {
+      c.fillStyle = i === phase ? 'rgba(242,238,225,0.6)' : 'rgba(242,238,225,0.16)';
+      c.fillRect(Math.round(cx) - 10 + i * 8, Math.round(y), 3, 3);
+    }
+  }
+
+  /** the way out of OFFLINE: a small chip, centred on the column it belongs
+      to. The panels used to sit there until the tab was focused again. */
+  private retryChip(cx: number, y: number) {
+    const c = this.ctx;
+    const b = this.bRetry;
+    b.w = this.measure('RETRY', 8, 700) + 18;
+    b.h = 14;
+    b.x = Math.round(cx - b.w / 2);
+    b.y = Math.round(y);
+    const hot = this.hoverId === b.id;
+    pxRect(c, b.x, b.y, b.w, b.h, hot ? 'rgba(242,238,225,0.18)' : SLAB);
+    pxBorder(c, b.x, b.y, b.w, b.h, hot ? CREAM : 'rgba(242,238,225,0.55)');
+    this.text(b.label, b.x + b.w / 2, b.y + 3, {
+      size: 8, weight: 700, color: CREAM, align: 'center',
+    });
+    this.buttons.push({ ...b });
+  }
+
   /** the id under a client-space point, against the rects the last frame drew */
   private hitIdAt(clientX: number, clientY: number): HitId | null {
     const r = this.canvas.getBoundingClientRect();
@@ -353,9 +476,17 @@ export class PixelUI {
   }
 
   draw(state: UiState, time: number) {
+    this.paint(state, time);
+    this.audit();
+  }
+
+  /** the frame itself. draw() wraps it, because every path through it leaves
+      the frame's buttons behind and those are what the audit reads. */
+  private paint(state: UiState, time: number) {
     const c = this.ctx;
     this.now = time;
     this.demoWindow = null;
+    this.garageBandTop = 0;
     c.clearRect(0, 0, this.w, this.h);
     c.imageSmoothingEnabled = false;
 
@@ -427,6 +558,7 @@ export class PixelUI {
     c.fillRect(tx + 8, ty + 27, tw - 14, 1);
     this.text('BEST', tx + 10, ty + 31, { size: 8, color: INKD });
     this.text(fmt(state.bestTime), tx + tw - 8, ty + 31, { size: 8, color: INK, align: 'right' });
+    this.drawPaceChip(state);
 
     const dw = 88, dh = 38, dx = this.w - dw - 8, dy = 34;
     const drifting = car.drifting;
@@ -535,6 +667,7 @@ export class PixelUI {
       this.drawNotice(state.notice, 78);
     }
     if (state.ghostPower) this.drawGhostChip(time, state.ghostPower);
+    this.drawMedalToast(state);
 
     if (time < this.bestUntil) {
       const bbw = 118, bbh = 22;
@@ -552,15 +685,23 @@ export class PixelUI {
       }
     }
 
-    const ms = 96, mx = 8, my = this.h - ms - 26;
+    /* the map is as wide as its longest stage name and no wider: the name sits
+       in a tab under it, and a tab that overhangs its own box by 32 CSS px
+       reads as a piece of the HUD that has come loose. A narrow board caps the
+       map instead — the strip between the map and the speedo is the only room
+       the key legend has, and the legend matters more than the last letters of
+       the circuit's name */
+    let stage = (state.mapName ?? state.maps?.[state.mapIndex ?? 0]?.name ?? 'PIXEL DRIFT').toUpperCase();
+    this.font(8, 700);
+    const stageW = Math.ceil(c.measureText(stage).width);
+    const ms = this.w < 480 ? 80 : Math.max(96, Math.min(112, stageW + 12));
+    const mx = 8, my = this.h - ms - 26;
     pxRect(c, mx, my, ms, ms, SLAB);
     pxBorder(c, mx, my, ms, ms, LINE);
     this.drawMap(car, mx + 5, my + 5, ms - 10, mapAccent(state.maps?.[state.mapIndex ?? 0]?.id));
-    const stage = (state.mapName ?? state.maps?.[state.mapIndex ?? 0]?.name ?? 'PIXEL DRIFT').toUpperCase();
-    this.font(8, 700);
-    const nw = Math.max(ms, Math.ceil(c.measureText(stage).width) + 12);
-    pxRect(c, mx, my + ms + 6, nw, 14, CREAM);
-    this.text(stage, mx + nw / 2, my + ms + 8, { size: 8, weight: 700, color: INK, align: "center" });
+    stage = this.fit(stage, ms - 10, 8, 700);
+    pxRect(c, mx, my + ms + 6, ms, 14, CREAM);
+    this.text(stage, mx + ms / 2, my + ms + 8, { size: 8, weight: 700, color: INK, align: "center" });
 
     const sw = 150, sh = 82, sx = this.w - sw - 8, sy = this.h - sh - 8;
     pxRect(c, sx, sy, sw, sh, SLAB);
@@ -597,21 +738,28 @@ export class PixelUI {
       pxBorder(c, hx, hy, hw, 14, (time * 3) % 1 < 0.5 ? INK : 'rgba(21,24,26,0.35)');
       this.text(msg, this.w / 2, hy + 3, { size: 8, weight: 700, color: INK, align: 'center' });
     } else if (state.laps === 0) {
-      /* the strip has to clear the minimap on one side and the speedo on the
-         other; at 4:3 the full line ran under the speedo, so drop keys from the
-         end until it fits between them */
+      /* every hint the race has, in the strip between the minimap and the
+         speedo, wrapped before a single key is dropped: at 4:3 the old line
+         lost exactly POWER and RESET, which are the two keys a beached beginner
+         needs most. Three rows or more go on one plate instead of three loose
+         chips, so a narrow board reads as a legend rather than a stack. */
       const parts = ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT POWER', 'R RESET'];
+      const pad = this.w < 480 ? 12 : 16;
+      const gapL = mx + ms + 8, gapR = this.w - 158 - 8;
+      const rows = this.fitRows(parts, gapR - gapL, pad);
       this.font(8);
-      let msg = parts.join('   ');
-      while (parts.length > 1 && Math.ceil(c.measureText(msg).width) + 16 > this.w - 286) {
-        parts.pop();
-        msg = parts.join('   ');
-      }
-      const hw = Math.ceil(c.measureText(msg).width) + 16;
-      const hx = Math.round(this.w / 2 - hw / 2), hy = this.h - 18;
-      pxRect(c, hx, hy, hw, 14, SLAB);
-      pxBorder(c, hx, hy, hw, 14, LINE);
-      this.text(msg, this.w / 2, hy + 3, { size: 8, color: 'rgba(242,238,225,0.8)', align: 'center' });
+      const hw = Math.max(...rows.map((r) => Math.ceil(c.measureText(r).width))) + pad;
+      /* the strip sits centred on the board, unless that would run under one of
+         the instruments — then it is centred in the gap it has */
+      const mid = this.w / 2;
+      const cx0 = mid - hw / 2 >= gapL && mid + hw / 2 <= gapR ? mid : (gapL + gapR) / 2;
+      const hx = Math.round(cx0 - hw / 2);
+      const top = this.h - 18 - (rows.length - 1) * 16;
+      const ph = 14 + (rows.length - 1) * 16;
+      pxRect(c, hx, top, hw, ph, SLAB);
+      pxBorder(c, hx, top, hw, ph, LINE);
+      rows.forEach((row, i) => this.text(row, cx0, this.h - 18 - (rows.length - 1 - i) * 16 + 3,
+        { size: 8, color: 'rgba(242,238,225,0.8)', align: 'center' }));
     }
 
     if (state.lapBar && !state.aiming) {
@@ -634,17 +782,7 @@ export class PixelUI {
       c.globalAlpha = 1;
     }
 
-    if (state.paused) {
-      c.fillStyle = 'rgba(10,12,16,0.68)';
-      c.fillRect(0, 0, this.w, this.h);
-      const cells = 5, cell = 4, strip = cells * cell;
-      for (let i = 0; i < cells; i++) {
-        c.fillStyle = i % 2 === 0 ? CREAM : 'rgba(242,238,225,0.3)';
-        c.fillRect(this.w / 2 - strip / 2 + i * cell, this.h / 2 - 24, cell, cell);
-      }
-      this.text('PAUSED', this.w / 2, this.h / 2 - 12, { size: 24, weight: 700, align: 'center' });
-      this.text('ESC OR P TO RESUME', this.w / 2, this.h / 2 + 18, { size: 8, color: DIM, align: 'center' });
-    }
+    if (state.paused) this.drawPause(state);
 
     this.drawWipe(time);
   }
@@ -886,12 +1024,20 @@ export class PixelUI {
     const by = this.h - 8 - bandH;
     pxRect(c, 8, by, w - 16, bandH, SLAB);
     pxBorder(c, 8, by, w - 16, bandH, LINE);
+    /* the studio shot behind this band frames itself above it: the band is
+       where the car's rear bumper used to be cut off at a short board */
+    this.garageBandTop = by;
 
-    const rLabelX = compact ? 14 : 18;
-    const rBarX = compact ? 66 : 78;
-    const rSegW = compact ? 4 : 6;
+    /* the ratings keep their ten segments at every board: the whole point of
+       the column is that 6 and 7 read apart, so the segments narrow instead of
+       the count. A 400-wide board (800x600 at 2x) has room for them only at
+       3 px a segment — before the integer scale it had 480 and never noticed */
+    const narrow = w < 440;
+    const rLabelX = narrow ? 10 : compact ? 14 : 18;
+    const rBarX = narrow ? 60 : compact ? 66 : 78;
+    const rSegW = narrow ? 3 : compact ? 4 : 6;
     const rEdge = rBarX + 10 * (rSegW + 1) + 22;
-    const ratings = rows.length > 0 && cx - 34 - rEdge - 6 >= 40;
+    const ratings = rows.length > 0 && cx - 34 - rEdge - 6 >= (narrow ? 24 : 40);
     const maxHalf = ratings ? cx - 34 - (rEdge + 6) : Math.round((w - 96) / 2);
 
     let nameSize = 16;
@@ -1022,6 +1168,30 @@ export class PixelUI {
     if (line) out.push(line);
     c.letterSpacing = '0px';
     return out;
+  }
+
+  /** Key hints packed into a strip: one line while the widest separator still
+      fits, then two, and only then a narrower separator. Nothing is dropped
+      while a form of the whole set fits — the race legend lost POWER and RESET
+      exactly where a beginner needed them. `pad` is what the plate adds to the
+      text. */
+  private fitRows(parts: string[], budget: number, pad: number): string[] {
+    const wide = (r: string) => this.measure(r, 8, 400) + pad;
+    for (const maxRows of [1, 2]) {
+      for (const sep of ['   ', '  ', ' ']) {
+        const rows: string[] = [];
+        let fits = true;
+        for (const p of parts) {
+          if (!rows.length) { rows.push(p); continue; }
+          const joined = `${rows[rows.length - 1]}${sep}${p}`;
+          if (wide(joined) <= budget) rows[rows.length - 1] = joined;
+          else if (rows.length < maxRows) rows.push(p);
+          else { fits = false; break; }
+        }
+        if (fits && rows.every((r) => wide(r) <= budget)) return rows;
+      }
+    }
+    return parts;   // narrower than every form: one key per line, still all of them
   }
 
   /** The plate's live demo: a strip of road, the car, and the power doing what
@@ -1232,6 +1402,146 @@ export class PixelUI {
     c.fillStyle = CREAM;
     c.fillRect(x + 1, y + 3, 3, h - 6);
     this.text(label, x + 10, y + 4, { size: 8, weight: 700, color: CREAM });
+  }
+
+  /* LIVE PB: the lap clock against the stored best's pace, one chip in the left
+     column under the lap block. Sampled once per tenth of the circuit rather
+     than every frame — per frame the number jitters by whatever the frame did —
+     and it settles to the lap's own final gap when the line is crossed. The
+     teal/red pair is the game's existing ahead/behind language. */
+  private drawPaceChip(state: UiState) {
+    const c = this.ctx;
+    const best = state.bestTime;
+    const p = Math.max(0, Math.min(1, state.lapProgress ?? 0));
+    /* the tenth we are in: the sample is taken as each milestone is passed, so
+       the reading is this lap's clock there against the best's own time there */
+    const mark = Math.floor(p * 10 + 1e-6);
+    if (mark !== this.paceMark) {
+      this.paceMark = mark;
+      this.paceDelta = best > 0 && mark > 0 ? state.lapTime - (best * mark) / 10 : null;
+    }
+
+    const settled = state.lapDelta != null && !state.lapBar;
+    const label = settled ? 'FINAL' : 'PB';
+    const value = best <= 0 && !settled
+      ? 'NEW'
+      : settled
+        ? signed(state.lapDelta! / 1000)
+        : this.paceDelta == null ? '–' : signed(this.paceDelta);
+    const ahead = settled ? state.lapDelta! <= 0 : (this.paceDelta ?? 1) <= 0;
+    const ink = best <= 0 && !settled ? CREAM
+      : settled || this.paceDelta != null ? (ahead ? AHEAD : ACCENT) : DIM;
+
+    const lw = this.measure(label, 8, 700);
+    const vw = this.measure(value, 8, 700);
+    const x = 8, y = 66, h = 15;
+    const w = 22 + lw + 8 + vw;
+    pxRect(c, x, y, w, h, SLAB);
+    pxBorder(c, x, y, w, h, LINE);
+    c.fillStyle = ink;
+    c.fillRect(x + 1, y + 3, 3, h - 6);
+    this.text(label, x + 10, y + 4, { size: 8, weight: 700, color: DIM });
+    this.text(value, x + 10 + lw + 8, y + 4, { size: 8, weight: 700, color: ink });
+  }
+
+  /* a fresh medal, in the game's toast shape with the metal in the border and
+     the lettering: the lap bar owns the bottom, NEW BEST the top centre, so the
+     medal takes the row under the notice — and steps below the GHOST chip when
+     the record is mid-power. Purely visual, like every other cue here. */
+  private drawMedalToast(state: UiState) {
+    const t = liveMedalToast();
+    if (!t) return;
+    const c = this.ctx;
+    const col = MEDAL_COLOUR[t.medal];
+    const w = this.measure(t.text, 8, 700) + 22;
+    const x = Math.round((this.w - w) / 2);
+    const y = state.ghostPower ? 124 : 96;
+    pxRect(c, x, y, w, 15, INK);
+    pxBorder(c, x, y, w, 15, col);
+    c.fillStyle = col;
+    c.fillRect(x + 1, y + 3, 3, 9);
+    this.text(t.text, this.w / 2, y + 4, { size: 8, weight: 700, color: col, align: 'center' });
+  }
+
+  /* a circuit's earned medal as one to three pips in the metal: the count says
+     which one, so the grade survives a player who cannot separate the colours */
+  private medalPips(x: number, y: number, medal: Medal) {
+    const c = this.ctx;
+    const n = MEDALS.indexOf(medal) + 1;
+    c.fillStyle = MEDAL_COLOUR[medal];
+    for (let i = 0; i < n; i++) c.fillRect(x + i * 3, y, 2, 4);
+  }
+
+  /* the rank-1 row's crown, struck at 8x5: three fat points on a band, because
+     the font's own glyphs go soft at this size and a crown drawn out of thin
+     strokes reads as a squiggle */
+  private crown(x: number, y: number, col: string) {
+    const c = this.ctx;
+    c.fillStyle = col;
+    c.fillRect(x, y, 2, 2);          // the three points
+    c.fillRect(x + 3, y, 2, 2);
+    c.fillRect(x + 6, y, 2, 2);
+    c.fillRect(x, y + 2, 8, 2);      // the band under them
+    c.fillRect(x + 1, y + 4, 6, 1);  // and its base
+  }
+
+  /* the marker the signed-in player's own row wears: a small solid arrow in the
+     left gutter, legible on the leader's accent fill and on the slab alike */
+  private selfMark(x: number, y: number, col: string) {
+    const c = this.ctx;
+    c.fillStyle = col;
+    for (let i = 0; i < 3; i++) c.fillRect(x + i, y + i, 1, 5 - i * 2);
+  }
+
+  /* PAUSED: the race stops and a real panel takes the middle — the circuit, its
+     current best, and the three things you can do about it. Every row names the
+     key that fires it and none of them is a chip: this is a keyboard surface, so
+     it cannot draw a button that does nothing when it is clicked. */
+  private drawPause(state: UiState) {
+    const c = this.ctx;
+    c.fillStyle = 'rgba(10,12,16,0.68)';
+    c.fillRect(0, 0, this.w, this.h);
+
+    const rows: [string, string][] = [
+      ['RESUME', 'ESC / P'],
+      ['RESTART', 'R'],
+      ['EXIT TO TITLE', 'M'],
+    ];
+    const w = 180, pad = 12;
+    const rowsY = 50, rowH = 15;
+    const h = rowsY + rows.length * rowH + 8;
+    const x = Math.round((this.w - w) / 2), y = Math.round((this.h - h) / 2);
+    pxRect(c, x + 3, y + 3, w, h, SHADOW);
+    pxRect(c, x, y, w, h, SLAB);
+    pxBorder(c, x, y, w, h, 'rgba(242,238,225,0.78)');
+    c.fillStyle = INK;
+    c.fillRect(x + 1, y + 1, w - 2, 14);
+    c.fillStyle = ACCENT;
+    c.fillRect(x + 5, y + 4, 2, 8);
+    this.text('PAUSED', x + 12, y + 3, { size: 8, weight: 700, color: CREAM, spacing: 2 });
+
+    /* the circuit you are about to resume, and what it owes you: the same best
+       the settings modal's YOUR BESTS block reads (the server's when signed in,
+       the local record otherwise) */
+    const mid = state.maps?.[state.mapIndex ?? 0]?.id ?? '';
+    let track = (state.mapName ?? 'THIS CIRCUIT').toUpperCase();
+    this.font(8, 700);
+    while (track.length > 1 && c.measureText(track).width > w - pad * 2) track = track.slice(0, -1);
+    this.text(track, x + pad, y + 19, { size: 8, weight: 700, color: mapAccent(mid), spacing: 1 });
+    const best = state.stats?.maps.find((m) => m.map === mid.toUpperCase())?.best ?? state.bestTime;
+    const has = best > 0;
+    this.text('CURRENT BEST', x + pad, y + 31, { size: 8, color: DIM });
+    this.text(has ? fmtMs(best * 1000) : '—', x + w - pad, y + 31, {
+      size: 8, weight: has ? 700 : 400, color: has ? CREAM : DIM, align: 'right',
+    });
+    c.fillStyle = LINE;
+    c.fillRect(x + pad, y + 43, w - pad * 2, 1);
+
+    for (let i = 0; i < rows.length; i++) {
+      const ry = y + rowsY + i * rowH;
+      this.text(rows[i][0], x + pad, ry, { size: 8, weight: 700, color: CREAM });
+      this.text(rows[i][1], x + w - pad, ry, { size: 8, weight: 700, color: ACCENT, align: 'right' });
+    }
   }
 
   /** the route stroked in the map's own accent, so the panel belongs to the
@@ -1461,6 +1771,11 @@ export class PixelUI {
     this.text(o.digit, x + 4, y + 2, {
       size: 8, color: o.on ? 'rgba(20,22,26,0.55)' : 'rgba(242,238,225,0.35)',
     });
+    /* the medal this circuit has already paid out, opposite the index: one to
+       three pips in the metal, so the grid reads as a ladder of targets and the
+       grade survives a player who cannot tell the three colours apart */
+    const medal = o.id ? earnedMedal(o.id) : null;
+    if (medal) this.medalPips(x + cw - 4 - (MEDALS.indexOf(medal) * 3 + 2), y + 4, medal);
     /* the name and the player's best share the foot row, the best right-aligned
        like a table's number: a time there is a call to play, and the dash when
        there is none is the same dim "not yet" the settings modal prints. The
@@ -1468,11 +1783,11 @@ export class PixelUI {
        drops out before the row ever crowds */
     const has = (o.best ?? 0) > 0;
     const bestTxt = o.best === undefined ? null : has ? fmtMs(o.best * 1000) : '–';
-    let label = o.label;
-    this.font(8, 700);
     if (bestTxt && cw >= 64) {
-      const bestW = Math.ceil(c.measureText(bestTxt).width);
-      while (label.length > 1 && c.measureText(label).width > cw - bestW - 12) label = label.slice(0, -1);
+      const bestW = this.measure(bestTxt, 8, has ? 700 : 400);
+      // INTERLAGOS is four pixels too long for the fifth card: it loses its
+      // tail to an ellipsis rather than reading as a typo
+      const label = this.fit(o.label, cw - bestW - 12, 8, 700);
       this.text(label, x + 4, y + ch - 11, {
         size: 8, weight: 700, color: o.on ? CREAM : o.hot ? CREAM : DIM,
       });
@@ -1483,7 +1798,7 @@ export class PixelUI {
           : has ? CREAM : DIM,
       });
     } else {
-      while (label.length > 1 && c.measureText(label).width > cw - 8) label = label.slice(0, -1);
+      const label = this.fit(o.label, cw - 8, 8, 700);
       this.text(label, x + cw / 2, y + ch - 11, {
         size: 8, weight: 700, color: o.on ? CREAM : o.hot ? CREAM : DIM, align: 'center',
       });
@@ -1524,10 +1839,14 @@ export class PixelUI {
     const ggap = 8;
     const cardW = Math.floor((colW - ggap * (cols - 1)) / cols);
     // a fourth row of tiles costs its height, so the tile shrinks with the list
-    const cardH = rows >= 4 ? 26 : rows === 3 ? 30 : 36;
+    // a 300-line board (800x600 at 2x) is the tightest the letterbox can ask
+    // for, and there the logo and the tiles give up the room instead of the
+    // column running off the bottom
+    const short = h < 340;
+    const cardH = rows >= 4 ? 26 : short ? 28 : rows === 3 ? 30 : 36;
     const gridH = rows * cardH + (rows - 1) * ggap;
     const compact = rows > 2;
-    const logoSize = rows >= 4 ? 30 : compact ? 36 : 48;
+    const logoSize = rows >= 4 ? 30 : short ? 28 : compact ? 36 : 48;
     const logoH = logoSize * 2 + 2;
     const carRowH = 24;
     const linkH = 11;
@@ -1539,7 +1858,7 @@ export class PixelUI {
        space — that is what makes it read as four things instead of eight */
     const blocks = [logoH, 10, gridH, 10, carRowH, linkH, playH, hintH];
     const weights = [2.2, 0.4, 1.8, 0.35, 0.6, 1.9, 0.7];
-    const top = 22, bottom = h - 32;
+    const top = 22, bottom = h - 34;
     const sum = blocks.reduce((a, b) => a + b, 0);
     const slack = Math.max(0, (bottom - top) - sum);
     const unit = slack / weights.reduce((a, b) => a + b, 0);
@@ -1577,9 +1896,7 @@ export class PixelUI {
       c.clip();
       this.text('TRACK', gx, y[1] + 1, { size: 8, color: HINT, spacing: 2 });
       const full = (maps[mi]?.name ?? 'Pixel Drift').toUpperCase();
-      let label = full;
-      this.font(8, 700);
-      while (label.length > 1 && c.measureText(label).width > colW * 0.62) label = label.slice(0, -1);
+      const label = this.fit(full, colW * 0.62, 8, 700);
       /* the caption name wears the same accent as the selected tile below it,
          so the caption and the grid read as one TRACK block in the map's colours */
       this.text(label, gridRight, y[1] + 1, {
@@ -1728,13 +2045,21 @@ export class PixelUI {
     const acct = state.account;
     const boardW = 188;
     const boardLx = Math.max(w - boardW, gridRight + 10);
+    const boardGutter = w - 8 - boardLx;
+    /* A 4:3 board is 512 or 400 wide and the column eats most of it, so the
+       panel used to vanish and leave a monitor with no board and no hint that
+       one existed. It narrows instead: the full table while it fits, then a
+       three-row strip in whatever gutter is left, and the chip names the board
+       out loud when even that will not fit. Silence is worse than a smaller
+       board. */
+    const boardOn = !!acct && state.board !== false;
+    const boardFull = boardOn && w >= 560 && boardGutter >= 116;
+    const boardMini = boardOn && !boardFull && boardGutter >= 96;
     let chipY = 20;
-    if (acct && w >= 560 && state.board !== false && w - 8 - boardLx >= 116) {
-      const bh = this.drawBoardPanel(state, boardLx, 20, w - 8 - boardLx);
-      chipY = 20 + bh + 6;
-    }
+    if (boardFull) chipY = 20 + this.drawBoardPanel(state, boardLx, 20, boardGutter) + 6;
+    else if (boardMini) chipY = 20 + this.drawBoardMini(state, boardLx, 20, boardGutter) + 6;
     {
-      const label = 'ALL MAPS · L';
+      const label = boardFull || boardMini ? 'ALL MAPS · L' : 'BOARDS · L';
       const aw = this.measure(label, 8, 700) + 18;
       const ax = w - aw - 8;
       pxRect(c, ax, chipY, aw, 13, hot === 'board-all' ? 'rgba(242,238,225,0.18)' : SLAB);
@@ -1763,12 +2088,25 @@ export class PixelUI {
     if (this.menuOpen) this.drawMenuPanel(state, time, hot);
 
     /* ---- the competition's countdown: right column, under the chips ------ */
-    const boardShown = !!(acct && w >= 560 && state.board !== false && w - 8 - boardLx >= 116);
-    if (state.contest) this.drawContestPill(state.contest.endsAt, chipY, boardShown ? boardLx : -1);
+    const boardShown = boardFull || boardMini;
+    /* the pill takes the panel's width only when the panel is the full table:
+       a three-row strip is too narrow to carry TIME UNTIL MONDAY, so the pill
+       keeps its own width instead of running off the board */
+    if (state.contest) this.drawContestPill(state.contest.endsAt, chipY, boardFull ? boardLx : -1);
 
-    this.text('WASD DRIVE   SPACE DRIFT   SHIFT POWER   Q E LOOK   R RESET   N MUTE', cx, h - 26, {
-      size: 8, color: HINT, align: 'center',
-    });
+    /* the title's own key map, on one line while one line fits and on two
+       after that, sitting clear of the chequer band rather than crowding it:
+       at 8 px of type the old line had 2 px of air over the chequers and read
+       as part of them */
+    {
+      const parts = ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT POWER', 'Q E LOOK', 'R RESET', 'N MUTE'];
+      const rows = this.fitRows(parts, w - 16, 0);
+      rows.forEach((row, i) => {
+        this.text(row, cx, h - 28 - (rows.length - 1 - i) * 11, {
+          size: 8, color: HINT, align: 'center',
+        });
+      });
+    }
 
     if (state.powerInfo) this.drawPowerInfo(state);
     if (state.settings) this.drawSettings(state);
@@ -1961,7 +2299,11 @@ export class PixelUI {
     const rh = 14;
     const n = acct.offline ? 0 : Math.min(10, acct.times.length);
     const labelH = n === 0 ? 0 : 13;
-    const bh = n === 0 ? hh + 32 : hh + labelH + n * rh + 5;
+    /* the ghost line sits under the rows and only when there is a car to race:
+       the panel sells the feature instead of leaving it to the README */
+    const ghostUp = n > 0 && ghostRaceable(acct);
+    const ghostH = ghostUp ? 24 : 0;
+    const bh = n === 0 ? hh + 32 : hh + labelH + n * rh + 5 + ghostH;
     pxRect(c, lx, py, pw, bh, SLAB);
     pxRect(c, lx, py, pw, hh, INK);
     pxBorder(c, lx, py, pw, bh, 'rgba(242,238,225,0.45)');
@@ -1971,9 +2313,7 @@ export class PixelUI {
     const accent = mapAccent(state.maps?.[state.mapIndex ?? 0]?.id);
     c.fillStyle = accent;
     c.fillRect(lx + 5, py + 4, 2, 15);
-    let track = (state.mapName ?? '').toUpperCase();
-    this.font(8, 700);
-    while (track.length > 1 && c.measureText(track).width > right - lx - 14) track = track.slice(0, -1);
+    const track = this.fit((state.mapName ?? '').toUpperCase(), right - lx - 14, 8, 700);
     this.text('LEADERBOARD', lx + 12, py + 4, { size: 8, weight: 700, color: CREAM, spacing: 2 });
     this.text(track, lx + 12, py + 14, { size: 8, weight: 700, color: accent, spacing: 1 });
 
@@ -1984,14 +2324,26 @@ export class PixelUI {
     const nameMax = right - timeW - 8 - nameX;
 
     if (n === 0) {
-      /* offline is a normal way to play this (the itch build has no server):
-         the empty panel points at the boards instead of crying error */
-      this.text(acct.offline ? 'OFFLINE' : 'NO TIMES YET', lx + pw / 2, py + hh + 11, {
-        size: 8, weight: 700, color: acct.offline ? ACCENT : CREAM,
-        align: 'center', spacing: 2,
-      });
-      this.text(acct.offline ? 'DRIFT.LUCASIAN.TECH' : 'BE THE FIRST', lx + pw / 2, py + hh + 22,
-        { size: 8, color: DIM, align: 'center' });
+      /* three states, told apart: offline (a normal way to play — the itch
+         build has no server — with the way back under it), still waiting (dots,
+         never an empty state it will contradict), and a board that really is
+         empty */
+      const ecx = lx + pw / 2;
+      if (acct.offline) {
+        this.text('OFFLINE', ecx, py + hh + 6, {
+          size: 8, weight: 700, color: ACCENT, align: 'center', spacing: 2,
+        });
+        this.retryChip(ecx, py + hh + 16);
+      } else if (acct.loading) {
+        this.skeleton(ecx, py + hh + 14);
+      } else {
+        this.text('NO TIMES YET', ecx, py + hh + 11, {
+          size: 8, weight: 700, color: CREAM, align: 'center', spacing: 2,
+        });
+        this.text('BE THE FIRST', ecx, py + hh + 22, {
+          size: 8, color: DIM, align: 'center',
+        });
+      }
     } else {
       this.text('RK', rankX, py + hh + 2, { size: 8, color: DIM, align: 'right' });
       this.text('PLAYER', nameX, py + hh + 2, { size: 8, color: DIM });
@@ -2017,19 +2369,85 @@ export class PixelUI {
           c.fillRect(lx + 3, ry, pw - 6, rh);
         }
         if (mine) {
-          c.fillStyle = 'rgba(242,238,225,0.75)';
-          c.fillRect(lx + 3, ry + 2, 2, rh - 4);
+          /* you, at a glance: an arrow in the gutter rather than a tint alone,
+             so the row is findable down a column of strangers */
+          this.selfMark(lx + 4, ry + 5, CREAM);
         }
         const ty = ry + 4;
         this.text(String(row.rank).padStart(2, '0'), rankX, ty, {
           size: 8, weight: lead ? 700 : 400, color: lead ? CREAM : DIM, align: 'right',
         });
-        let name = row.username.toUpperCase();
         const weight = lead || mine ? 700 : 400;
-        this.font(8, weight);
-        while (name.length > 1 && c.measureText(name).width > nameMax) name = name.slice(0, -1);
+        /* the leader's crown rides beside its name, so the truncation budget
+           leaves it room instead of clipping it off the row */
+        const room = nameMax - (lead ? 12 : 0);
+        const name = this.fit(row.username.toUpperCase(), room, 8, weight);
+        const nameW = this.measure(name, 8, weight);
         this.text(name, nameX, ty, { size: 8, weight, color: CREAM });
+        if (lead) this.crown(nameX + nameW + 4, ty + 2, CREAM);
         this.text(fmtMs(row.ms), right, ty, { size: 8, weight: 700, color: CREAM, align: 'right' });
+      }
+    }
+
+    if (ghostUp) {
+      const gy = py + bh - 22;
+      c.fillStyle = LINE;
+      c.fillRect(lx + 6, gy, pw - 12, 1);
+      this.text('GHOST ON', lx + 12, gy + 5, { size: 8, weight: 700, color: CREAM, spacing: 1 });
+      this.text('THE #1 LINE RACES YOU', lx + 12, gy + 14, { size: 8, color: DIM });
+    }
+    return bh;
+  }
+
+  /** The board when the board has no room: a three-row strip in the gutter the
+      title column leaves. No header names, no ghost line, ranks and times still
+      real — at 4:3 this is the difference between "there is a leaderboard" and
+      a page that looks like it never had one. Returns the height it took. */
+  private drawBoardMini(state: UiState, lx: number, py: number, pw: number) {
+    const c = this.ctx;
+    const acct = state.account!;
+    const pad = 6;
+    const right = lx + pw - pad;
+    const hh = 13;
+    const rh = 12;
+    const n = acct.offline ? 0 : Math.min(3, acct.times.length);
+    const bh = hh + (n === 0 ? 22 : n * rh) + 4;
+    pxRect(c, lx, py, pw, bh, SLAB);
+    pxBorder(c, lx, py, pw, bh, 'rgba(242,238,225,0.45)');
+    const accent = mapAccent(state.maps?.[state.mapIndex ?? 0]?.id);
+    c.fillStyle = accent;
+    c.fillRect(lx + 4, py + 3, 2, 7);
+    this.text('TOP TIMES', lx + 10, py + 2.5, { size: 8, weight: 700, color: CREAM, spacing: 1 });
+
+    const nameX = lx + pad + 12;
+    this.font(8, 700);
+    const timeW = Math.ceil(c.measureText('00:00.00').width);
+    const nameMax = right - timeW - 4 - nameX;
+
+    if (n === 0) {
+      this.text(acct.offline ? 'OFFLINE' : 'NO TIMES YET', lx + pw / 2, py + hh + 5, {
+        size: 8, weight: 700, color: acct.offline ? ACCENT : CREAM, align: 'center', spacing: 1,
+      });
+    } else {
+      const me = (acct.user?.username ?? '').toUpperCase();
+      for (let i = 0; i < n; i++) {
+        const row = acct.times[i];
+        const ry = py + hh + i * rh;
+        const lead = row.rank === 1;
+        const mine = me !== '' && row.username.toUpperCase() === me;
+        if (lead) pxRect(c, lx + 3, ry, pw - 6, rh, accent);
+        else if (mine) {
+          c.fillStyle = 'rgba(242,238,225,0.1)';
+          c.fillRect(lx + 3, ry, pw - 6, rh);
+        }
+        this.text(String(row.rank).padStart(2, '0'), lx + pad + 6, ry + 3, {
+          size: 8, weight: lead ? 700 : 400, color: lead ? CREAM : DIM, align: 'right',
+        });
+        let name = row.username.toUpperCase();
+        this.font(8, lead || mine ? 700 : 400);
+        while (name.length > 1 && c.measureText(name).width > nameMax) name = name.slice(0, -1);
+        this.text(name, nameX, ry + 3, { size: 8, weight: lead || mine ? 700 : 400, color: CREAM });
+        this.text(fmtMs(row.ms), right, ry + 3, { size: 8, weight: 700, color: CREAM, align: 'right' });
       }
     }
     return bh;
@@ -2044,12 +2462,8 @@ export class PixelUI {
     const admin = acct?.user?.role === 'admin';
     const tag = acct?.user ? acct.user.username.toUpperCase() : 'GUEST';
     const labelW = this.measure('MENU', 8, 700, 1);
-    let tagText = tag;
-    let tagW = this.measure(tagText, 8, 400);
-    while (tagText.length > 1 && tagW > 84) {
-      tagText = tagText.slice(0, -1);
-      tagW = this.measure(tagText, 8, 400);
-    }
+    const tagText = this.fit(tag, 84, 8, 400);
+    const tagW = this.measure(tagText, 8, 400);
     const bob = this.menuOpen ? 1 : 0;
     const b = this.bMenu;
     b.x = 8;
@@ -2083,12 +2497,22 @@ export class PixelUI {
     const px = 8;
     const pw = Math.min(184, this.w - 16);
     const py = 40;
+    /* the panel's own inset: 10 above the first row and 10 under the last
+       chip. There is no header strip — the MENU button above is already lit
+       and named, and a second MENU two pixels away titled nothing at all. */
+    const pad = 10;
+    const rowW = pw - pad * 2;
+    /* the wishlist chip exists only while the server keeps the board public */
+    const wishChip = acct?.features?.requests === true;
+    const chips: { b: Button; label: string }[] = [
+      { b: this.bSettings, label: "SETTINGS" },
+      { b: this.bInfo, label: "POWER INFO" },
+    ];
+    if (wishChip) chips.push({ b: this.bRequests, label: "REQUESTS" });
     /* sized by its content, so a one-line name and a long one take the same
        box and nothing is left empty at the bottom */
     const acctH = acct?.user ? 48 : 33;
-    /* the wishlist chip exists only while the server keeps the board public */
-    const wishChip = acct?.features?.requests === true;
-    const full = 22 + acctH + (wishChip ? 60 : 40) + 9;
+    const full = pad * 2 + acctH + chips.length * 20 - 6;
     const ph = Math.round(full * this.stage(time - this.menuAt, 0.01, 0.09, 3));
     pxRect(c, px + 2, py + 2, pw, ph, SHADOW);
     pxRect(c, px, py, pw, ph, SLAB);
@@ -2097,27 +2521,20 @@ export class PixelUI {
     c.beginPath();
     c.rect(px, py, pw, ph);
     c.clip();
-    pxRect(c, px, py, pw, 14, INK);
-    c.fillStyle = ACCENT;
-    c.fillRect(px + 5, py + 4, 2, 8);
-    this.text("MENU", px + 12, py + 3, { size: 8, weight: 700, color: CREAM, spacing: 2 });
 
     const items: Button[] = [];
-    const rowW = pw - 20;
-    let y = py + 22;
+    let y = py + pad;
     if (acct?.user) {
-      this.text("SIGNED IN", px + 10, y, { size: 8, color: DIM, spacing: 2 });
+      this.text("SIGNED IN", px + pad, y, { size: 8, color: DIM, spacing: 2 });
       y += 10;
-      let nm = acct.user.username.toUpperCase();
-      this.font(8, 700);
-      while (nm.length > 1 && c.measureText(nm).width > rowW) nm = nm.slice(0, -1);
-      this.text(nm, px + 10, y, { size: 8, weight: 700, color: admin ? ACCENT : CREAM });
+      const nm = this.fit(acct.user.username.toUpperCase(), rowW, 8, 700);
+      this.text(nm, px + pad, y, { size: 8, weight: 700, color: admin ? ACCENT : CREAM });
       y += 16;
       if (admin) {
         this.bAdmin.label = "ADMIN";
         this.bAdmin.w = 64;
         this.bAdmin.h = 14;
-        this.bAdmin.x = px + 10;
+        this.bAdmin.x = px + pad;
         this.bAdmin.y = y;
         pxRect(c, this.bAdmin.x, this.bAdmin.y, this.bAdmin.w, this.bAdmin.h, ACCENT);
         pxBorder(c, this.bAdmin.x, this.bAdmin.y, this.bAdmin.w, this.bAdmin.h, CREAM);
@@ -2127,7 +2544,7 @@ export class PixelUI {
         this.bLogout.label = acct.busy ? "..." : "SIGN OUT";
         this.bLogout.w = 72;
         this.bLogout.h = 14;
-        this.bLogout.x = px + pw - this.bLogout.w - 10;
+        this.bLogout.x = px + pw - this.bLogout.w - pad;
         this.bLogout.y = y;
         pxRect(c, this.bLogout.x, this.bLogout.y, this.bLogout.w, this.bLogout.h, SLAB);
         pxBorder(c, this.bLogout.x, this.bLogout.y, this.bLogout.w, this.bLogout.h,
@@ -2139,7 +2556,7 @@ export class PixelUI {
         this.bLogout.label = acct.busy ? "..." : "SIGN OUT";
         this.bLogout.w = rowW;
         this.bLogout.h = 14;
-        this.bLogout.x = px + 10;
+        this.bLogout.x = px + pad;
         this.bLogout.y = y;
         pxRect(c, this.bLogout.x, this.bLogout.y, this.bLogout.w, this.bLogout.h, SLAB);
         pxBorder(c, this.bLogout.x, this.bLogout.y, this.bLogout.w, this.bLogout.h,
@@ -2150,12 +2567,12 @@ export class PixelUI {
       }
       y += 22;
     } else {
-      this.text("NOT SIGNED IN", px + 10, y, { size: 8, color: DIM, spacing: 2 });
+      this.text("NOT SIGNED IN", px + pad, y, { size: 8, color: DIM, spacing: 2 });
       y += 11;
       this.bLogin.label = acct?.busy ? "..." : "SIGN IN";
       this.bLogin.w = rowW;
       this.bLogin.h = 14;
-      this.bLogin.x = px + 10;
+      this.bLogin.x = px + pad;
       this.bLogin.y = y;
       pxRect(c, this.bLogin.x, this.bLogin.y, this.bLogin.w, this.bLogin.h, ACCENT);
       pxBorder(c, this.bLogin.x, this.bLogin.y, this.bLogin.w, this.bLogin.h, CREAM);
@@ -2165,26 +2582,19 @@ export class PixelUI {
       y += 22;
     }
 
-    const chips: { b: Button; label: string }[] = [
-      { b: this.bSettings, label: "SETTINGS" },
-      { b: this.bInfo, label: "POWER INFO" },
-    ];
-    if (wishChip) chips.push({ b: this.bRequests, label: "REQUESTS" });
     for (const spec of chips) {
       const b = spec.b;
       b.label = spec.label;
       b.w = rowW;
       b.h = 14;
-      b.x = px + 10;
+      b.x = px + pad;
       b.y = y;
       const hovered = hot === b.id;
       pxRect(c, b.x, b.y, b.w, b.h, hovered ? "rgba(242,238,225,0.16)" : SLAB);
       pxBorder(c, b.x, b.y, b.w, b.h, hovered ? CREAM : "rgba(242,238,225,0.55)");
       this.text(b.label, b.x + 6, b.y + 3, { size: 8, color: CREAM });
       if (b.id === "power-info") {
-        let nm = (state.power?.name ?? "").toUpperCase();
-        this.font(8, 400);
-        while (nm.length > 1 && c.measureText(nm).width > rowW - 96) nm = nm.slice(0, -1);
+        const nm = this.fit((state.power?.name ?? "").toUpperCase(), rowW - 96, 8, 400);
         this.text(nm, b.x + b.w - 6, b.y + 3, { size: 8, color: ACCENT, align: "right" });
       }
       items.push({ ...b });
@@ -2308,7 +2718,17 @@ export class PixelUI {
     /* the whole modal follows the circuit on show: header bar, the open tab,
        the leader's row — the same accent the corner panel wears */
     const accent = mapAccent(maps[page]?.id);
-    const w = Math.min(this.w - 16, 620), h = Math.min(this.h - 16, 348);
+    /* the box is the content's, not a fixed slab of void: the tallest page
+       decides the height (capped, past which the wheel scrolls), so eleven
+       names get an eleven-row board and three get a three-row one, and the
+       footer sits under the last row instead of a page away from it */
+    const rh = 13;
+    const ROW_CAP = 12;
+    const rowCount = Math.max(1, Math.min(ROW_CAP,
+      maps.reduce((n, m) => Math.max(n, m.rows.length), 0)));
+    const headH = 44, footH = 22;
+    const w = Math.min(this.w - 16, 620);
+    const h = Math.min(this.h - 16, headH + rowCount * rh + footH);
     const x = Math.round((this.w - w) / 2), y = Math.round((this.h - h) / 2);
     pxRect(c, x, y, w, h, SLAB);
     pxRect(c, x, y, w, 14, INK);
@@ -2316,8 +2736,9 @@ export class PixelUI {
     c.fillStyle = accent;
     c.fillRect(x + 5, y + 4, 2, 8);
     this.text('FULL LEADERBOARD', x + 12, y + 3, { size: 8, weight: 700, color: CREAM, spacing: 2 });
+    /* the state says OFFLINE once, in the header; the body owns the retry */
     if (fb.offline) {
-      this.text('OFFLINE · DRIFT.LUCASIAN.TECH', x + w - 12, y + 3, { size: 8, color: ACCENT, align: 'right' });
+      this.text('OFFLINE', x + w - 12, y + 3, { size: 8, color: ACCENT, align: 'right' });
     }
 
     // the map tabs: one per circuit, the open page painted in accent
@@ -2336,25 +2757,28 @@ export class PixelUI {
       this.buttons.push({ id: `fb-map-${i}` as HitId, x: tx, y: tabY, w: tw, h: tabH, label });
       tx += tw + 6;
     }
-    // page counter on the right of the tab row
-    this.text(`${page + 1}/${maps.length}`, x + w - 10, tabY + 2.5, { size: 8, color: DIM, align: 'right' });
 
     // the page: one map's full board, full names, no truncation needed
     const m = maps[page];
-    const listTop = y + 44;
-    const footerH = 22;
-    const listH = h - 44 - footerH;
-    const rh = 13;
-    const visible = Math.floor(listH / rh);
+    const listTop = y + headH;
+    const listH = h - headH - footH;
+    const visible = Math.max(1, Math.floor(listH / rh));
     const left = x + 12;
     const right = x + w - 16;
     if (m.rows.length === 0) {
-      this.text(fb.offline ? 'OFFLINE' : 'NO TIMES YET', x + w / 2, listTop + 10, {
-        size: 8, weight: 700, color: fb.offline ? ACCENT : CREAM, align: 'center', spacing: 2,
-      });
-      this.text(fb.offline ? 'DRIFT.LUCASIAN.TECH' : 'BE THE FIRST', x + w / 2, listTop + 22, {
-        size: 8, color: DIM, align: 'center',
-      });
+      /* offline is named once, in the header: this strip is where the way out
+         lives — and while the hierarchy is still on the wire it shows the dots
+         instead of claiming the circuit has never been driven */
+      if (fb.offline) this.retryChip(x + w / 2, listTop + 3);
+      else if (fb.loading) this.skeleton(x + w / 2, listTop + 12);
+      else {
+        this.text('NO TIMES YET', x + w / 2, listTop + 10, {
+          size: 8, weight: 700, color: CREAM, align: 'center', spacing: 2,
+        });
+        this.text('BE THE FIRST', x + w / 2, listTop + 22, {
+          size: 8, color: DIM, align: 'center',
+        });
+      }
     } else {
       for (let r = 0; r < visible; r++) {
         const idx = r + fb.scroll;
@@ -2373,16 +2797,25 @@ export class PixelUI {
           c.fillRect(left, ry, right - left, rh);
         }
         if (mine) {
-          c.fillStyle = 'rgba(242,238,225,0.75)';
-          c.fillRect(left, ry + 2, 2, rh - 4);
+          /* the same gutter arrow the corner panel wears: on a board of
+             strangers your own line has to be findable without reading it */
+          this.selfMark(left + 3, ry + 4, CREAM);
         }
         const ty = ry + 2.5;
-        this.text(String(t.rank).padStart(2, '0'), left + 14, ty, {
+        this.text(String(t.rank).padStart(2, '0'), left + 19, ty, {
           size: 8, weight: lead ? 700 : 400, color: lead ? CREAM : DIM, align: 'right',
         });
-        this.text(t.username.toUpperCase(), left + 20, ty, {
+        const name = t.username.toUpperCase();
+        this.font(8, lead || mine ? 700 : 400);
+        const nameW = Math.ceil(c.measureText(name).width);
+        this.text(name, left + 25, ty, {
           size: 8, weight: lead || mine ? 700 : 400, color: CREAM,
         });
+        /* the leader's crown, on the row that already wears the accent: it is
+           the one line everybody reads first, so it is the one that gets a mark */
+        if (lead && left + 25 + nameW + 12 <= right - this.measure('00:00.00', 8, 700) - 6) {
+          this.crown(left + 25 + nameW + 4, ty + 2, CREAM);
+        }
         this.text(fmtMs(t.ms), right, ty, { size: 8, weight: 700, color: CREAM, align: 'right' });
       }
     }
@@ -2399,11 +2832,13 @@ export class PixelUI {
       c.fillRect(x + w - 8, thumbY, 2, thumbH);
     }
 
-    // footer: flip hint, prev/next chips, close
+    /* footer: one row on the modal's own grid — the hint at the left inset the
+       tabs use, CLOSE at the right inset the times use, so the strip has one
+       alignment instead of a legend at x+12 and a chip centred in the void */
     const fy = y + h - 15;
     this.text('A D FLIP · WHEEL SCROLLS · L CLOSES', x + 12, fy, { size: 8, color: DIM });
     const bw = 48;
-    const bx = Math.round(x + w / 2 - bw / 2);
+    const bx = right - bw;
     pxRect(c, bx, fy - 4, bw, 14, SLAB);
     pxBorder(c, bx, fy - 4, bw, 14, 'rgba(242,238,225,0.6)');
     this.text('CLOSE', bx + bw / 2, fy, { size: 8, color: CREAM, align: 'center' });

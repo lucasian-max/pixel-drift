@@ -20,6 +20,10 @@ import type { LapTracePoint, WishBoard, WishRequest } from './account';
 import { buildGhostModel, sampleGhost, ghostEvents } from './ghost';
 import { GhostFx } from './ghostFx';
 import { Recorder } from './recorder';
+import { installDevKit } from './devkit';
+/* the circuits' medal targets: a completed lap is graded here, stored locally
+   beside the bests keys, and the HUD draws the win */
+import { awardMedal } from './medals';
 
 const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
 const uiCanvas = document.getElementById('ui') as HTMLCanvasElement;
@@ -51,7 +55,8 @@ const loginForm = (() => {
   place-items: center; background: rgba(12,14,18,0.55);
   font-family: Silkscreen, ui-monospace, monospace; color: #f2eee1; }
 #login-overlay.open { display: grid; }
-#login-overlay form { width: 22em; padding: 1em; background: #14161a;
+#login-overlay form { width: 26em; min-width: 21rem; max-width: calc(100vw - 2em);
+  padding: 1em 1em 1.1em; background: #14161a;
   border: 2px solid #f2eee1; box-shadow: 4px 4px 0 rgba(8,10,12,0.8); }
 #login-overlay h2 { margin: 0 0 0.75em; font-size: 1em; font-weight: 700;
   letter-spacing: 0.3em; color: #e0513f; }
@@ -60,16 +65,34 @@ const loginForm = (() => {
   background: #0e1013; border: 2px solid rgba(242,238,225,0.35); caret-color: #e0513f; }
 #login-overlay input:focus { outline: none; border-color: #f2eee1; }
 #login-overlay button:focus-visible { outline: 2px solid #e0513f; outline-offset: 2px; }
-#login-error { min-height: 1.2em; margin: 0.7em 0 0; color: #e0513f; }
-#login-turnstile { min-height: 4.2em; margin: 0.7em 0 0; }
-#login-turnstile:empty { min-height: 0; margin: 0; }
-.login-row { display: flex; gap: 0.5em; margin-top: 0.9em; }
-.login-row button { flex: 1; font: inherit; padding: 0.55em 0.2em; cursor: pointer;
-  border: 2px solid #f2eee1; }
+/* an empty error line is no line: nothing reserved, nothing shifted */
+#login-error { margin: 0.7em 0 0; color: #e0513f; }
+#login-error:empty { display: none; }
+/* the human check lives in a frame of its own: the Cloudflare iframe arrives
+   light-grey and widget-sized, so the container gives it the panel's own ink,
+   its own pixel border and the width the widget needs */
+#login-turnstile { margin: 0.8em 0 0; }
+#login-turnstile:empty { margin: 0; }
+#login-turnstile > div, .login-check-fail { display: flex; align-items: center;
+  justify-content: center; gap: 0.6em; padding: 0.45em;
+  background: #0e1013; border: 2px solid rgba(242,238,225,0.35); }
+.login-check-fail { flex-wrap: wrap; color: rgba(242,238,225,0.65); font-size: 0.72em;
+  letter-spacing: 0.1em; }
+.login-check-fail button { font: inherit; font-size: 1em; padding: 0.4em 0.8em;
+  cursor: pointer; color: #f2eee1; background: #1c2026;
+  border: 2px solid rgba(242,238,225,0.55); white-space: nowrap; }
+.login-check-fail button:hover { border-color: #f2eee1; }
+/* three buttons on one grid: equal cells, one line each. CREATE ACCOUNT used
+   to wrap inside its own box while its neighbours sat on one line, which read
+   as three differently-sized buttons rather than one row */
+.login-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5em; margin-top: 0.9em; }
+.login-row button { font: inherit; font-size: 0.92em; padding: 0.6em 0.2em;
+  cursor: pointer; border: 2px solid #f2eee1; white-space: nowrap; }
 #login-go { background: #e0513f; color: #f2eee1; }
 #login-new { background: #f2eee1; color: #14161a; }
-#login-cancel { background: #14161a; border-color: rgba(242,238,225,0.55);
-  color: rgba(242,238,225,0.8); }`;
+/* cancel is the whole second row: a quiet way out, not a third competing chip */
+#login-cancel { grid-column: 1 / -1; background: #14161a;
+  border-color: rgba(242,238,225,0.55); color: rgba(242,238,225,0.8); }`;
   document.head.appendChild(style);
 
   const overlay = document.createElement('div');
@@ -104,26 +127,79 @@ const loginForm = (() => {
   const allBtns = Array.from(overlay.querySelectorAll<HTMLButtonElement>('button'));
 
   /* Turnstile: loaded on first open, rendered once. Tokens are one-use, so a
-     failed signup resets the widget to mint a fresh one for the retry. */
+     failed signup resets the widget to mint a fresh one for the retry.
+     A strict network can also leave the widget spinning forever, so the box is
+     on a 20-second clock: no token by then and it says so, in plain words, with
+     the chip that asks again. An infinite "Verifying…" explained nothing. */
+  const CHECK_TIMEOUT = 20_000;
   let widgetId: string | null = null;
-  function loadTurnstile() {
+  let checkTimer = 0;
+  let checkFailed = false;
+
+  const clearCheckTimer = () => {
+    if (checkTimer) { clearTimeout(checkTimer); checkTimer = 0; }
+  };
+
+  /** the widget's own options, so the first render and every retry agree */
+  const widgetOpts = () => ({
+    sitekey: TURNSTILE_SITEKEY, theme: 'dark',
+    callback: () => clearCheckTimer(),
+    'error-callback': () => showCheckFailed(),
+    'timeout-callback': () => showCheckFailed(),
+  });
+
+  /** the check gave up: the same box now holds the words and the way back */
+  function showCheckFailed() {
+    if (checkFailed) return;
+    checkFailed = true;
+    clearCheckTimer();
+    widgetId = null;
+    const box = document.createElement('div');
+    box.className = 'login-check-fail';
+    const msg = document.createElement('span');
+    msg.textContent = 'HUMAN CHECK DID NOT LOAD';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.id = 'login-retry';
+    retry.textContent = 'RETRY';
+    retry.addEventListener('click', () => {
+      checkFailed = false;
+      turnstileEl.replaceChildren();
+      loadTurnstile(true);
+      armCheck();
+    });
+    box.append(msg, retry);
+    turnstileEl.replaceChildren(box);
+  }
+
+  /** start the clock: the widget has CHECK_TIMEOUT to hand over a token */
+  function armCheck() {
+    clearCheckTimer();
+    checkTimer = window.setTimeout(() => {
+      checkTimer = 0;
+      if (!overlay.classList.contains('open')) return;
+      if (!turnstileToken()) showCheckFailed();
+    }, CHECK_TIMEOUT);
+  }
+
+  function loadTurnstile(force = false) {
     if (window.turnstile) {
-      if (!widgetId) widgetId = window.turnstile.render(turnstileEl, {
-        sitekey: TURNSTILE_SITEKEY, theme: 'dark',
-      });
+      if (!widgetId) widgetId = window.turnstile.render(turnstileEl, widgetOpts());
       return;
     }
-    if (document.querySelector('script[data-turnstile]')) return;
+    const older = document.querySelector('script[data-turnstile]');
+    if (older) {
+      if (!force) return;
+      older.remove();        // a blocked first load gets one more chance
+    }
     const s = document.createElement('script');
     s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
     s.async = true;
     s.defer = true;
     s.setAttribute('data-turnstile', '');
     s.addEventListener('load', () => {
-      if (window.turnstile && !widgetId) {
-        widgetId = window.turnstile.render(turnstileEl, {
-          sitekey: TURNSTILE_SITEKEY, theme: 'dark',
-        });
+      if (window.turnstile && !widgetId && !checkFailed) {
+        widgetId = window.turnstile.render(turnstileEl, widgetOpts());
       }
     });
     document.head.appendChild(s);
@@ -134,7 +210,10 @@ const loginForm = (() => {
       : undefined;
   }
   function resetTurnstile() {
-    if (window.turnstile && widgetId !== null) window.turnstile.reset(widgetId);
+    if (window.turnstile && widgetId !== null) {
+      window.turnstile.reset(widgetId);
+      armCheck();
+    }
   }
 
   /* match the HUD grid: 8px Silkscreen at the canvas upscale factor */
@@ -169,9 +248,9 @@ const loginForm = (() => {
     if (mode === 'signup') {
       const t = turnstileToken();
       if (!t) {
-        errEl.textContent = window.turnstile
-          ? 'human check still running — try again in a second'
-          : 'human check is loading — try again in a second';
+        errEl.textContent = checkFailed
+          ? 'human check did not load — press RETRY'
+          : 'human check still running — one moment';
         return;
       }
       working = true;
@@ -197,13 +276,20 @@ const loginForm = (() => {
     errEl.textContent = '';
     overlay.classList.add('open');
     rescale();
-    loadTurnstile();
+    /* a check that already gave up asks again on the next open: the player
+       never has to know a timeout happened, only that it worked this time */
+    const retry = checkFailed;
+    checkFailed = false;
+    if (retry) turnstileEl.replaceChildren();
+    loadTurnstile(retry);
+    armCheck();
     /* defer: the opening click's default focus action would otherwise win */
     setTimeout(() => userEl.focus(), 0);
   }
   function close() {
     overlay.classList.remove('open');   // display:none -> no focus, no keys
     errEl.textContent = '';
+    clearCheckTimer();
     (document.activeElement as HTMLElement | null)?.blur?.();
   }
 
@@ -278,7 +364,19 @@ const wishlist = (() => {
   font-size: 0.8em; padding: 0.6em; cursor: pointer; color: #f2eee1; background: #14161a;
   border: 2px solid rgba(242,238,225,0.55); }
 #wish-signin:hover, #wish-signin:focus-visible { border-color: #f2eee1; }
-#wish-status { min-height: 1.2em; margin: 0.6em 0 0; font-size: 0.75em; color: #e0513f; }
+/* the state line and the way back share one row: the words when the read
+   failed, the chip that asks again. No reserved height — an empty line is
+   no line at all */
+#wish-foot { display: flex; align-items: center; gap: 0.5em; }
+#wish-status { margin: 0.6em 0 0; flex: 1; font-size: 0.75em; color: #e0513f; }
+#wish-status:empty { margin: 0; }
+#wish-retry { flex: 0 0 auto; margin-top: 0.6em; font: inherit; font-size: 0.72em;
+  padding: 0.4em 0.7em; cursor: pointer; color: #f2eee1; background: #1c2026;
+  border: 2px solid rgba(242,238,225,0.55); }
+#wish-retry:hover, #wish-retry:focus-visible { border-color: #f2eee1; }
+/* the pre-data line breathes, so "waiting" cannot be read as "empty" */
+.wish-note.loading { animation: wish-pulse 1.1s steps(2, jump-none) infinite; }
+@keyframes wish-pulse { from { opacity: 0.35; } to { opacity: 1; } }
 /* the board's own rows carry flex/block display, so hidden has to be said
    out loud — scoped here, never globally */
 #wish-board > [hidden] { display: none !important; }`;
@@ -292,20 +390,23 @@ const wishlist = (() => {
   overlay.innerHTML = `
     <div id="wish-board">
       <div id="wish-head">
-        <h2 id="wish-title">WISHLIST</h2>
+        <h2 id="wish-title">REQUESTS</h2>
         <span id="wish-weight" hidden></span>
         <button type="button" id="wish-close">CLOSE</button>
       </div>
-      <p id="wish-hint">RANK 1 ON A MAP DOUBLES YOUR VOTE</p>
+      <p id="wish-hint">TOP&nbsp;10 ON A MAP EARNS A VOTE</p>
       <ul id="wish-list"></ul>
-      <p id="wish-empty" class="wish-note">NO WISHES YET — WRITE THE FIRST ONE</p>
+      <p id="wish-empty" class="wish-note">NO REQUESTS YET</p>
       <form id="wish-form" novalidate>
         <input id="wish-input" maxlength="80" autocomplete="off" spellcheck="false"
           placeholder="WHAT SHOULD WE BUILD?" aria-label="your feature request" />
-        <button type="submit" id="wish-send">SUBMIT</button>
+        <button type="submit" id="wish-send">POST</button>
       </form>
       <button type="button" id="wish-signin" hidden>SIGN IN TO POST</button>
-      <p id="wish-status" aria-live="polite"></p>
+      <div id="wish-foot">
+        <p id="wish-status" aria-live="polite"></p>
+        <button type="button" id="wish-retry" hidden>RETRY</button>
+      </div>
     </div>`;
   document.body.appendChild(overlay);
 
@@ -319,9 +420,23 @@ const wishlist = (() => {
   const signinEl = overlay.querySelector<HTMLButtonElement>('#wish-signin')!;
   const statusEl = overlay.querySelector<HTMLElement>('#wish-status')!;
   const closeEl = overlay.querySelector<HTMLButtonElement>('#wish-close')!;
+  const retryEl = overlay.querySelector<HTMLButtonElement>('#wish-retry')!;
 
   const isOpen = () => overlay.classList.contains('open');
   const say = (text: string) => { statusEl.textContent = text.toUpperCase(); };
+
+  /* The board's one-line state, in the board's own words. Waiting is its own
+     state — the read is out, so the panel says so instead of an empty copy it
+     is about to contradict — and a guest is never told to write the first
+     request: the form is not theirs until they sign in, and SIGN IN TO POST
+     is the only honest ask. */
+  const LOADING = 'LOADING…';
+  function sayEmpty(state: 'loading' | 'empty' | 'none', signedIn: boolean) {
+    emptyEl.hidden = state === 'none';
+    emptyEl.classList.toggle('loading', state === 'loading');
+    emptyEl.textContent = state === 'loading' ? LOADING
+      : signedIn ? 'NO REQUESTS YET — WRITE THE FIRST ONE' : 'NO REQUESTS YET';
+  }
 
   /* the competition's numbers as the last payload stated them (temporary:
      delete at submission together with the title card). `canVote` is the
@@ -409,34 +524,46 @@ const wishlist = (() => {
     listEl.replaceChildren(...board.requests.map((r) => row(r, signedIn)));
     syncVotes();
     const posting = signedIn && board.enabled;
-    emptyEl.hidden = board.requests.length > 0 || !board.enabled;
+    sayEmpty(board.requests.length > 0 || !board.enabled ? 'none' : 'empty', signedIn);
+    retryEl.hidden = true;
     formEl.hidden = !posting;
     signinEl.hidden = signedIn || !board.enabled;
     sendEl.disabled = ended;              // the server would refuse it anyway
     // the rules, said out loud: the deadline state, the top-10 gate, or the
-    // owner's rank system for the ones the leaderboard already doubled
+    // owner's rank system for the ones the leaderboard already doubled. The
+    // numerals ride a non-breaking space so a line never ends on "· RANK" and
+    // opens with a bare "1"
     hintEl.hidden = !board.enabled;
     hintEl.textContent = ended
       ? 'THE COMPETITION HAS ENDED — THE BOARD IS READ-ONLY'
       : signedIn && !canVote
-        ? 'TOP 10 ON ANY MAP TO VOTE'
-        : 'ONE REQUEST EACH · VOTE FOR UP TO THREE · RANK 1 DOUBLES YOUR VOTE';
+        ? 'TOP\u00A010 ON ANY MAP TO VOTE'
+        : 'ONE REQUEST EACH · VOTE FOR UP TO THREE · RANK\u00A01 DOUBLES YOUR VOTE';
     const mult = board.weight ?? 1;
     weightEl.hidden = !(signedIn && board.enabled && mult > 1);
     weightEl.textContent = `YOUR VOTE: ${mult}X`;
     weightEl.style.color = mapAccent(account.map);
     if (!board.enabled) {
-      say('the wishlist is closed');
+      say('the requests board is closed');
       listEl.replaceChildren();
-      emptyEl.hidden = true;
+      sayEmpty('none', signedIn);
     }
   }
 
   async function load() {
     const signedIn = !!account.user;
+    sayEmpty('loading', signedIn);         // waiting is a state of its own
+    retryEl.hidden = true;
+    listEl.replaceChildren();
     const board = await account.fetchRequests();
     if (!isOpen()) return;                 // closed while the answer was out
-    if (!board) { say('cannot reach the server'); return; }
+    if (!board) {
+      /* no dead end: the words and, beside them, the chip that asks again */
+      say('cannot reach the server');
+      retryEl.hidden = false;
+      sayEmpty('none', signedIn);
+      return;
+    }
     if (!statusEl.textContent || statusEl.textContent === 'CANNOT REACH THE SERVER') say('');
     render(board, !!account.user);
   }
@@ -488,6 +615,7 @@ const wishlist = (() => {
   formEl.addEventListener('submit', (e) => { e.preventDefault(); void submit(); });
   signinEl.addEventListener('click', () => { close(); loginForm.open(); });
   closeEl.addEventListener('click', close);
+  retryEl.addEventListener('click', () => { void load(); });
 
   /* the game listens on window — keep the board's keys and clicks to itself,
      exactly like the sign-in form, so typing a wish never drives the car */
@@ -513,7 +641,7 @@ const wishlist = (() => {
     const signedIn = !!account.user;
     formEl.hidden = !signedIn;
     signinEl.hidden = signedIn;
-    emptyEl.hidden = true;
+    sayEmpty('loading', signedIn);
     listEl.replaceChildren();              // no stale rows: the server is the board
     void load().then(() => {
       if (!isOpen()) return;
@@ -543,9 +671,14 @@ const garageClip = (() => {
   const SRC = ['/clips/pearl-drift.webm', '/clips/thunderclap.webm', '/clips/tunnel-2.webm'];
 
   const style = document.createElement('style');
+  /* the film is 16:9 and the band's demo window is a wide strip, so it is
+     contained rather than covered: cover cropped the top and bottom of the
+     frame away and cut the clip's own gear/speed HUD through the middle of its
+     digits. The ink behind it is what fills the sides of the strip. */
   style.textContent = `
-#garage-clip { position: fixed; z-index: 4; display: none; object-fit: cover;
-  object-position: 50% 80%; image-rendering: pixelated; pointer-events: none; }`;
+#garage-clip { position: fixed; z-index: 4; display: none; object-fit: contain;
+  object-position: 50% 50%; background: #15181a;
+  image-rendering: pixelated; pointer-events: none; }`;
   document.head.appendChild(style);
 
   const el = document.createElement('video');
@@ -589,9 +722,12 @@ const garageClip = (() => {
          picture, and it is already drawn under here */
       if (dead || loaded !== v) { hide(); return; }
 
-      const sx = innerWidth / uiCanvas.width;
-      const sy = innerHeight / uiCanvas.height;
-      const x = rect.x * sx, y = rect.y * sy, w = rect.w * sx, h = rect.h * sy;
+      /* the board is letterboxed inside the window, so the film is placed
+         against the canvas' own rect, never against the viewport */
+      const r = uiCanvas.getBoundingClientRect();
+      const sx = r.width / uiCanvas.width;
+      const sy = r.height / uiCanvas.height;
+      const x = r.left + rect.x * sx, y = r.top + rect.y * sy, w = rect.w * sx, h = rect.h * sy;
       if (Math.abs(x - box.x) > 0.4 || Math.abs(y - box.y) > 0.4
         || Math.abs(w - box.w) > 0.4 || Math.abs(h - box.h) > 0.4) {
         box.x = x; box.y = y; box.w = w; box.h = h;
@@ -756,20 +892,69 @@ async function boot() {
   const focus = new THREE.Vector3(car.x, 0, car.z);
   const desired = new THREE.Vector3();
 
+  /* the garage's studio shot is centred in the space above its info band, not
+     in the whole board: the band's top edge arrives from the band itself, in
+     canvas pixels. `inStudio` mirrors `garage` for the camera, which has to be
+     able to run its first layout before the garage state is declared below */
+  let garageBandTop = 0;
+  let inStudio = false;
   function layout() {
-    const aspect = innerWidth / Math.max(1, innerHeight);
+    const aspect = uiCanvas.width / Math.max(1, uiCanvas.height);
     const h = viewHeight * speedZoom;
+    /* shifting top and bottom together slides the frame down by that much in
+       camera space, so the drop is negative to lift the car clear of the band */
+    const drop = inStudio && garageBandTop > 0
+      ? -(uiCanvas.height / 2 - garageBandTop * 0.58) * (h / Math.max(1, uiCanvas.height))
+      : 0;
     camera.left = (-h * aspect) / 2;
     camera.right = (h * aspect) / 2;
-    camera.top = h / 2;
-    camera.bottom = -h / 2;
+    camera.top = h / 2 + drop;
+    camera.bottom = -h / 2 + drop;
     camera.updateProjectionMatrix();
   }
+  /* ---- integer-scale letterbox ------------------------------------------
+     One canvas pixel has to land on a whole number of device pixels. At the
+     old fractional 2.133x (1024x768) and 1.667x (800x600) every 1 px stroke
+     alternated 2 px and 3 px, and the gantry's PIXEL DRIFT wordmark grew a
+     stray line through the middle of every letter. So the board keeps a
+     ~360-line canvas and the CSS scale snaps to the largest whole multiple of
+     device pixels that fits, with the remainder left as page background:
+     1280x720 still draws 640x360 at exactly 2x, 1024x768 becomes 512x384 at
+     2x, 800x600 becomes 400x300 at 2x. MIN_CANVAS_W stops a tall window from
+     trading all of its width away for scale — 720x1280 lands on 360x640 at 2x
+     rather than 180x320 at 4x. */
+  const MIN_CANVAS_W = 360;
+  function boardScale() {
+    const dpr = devicePixelRatio || 1;
+    const devW = Math.max(1, Math.round(innerWidth * dpr));
+    const devH = Math.max(1, Math.round(innerHeight * dpr));
+    let s = Math.max(1, Math.round(devH / BASE_HEIGHT));
+    while (s > 1 && devW / s < MIN_CANVAS_W) s--;
+    return {
+      s, dpr,
+      w: Math.max(1, Math.floor(devW / s)),
+      h: Math.max(1, Math.floor(devH / s)),
+    };
+  }
+  /* the world and the HUD are the same board at the same whole multiple of it:
+     both canvases are resized and placed here, never one without the other */
+  function fitBoards() {
+    const { s, dpr, w, h } = boardScale();
+    const cw = (w * s) / dpr, ch = (h * s) / dpr;
+    const left = Math.floor((innerWidth - cw) / 2), top = Math.floor((innerHeight - ch) / 2);
+    for (const cv of [gameCanvas, uiCanvas]) {
+      if (cv.width !== w) cv.width = w;
+      if (cv.height !== h) cv.height = h;
+      cv.style.width = `${cw}px`;
+      cv.style.height = `${ch}px`;
+      cv.style.left = `${left}px`;
+      cv.style.top = `${top}px`;
+    }
+    return { w, h };
+  }
   function resize() {
-    const w = Math.max(320, Math.round(BASE_HEIGHT * (innerWidth / Math.max(1, innerHeight))));
-    renderer.setSize(w, BASE_HEIGHT, false);
-    uiCanvas.width = w;
-    uiCanvas.height = BASE_HEIGHT;
+    const { w, h } = fitBoards();
+    renderer.setSize(w, h, false);
     layout();
   }
   addEventListener('resize', () => { resize(); ui.resize(); });
@@ -853,11 +1038,21 @@ async function boot() {
   };
   /* the full-board modal: one circuit per page so names never truncate, with
      tabs (or A/D) flipping pages and the wheel scrolling the page's rows.
-     Data is fetched fresh on open; a stale copy is fine until it lands. */
+     Data is fetched fresh on open; a stale copy is fine until it lands, and
+     while the first answer is out the modal shows the loading dots. */
   let fullBoardOpen = false;
   let fullBoardData: Record<string, { rank: number; username: string; ms: number }[]> | null = null;
+  let fullBoardLoading = false;
   let fullScroll = 0;
   let fullPage = 0;
+  const loadFullBoard = () => {
+    fullBoardData = null;
+    fullBoardLoading = true;
+    void account.fetchAllBoards().then((b) => {
+      fullBoardLoading = false;
+      if (b) fullBoardData = b;     // null is the offline state, not empty data
+    });
+  };
   const openFullBoard = () => {
     if (fullBoardOpen) { fullBoardOpen = false; return; }
     if (settings) settings = false;
@@ -865,7 +1060,7 @@ async function boot() {
     fullBoardOpen = true;
     fullScroll = 0;
     fullPage = 0;
-    void account.fetchAllBoards().then((b) => { if (b && fullBoardOpen) fullBoardData = b; });
+    loadFullBoard();
   };
   /* the player's ghost preference: on until they switch it off in SETTINGS,
      remembered for the next visit. The ?ghost URL param outranks it. */
@@ -919,6 +1114,7 @@ async function boot() {
   const setGarage = (on: boolean) => {
     if (on === garage) return;
     garage = on;
+    inStudio = on;
     powerInfo = false;
     if (on) {
       garageHome.x = car.x;
@@ -1028,64 +1224,78 @@ async function boot() {
     }
   };
 
-  ui.onAction = (a) => {
-    if (a === 'solo') { begin(); fullBoardOpen = false; }
+  /* ---- one action table -------------------------------------------------
+     Every chip the UI draws answers to a row here, keyed by the id it pushed
+     into ui.buttons. This was a chain of `else if`s, which is how the
+     competition card's X shipped drawn, hoverable and inert: the chain had no
+     case for it and nothing ever checked. A table can be checked, so
+     ui.setActionTest hands the table's own test to the UI and a dev build
+     throws on the first chip that draws with nothing behind it.
+     Parametric ids carry `prefix`: pick-map-3 is the card for map 3. */
+  interface Action { key: string; prefix?: boolean; run: (id: string) => void }
+  const ACTIONS: Action[] = [
+    // PLAY is the only chip that starts a race
+    { key: 'solo', run: () => { begin(); fullBoardOpen = false; } },
     // the title's corner menu is the UI's own state: nothing here to switch
-    else if (a === 'menu') ui.toggleMenu();
-    else if (a.startsWith('pick-map-')) {
-      const i = Math.min(MAPS.length - 1, Math.max(0, Number(a.slice(9)) || 0));
+    { key: 'menu', run: () => ui.toggleMenu() },
+    { key: 'pick-map-', prefix: true, run: (id) => {
+      const i = Math.min(MAPS.length - 1, Math.max(0, Number(id.slice(9)) || 0));
       if (i !== mapIndex) gotoMapAbs(i);
-    }
-    else if (a === 'prev-car') cycleCar(-1);
-    else if (a === 'next-car') cycleCar(1);
-    else if (a === 'power-info') { powerInfo = !powerInfo; if (powerInfo) fullBoardOpen = false; }
-    else if (a === 'board-all') openFullBoard();
-    else if (a === 'fullboard-close') fullBoardOpen = false;
-    else if (a.startsWith('fb-map-')) {
-      fullPage = Math.min(MAPS.length - 1, Math.max(0, Number(a.slice(7)) || 0));
+    } },
+    { key: 'prev-car', run: () => cycleCar(-1) },
+    { key: 'next-car', run: () => cycleCar(1) },
+    { key: 'power-info', run: () => { powerInfo = !powerInfo; if (powerInfo) fullBoardOpen = false; } },
+    { key: 'board-all', run: () => openFullBoard() },
+    { key: 'fullboard-close', run: () => { fullBoardOpen = false; } },
+    // the panels' way out of OFFLINE: forget the sticky verdict, ask again
+    { key: 'retry', run: () => {
+      account.rearm();
+      void account.refresh(mapId);
+      if (fullBoardOpen) loadFullBoard();
+    } },
+    { key: 'fb-map-', prefix: true, run: (id) => {
+      fullPage = Math.min(MAPS.length - 1, Math.max(0, Number(id.slice(7)) || 0));
       fullScroll = 0;
-    }
-    else if (a === 'settings') {
+    } },
+    { key: 'settings', run: () => {
       settings = !settings;
       if (settings) { powerInfo = false; fullBoardOpen = false; }
-    }
-    else if (a === 'requests') {
-      // the temporary wishlist: the server's own dispatch, not a game feature
+    } },
+    // the temporary wishlist: the server's own dispatch, not a game feature
+    { key: 'requests', run: () => {
       powerInfo = false;
       settings = false;
       fullBoardOpen = false;
       wishlist.open();
-    }
-    else if (a === 'contest-close') {
-      // the card's own X: dismiss for this visit
-      closeContest();
-    }
-    else if (a === 'contest-write') {
-      // the competition card's way in: straight to the board, pen in hand
+    } },
+    // the card's own X: dismiss for this visit
+    { key: 'contest-close', run: () => closeContest() },
+    // the competition card's way in: straight to the board, pen in hand
+    { key: 'contest-write', run: () => {
       closeContest();
       powerInfo = false;
       settings = false;
       fullBoardOpen = false;
       wishlist.open();
-    }
-    else if (a === 'setting-sound') sound.toggleMute();
-    else if (a === 'setting-ghost') {
+    } },
+    { key: 'setting-sound', run: () => sound.toggleMute() },
+    { key: 'setting-ghost', run: () => {
       playerGhost = !playerGhost;
       ghostEventsSeen = 0;
       try { localStorage.setItem(GHOST_KEY, playerGhost ? '1' : '0'); } catch { /* private mode */ }
-    }
-    else if (a === 'setting-board') {
+    } },
+    { key: 'setting-board', run: () => {
       boardOn = !boardOn;
       try { localStorage.setItem(BOARD_KEY, boardOn ? '1' : '0'); } catch { /* private mode */ }
-    }
-    else if (a === 'setting-car') {
-      // point at the next real car and take it out for a spin on the spot
+    } },
+    // point at the next real car and take it out for a spin on the spot
+    { key: 'setting-car', run: () => {
       defaultCar = (defaultCar + 1) % CAR_NAMES.length;
       car.setVariant(defaultCar);
       try { localStorage.setItem('pixel-drift:car', String(defaultCar)); } catch { /* private mode */ }
-    }
-    else if (a === 'setting-reset') {
-      // wipes every map's local best, the current one included
+    } },
+    // wipes every map's local best, the current one included
+    { key: 'setting-reset', run: () => {
       for (const m of MAPS) {
         try {
           localStorage.removeItem(`pixel-drift:best:${m.id}`);
@@ -1094,24 +1304,22 @@ async function boot() {
       }
       bestTime = 0;
       note('BESTS CLEARED');
-    }
-    else if (a === 'garage') setGarage(true);
-    else if (a === 'garage-back') setGarage(false);
-    else if (a === 'login') loginForm.open();
-    else if (a === 'logout') void account.logout();
-    else if (a === 'admin') {
+    } },
+    { key: 'garage', run: () => setGarage(true) },
+    { key: 'garage-back', run: () => setGarage(false) },
+    { key: 'login', run: () => loginForm.open() },
+    { key: 'logout', run: () => void account.logout() },
+    { key: 'admin', run: () => {
       adminPanel = true;
       adminConfirmUntil = 0;
       void account.refresh(mapId);
-    }
-    else if (a === 'admin-close') {
+    } },
+    { key: 'admin-close', run: () => {
       adminPanel = false;
       adminConfirmUntil = 0;
-    }
-    else if (a === 'admin-dashboard') {
-      window.open('/dashboard.html', '_blank', 'noopener');
-    }
-    else if (a === 'admin-upload') {
+    } },
+    { key: 'admin-dashboard', run: () => window.open('/dashboard.html', '_blank', 'noopener') },
+    { key: 'admin-upload', run: () => {
       const started = performance.now() / 1000;
       adminUploadMsg = 'UPLOADING…';
       adminUploadUntil = started + 20;
@@ -1124,8 +1332,8 @@ async function boot() {
           adminUploadMsg = 'UPLOAD FAILED';
           adminUploadUntil = performance.now() / 1000 + 5;
         });
-    }
-    else if (a === 'admin-clear') {
+    } },
+    { key: 'admin-clear', run: () => {
       const now = performance.now() / 1000;
       if (now < adminConfirmUntil) {
         adminConfirmUntil = 0;
@@ -1135,17 +1343,24 @@ async function boot() {
       } else {
         adminConfirmUntil = now + 3;
       }
-    }
-    else if (a.startsWith('admin-del-')) {
-      const i = Number(a.slice('admin-del-'.length));
+    } },
+    { key: 'admin-del-', prefix: true, run: (id) => {
+      const i = Number(id.slice('admin-del-'.length));
       const name = account.times[i]?.username;
       if (name) {
         void account.adminDeleteTime(mapId, name).then((r) => {
           if (!r.ok) warn(r.error ?? 'DELETE FAILED');
         });
       }
-    }
+    } },
+  ];
+  const answers = (id: string) => ACTIONS.some((a) => (a.prefix ? id.startsWith(a.key) : id === a.key));
+  ui.onAction = (id) => {
+    const hit = ACTIONS.find((a) => (a.prefix ? id.startsWith(a.key) : id === a.key));
+    hit?.run(id);
   };
+  /* dev builds: a chip that draws but answers to nothing throws where it draws */
+  if (import.meta.env.DEV) ui.setActionTest(answers);
 
   const input = new Input();
   if (params.has('skip') || params.has('demo')) begin();
@@ -1184,6 +1399,15 @@ async function boot() {
     if (fresh && (e.code === 'Escape' || e.code === 'KeyP')) {
       if (e.code === 'Escape' && car.aiming && !input.paused) { car.cancelAim(); return; }
       if (running || input.paused) { input.paused = !input.paused; return; }
+    }
+    /* the pause panel's own two keys: R re-arms the run on the start line and M
+       leaves it, the same paths the race keys already use. Nothing else reaches
+       the race while it is held — a paused game that still answers keys is not
+       paused */
+    if (input.paused) {
+      if (fresh && e.code === 'KeyR') { restartRun(); return; }
+      if (fresh && e.code === 'KeyM') { backToTitle(); return; }
+      return;
     }
     if (car.aiming && fresh) {
       if (e.code === 'Enter') { placeWormhole(); return; }
@@ -1385,6 +1609,20 @@ async function boot() {
     if (running && !started) recorder.beginLap({ ...lapInfo(), launch: true });
   };
 
+  /* R on the pause panel: the reset the race key runs, then straight back to the
+     lights — the car goes to the start line, the lap clock and the lap count
+     zero, and the pause lifts, because restarting is a thing you do to drive */
+  const restartRun = () => {
+    recorder.noteEvent('reset');
+    recorder.endLap(0, false);
+    resetRaceLocal();
+    recorder.beginLap({ ...lapInfo(), launch: true });
+    input.consumeReset();   // the key that fired this must not fire again
+    input.forget('ShiftLeft', 'ShiftRight', 'KeyR');
+    input.paused = false;
+    acc = 0;
+  };
+
   /* M at any time: abandon the run mid-lap or not and go back to the title. */
   const backToTitle = () => {
     if (garage) setGarage(false);
@@ -1447,11 +1685,49 @@ async function boot() {
   const STEP = 1 / 120;
   let dustTimer = 0;
 
+  /* ---- ?dev=1 toolkit ------------------------------------------------------
+     Inert unless this bundle came from the dev pipeline's vite (DRIFT_DEV=1,
+     port 5181): installDevKit checks the baked gate and the URL param and
+     returns null for every player-facing build, leaving the hooks below
+     no-ops. */
+  const teleportDev = (u: number) => {
+    const n = track.length;
+    // u is the lap fraction dump() reports: 0 is the start line, measured
+    // from startIdx, not the track array's own indexing
+    const idx = ((startIdx + Math.round(u * n)) % n + n) % n;
+    const a = track[idx], b = track[(idx + 1) % n];
+    if (!a || !b) return;
+    const heading = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+    car.place(a.x, a.z, heading, world.groundAt ? world.groundAt(a.x, a.z, heading, idx) : 0);
+    car.trackIndex = idx;
+    nearest = idx;   // the progress accumulator restarts here: no free dIdx jump
+    prevU = ((idx - startIdx + n) % n) / n;
+    progress = 0;
+    resetTrace();
+    acc = 0;
+  };
+  const devkit = installDevKit({
+    car, world, input, camera, params,
+    race: () => ({
+      mapId,
+      mapName: MAPS[mapIndex]?.name ?? mapId,
+      lapTime, bestTime, laps, started, running,
+      camYaw, viewHeight, chase,
+      u: ((car.trackIndex - startIdx + track.length) % track.length) / track.length,
+      trackIndex: car.trackIndex,
+    }),
+    onTeleport: teleportDev,
+  });
+
   const frame = () => {
     requestAnimationFrame(frame);
     const now = performance.now() / 1000;
     const dt = Math.min(0.05, now - last);
     last = now;
+    /* dev freeze: the sim stands still while the render keeps running, and a
+       queued step lets exactly that many 1/120 ticks through */
+    const devFrozen = devkit?.frozen() ?? false;
+    const devPending = devFrozen ? (devkit?.takePending() ?? 0) : 0;
 
     const controls = !running ? { throttle: 0, steer: 0, handbrake: false }
       : params.has('demo') ? autopilot() : input.read();
@@ -1487,7 +1763,7 @@ async function boot() {
       if (viewTween.t >= 1) viewTween = null;
     }
 
-    if (!input.paused) {
+    if (!input.paused && (!devFrozen || devPending > 0)) {
       if (garage) {
         car.group.rotation.y += dt * 0.65;
         car.group.position.set(car.x, 0.24, car.z);
@@ -1501,7 +1777,8 @@ async function boot() {
         aimUI.show(false);
         acc += dt;
         let steps = 0;
-        while (acc >= STEP && steps++ < 6) {
+        const stepCap = devFrozen ? devPending : 6;
+        while (acc >= STEP && steps++ < stepCap) {
           car.update(STEP, controls, world);
           acc -= STEP;
           const ti = car.trackIndex;
@@ -1511,6 +1788,7 @@ async function boot() {
             trackDist: Math.hypot(car.x - tp.x, car.z - tp.z),
           });
         }
+        if (devFrozen) acc = 0;   // a stepped frame leaves no remainder behind
         if ((input.consumeKey('ShiftLeft') || input.consumeKey('ShiftRight')) && running) {
           const fired = car.activatePower(world);
           if (fired) sound.power(car.power.name);   // every power has a voice
@@ -1575,13 +1853,13 @@ async function boot() {
       resetTrace();
       lapTrace.push({ x: car.x, z: car.z, t: 0, h: car.heading });
     }
-    if (started && !car.aiming && !input.paused) {
+    if (started && !car.aiming && !input.paused && !devFrozen) {
       lapTime += dt;
       recorder.beginLap(lapInfo());
     }
 
     // samples the replay trace; the server validates it on submit
-    if (started && !input.paused) {
+    if (started && !input.paused && !devFrozen) {
       traceIn -= dt;
       if (traceIn <= 0) {
         traceIn = 0.2;
@@ -1601,6 +1879,10 @@ async function boot() {
         delta: prevBest > 0 ? Math.round((lapTime - prevBest) * 1000) : null,
       };
       lapBarUntil = performance.now() / 1000 + 4;
+      /* the circuit's medal, graded off the LOCAL clock like the lap bar, so it
+         lands offline and for guests; only a climb arms the toast */
+      const medal = awardMedal(mapId, MAPS[mapIndex]?.name ?? mapId, lapTime);
+      if (medal) console.log(`medal ${medal} on ${mapId} ${lapTime.toFixed(2)}s`);
       if (bestTime === 0 || lapTime < bestTime) {
         bestTime = lapTime;
         try { localStorage.setItem(bestKey, String(bestTime)); } catch { /* private mode */ }
@@ -1722,6 +2004,7 @@ async function boot() {
     ghostBurst = Math.max(0, ghostBurst - dt);
 
     renderer.render(scene, camera);
+    devkit?.update(now * 1000, renderer.info.render.calls, renderer.info.render.triangles);
     ui.draw({
       car, lapTime: started ? lapTime : 0, bestTime, started: running,
       paused: input.paused, laps,
@@ -1747,6 +2030,11 @@ async function boot() {
       lapBar: devOn('lapbar') && lapBar && now < lapBarUntil && started
         ? { ...lapBar, a: Math.max(0, Math.min(1, (lapBarUntil - now) / 0.5)) }
         : undefined,
+      /* the live PB chip's two numbers: how far round the lap the car is, and —
+         for the beat after the line — the gap the lap bar carries, so the chip
+         can settle on the final number whether or not that bar's gate is on */
+      lapProgress: started ? progress : 0,
+      lapDelta: lapBar && now < lapBarUntil ? lapBar.delta : undefined,
       offTrack: started && trackDist > world.roadHalf + 1.2,
       ghostPower: ghostPowerName,
       mapIndex,
@@ -1803,6 +2091,7 @@ async function boot() {
         scroll: fullScroll,
         page: fullPage,
         offline: account.offline,
+        loading: fullBoardLoading,
         me: (account.user?.username ?? '').toUpperCase(),
       } : undefined,
       powerInfo,
@@ -1814,7 +2103,8 @@ async function boot() {
     /* the ui just told us where the garage's demo window landed; the clip goes
        exactly there, and steps aside the moment there is no window */
     garageClip.place(ui.demoWindow, car.variant);
-    sound.update(car, controls.throttle, input.paused);
+    garageBandTop = ui.garageBandTop;
+    sound.update(car, controls.throttle, input.paused || devFrozen);
   };
   frame();
   void sessionReady.then(async () => {
@@ -1852,6 +2142,16 @@ async function boot() {
     get ghost() { return ghostModel; },
     get ghostOn() { return ghostAllowed(); },
   };
+  /* dev toolkit (?dev=1): the same gate that built the panel guards these —
+     a player-facing build never gets the methods */
+  if (devkit) {
+    const g = (window as unknown as { game: Record<string, unknown> }).game;
+    g.dump = () => devkit.dump();
+    g.freeze = () => devkit.toggleFreeze();
+    g.step = (n = 1) => devkit.queueStep(n);
+    g.teleport = (u: number) => devkit.teleport(u);
+    g.frozen = () => devkit.frozen();
+  }
 }
 
 boot().catch((e) => {

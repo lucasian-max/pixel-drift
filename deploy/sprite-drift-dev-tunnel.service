@@ -1,0 +1,11 @@
+[Unit]
+Description=Pixel Drift dev Cloudflare tunnel (devdrift.lucasian.tech)
+After=network-online.target sprite-drift-dev.service
+
+[Service]
+ExecStart=/home/lucasian/.local/bin/cloudflared tunnel --config /home/lucasian/.cloudflared/sprite-drift-dev.yml run
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

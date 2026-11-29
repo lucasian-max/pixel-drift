@@ -1,0 +1,14 @@
+[Unit]
+Description=Pixel Drift dev API (sandbox: own db, port 8792, dev worktree)
+After=network.target
+
+[Service]
+Type=simple
+Environment=SPRITE_API_PORT=8792
+ExecStart=/home/lucasian/.local/share/mise/installs/node/latest/bin/node /home/lucasian/Work/sprite-drift-dev/server/api.mjs
+WorkingDirectory=/home/lucasian/Work/sprite-drift-dev
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=default.target

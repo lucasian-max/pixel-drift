@@ -69,20 +69,103 @@ export interface OrderSpec {
   readonly withRevs: number;
 }
 
+/** the extra partial at the top of the box: a shimmer (Pearl) or a gear whine
+ *  (Dune). The order is where it sits against the crank; a non-integer order
+ *  reads as mesh and body noise rather than as a valve event. */
+export interface HighSpec {
+  readonly order: number;
+  readonly type: Wave;
+  readonly gain: number;
+  /** the fraction of a gearband it starts to appear at, 0..1 */
+  readonly from: number;
+  /** seconds to open and close: a slow bloom is a shimmer, a tight one is mesh */
+  readonly bloom: number;
+}
+
+/** a turbo. The whistle needs sustained throttle to wind up and lets go when
+ *  the throttle shuts, which is where the wastegate flutter and the anti-lag
+ *  crackle come from. */
+export interface TurboSpec {
+  /** hertz at rest, before it spools */
+  readonly from: number;
+  /** hertz fully spooled */
+  readonly to: number;
+  /** how narrow the whistle is — a whistle, never a hiss */
+  readonly q: number;
+  /** its level against the engine's */
+  readonly gain: number;
+  /** seconds of sustained throttle to reach full boost */
+  readonly spool: number;
+  /** seconds off the throttle to lose it again */
+  readonly bleed: number;
+  /** hertz the wastegate barks at when the throttle shuts */
+  readonly flutter: number;
+  /** peak gain of one overrun crackle */
+  readonly crackle: number;
+}
+
+/** how the rev limiter bites: a sung warble, or a hard cut */
+export interface LimiterSpec {
+  readonly wave: Wave;
+  readonly hz: number;
+  /** how much of the engine level the chop swings */
+  readonly depth: number;
+}
+
+/** Everything a car does around its note. The harmonic stack above is the
+ *  pitch; this is the identity: the air it breathes, the limiter, the whistle
+ *  or the whine on top, what it does when the throttle shuts, and how its tyres
+ *  and its sheet metal sound. */
+export interface VoiceCharacter {
+  /** intake and exhaust air: a level multiplier on the shared hiss band, and a
+   *  hertz offset — positive is a bright intake, negative a deep exhaust */
+  readonly intake: number;
+  readonly intakeHz: number;
+  /** how far the filter sits from the shared curve: the pearl opens up, the
+   *  truck stays dark */
+  readonly cutoffHz: number;
+  /** the 0.5-order knock's extra weight under load — torque, heard */
+  readonly knock: number;
+  readonly limiter: LimiterSpec;
+  /** null for a car with no turbo */
+  readonly turbo: TurboSpec | null;
+  /** null for a car with nothing on top */
+  readonly high: HighSpec | null;
+  /** how hard the off-throttle texture lands; 0 is a car with none at all */
+  readonly lift: number;
+  /** tyre scrub: a hertz offset, a Q offset, and a level multiplier */
+  readonly scrub: { readonly hz: number; readonly q: number; readonly level: number };
+  /** the collision thud: a frequency multiplier and a level multiplier */
+  readonly thud: { readonly hz: number; readonly level: number };
+}
+
 /** one car's engine: its idle, its stop, and the harmonic stack that gives it a
  *  voice. The gear bands are shared (the HUD owns them), so what differs per
- *  car is the character: where the note starts, where it stops, and which
- *  partials shout. */
+ *  car is the character: where the note starts, where it stops, which partials
+ *  shout, and everything in its VoiceCharacter. */
 export interface EngineVoice {
   readonly idle: number;
   readonly redline: number;
   readonly orders: readonly OrderSpec[];
+  readonly character: VoiceCharacter;
 }
 
 /* PEARL GT — the smooth screamer: evens forward, sine and triangle, so the
-   note climbs without a snarl and sings at the top of the box. */
+   note climbs without a snarl and sings at the top of the box. Its air is
+   bright, its limiter is a sung warble rather than a cut, and the last fifth of
+   every band blooms into a high shimmer. Nothing happens off the throttle:
+   a clean engine has nothing to burble. */
 const PEARL_ENGINE: EngineVoice = {
   idle: 1000, redline: 7800,
+  character: {
+    intake: 1.18, intakeHz: 190, cutoffHz: 180, knock: 0.15,
+    limiter: { wave: 'sine', hz: 17, depth: 0.20 },
+    turbo: null,
+    high: { order: 12, type: 'sine', gain: 0.035, from: 0.78, bloom: 0.16 },
+    lift: 0,
+    scrub: { hz: 40, q: 0.18, level: 0.92 },
+    thud: { hz: 1.0, level: 1.0 },
+  },
   orders: [
     { order: 0.5, type: 'sine', gain: 0.07, load: 0.0, withRevs: 0 },
     { order: 1, type: 'sine', gain: 0.10, load: 0.0, withRevs: 0 },
@@ -95,9 +178,21 @@ const PEARL_ENGINE: EngineVoice = {
 };
 
 /* GROUP B — the rally grumble: strong half-orders for the lope, sawtooth mid,
-   and it stops early because a Group B engine is all midrange. */
+   and it stops early because a Group B engine is all midrange. The turbo is the
+   identity: a narrow whistle that needs half a second of throttle to spool, a
+   wastegate bark when it shuts, and a few dry anti-lag ticks behind it. The
+   limiter here is a hard cut, because a Group B car is not polite about it. */
 const GROUPB_ENGINE: EngineVoice = {
   idle: 850, redline: 6600,
+  character: {
+    intake: 0.86, intakeHz: -70, cutoffHz: 0, knock: 0.5,
+    limiter: { wave: 'square', hz: 34, depth: 0.5 },
+    turbo: { from: 1750, to: 4600, q: 7, gain: 0.075, spool: 0.55, bleed: 0.35, flutter: 1150, crackle: 0.09 },
+    high: null,
+    lift: 1,
+    scrub: { hz: -25, q: -0.15, level: 1.15 },
+    thud: { hz: 0.90, level: 1.05 },
+  },
   orders: [
     { order: 0.5, type: 'sawtooth', gain: 0.14, load: 0.0, withRevs: 0 },
     { order: 1, type: 'sawtooth', gain: 0.17, load: 0.0, withRevs: 0 },
@@ -110,9 +205,21 @@ const GROUPB_ENGINE: EngineVoice = {
 };
 
 /* DUNE RUNNER — the torque truck: the low orders dominate, the note barely
-   bothers with the bright ones, and it stops lowest of the three. */
+   bothers with the bright ones, and it stops lowest of the three. The knock is
+   its voice — the 0.5 order swells hardest under load — with a mechanical whine
+   at a high mesh order over it and the darkest filter of the three, so it feels
+   like torque rather than revs. */
 const DUNE_ENGINE: EngineVoice = {
   idle: 750, redline: 5800,
+  character: {
+    intake: 1.05, intakeHz: -150, cutoffHz: -140, knock: 1.4,
+    limiter: { wave: 'square', hz: 22, depth: 0.34 },
+    turbo: null,
+    high: { order: 11.3, type: 'sine', gain: 0.05, from: 0.5, bloom: 0.05 },
+    lift: 0.35,
+    scrub: { hz: -75, q: -0.1, level: 1.05 },
+    thud: { hz: 0.72, level: 1.22 },
+  },
   orders: [
     { order: 0.5, type: 'triangle', gain: 0.18, load: 0.0, withRevs: 0 },
     { order: 1, type: 'triangle', gain: 0.22, load: 0.0, withRevs: 0 },
@@ -139,10 +246,24 @@ export function engineVoice(variant: number): EngineVoice {
 export const engineCutoff = (frac: number, load: number) =>
   240 + Math.max(0, Math.min(1, frac)) * 1900 + Math.max(0, Math.min(1, load)) * 700;
 
+/** the same curve, moved by the car: the pearl opens up, the truck stays dark */
+export const voiceCutoff = (v: EngineVoice, frac: number, load: number) =>
+  Math.max(200, engineCutoff(frac, load) + v.character.cutoffHz);
+
 /** exhaust and induction: a band of noise over the notes, which is what gives
  *  the car presence on the small speakers most players actually use */
 export const hissCentre = (frac: number, load: number) =>
   460 + Math.max(0, Math.min(1, frac)) * 900 + Math.max(0, Math.min(1, load)) * 260;
+
+/** the shared air band, coloured by the car: a bright intake or a deep exhaust */
+export const voiceHissCentre = (v: EngineVoice, frac: number, load: number) =>
+  Math.max(220, hissCentre(frac, load) + v.character.intakeHz);
+
+/** how many oscillators a car keeps running: its stack, plus its whistle or its
+ *  top-end partial. The limiter's chop is shared by all three, so it is not
+ *  counted here. */
+export const voiceOscillators = (v: EngineVoice) =>
+  v.orders.length + (v.character.turbo ? 1 : 0) + (v.character.high ? 1 : 0);
 
 /** engine level 0..1 of the master: idle is quiet, flat out and loaded is not.
  *  Held low on purpose: the mix is a quiet engine under the power stingers,
@@ -169,6 +290,16 @@ export const squealCentre = (slip: number, kmh: number) => {
 
 /** wide, always: a scrub, never a focused shriek */
 export const squealQ = (slip: number) => 1.1 + Math.max(0, Math.min(1, slip / 6)) * 1.1;
+
+/* the same scrub, coloured by the car: the pearl's tyres are tight and bright,
+   the rally car's are wider and grainer, the truck's are fat and dull — the
+   sound of what is under the car, not a different effect */
+
+export const voiceSquealCentre = (v: EngineVoice, slip: number, kmh: number) =>
+  Math.max(420, squealCentre(slip, kmh) + v.character.scrub.hz);
+
+export const voiceSquealQ = (v: EngineVoice, slip: number) =>
+  Math.max(1.0, Math.min(2.4, squealQ(slip) + v.character.scrub.q));
 
 /* --------------------------------------------------------- one-shot vocabulary
    One shape for every one-shot: a tone that may glide, or a burst of filtered
@@ -212,12 +343,15 @@ export const cueLength = (events: readonly Event[]) =>
  * A hit is layered, and the layers switch on with the hit: a low thud that
  * carries the weight, a body knock for the sheet metal, a short crack for the
  * transient, and — past a quarter strength — a spray of debris on top.
- * The owner kept these when the rest of the cue layer went.
+ * The owner kept these when the rest of the cue layer went. The car moves the
+ * thud: the pearl is a light fibreglass tick, the truck is a deep slam.
  */
-export function impactEvents(strength: number): Event[] {
+export function impactEvents(strength: number, variant = 0): Event[] {
   const s = Math.max(0, Math.min(1, strength));
+  const thud = engineVoice(variant).character.thud;
   const out: Event[] = [
-    tone(0, 130, 0.22, 'triangle', Math.min(0.34, 0.10 + s * 0.26), 40),
+    tone(0, 130 * thud.hz, 0.22 + (1 - thud.hz) * 0.08, 'triangle',
+      Math.min(0.34, (0.10 + s * 0.26) * thud.level), 40 * thud.hz),
     noise(0, 620 + s * 420, 0.9, 0.10, 0.06 + s * 0.10),
     noise(0, 3200, 0.7, 0.035, 0.035 + s * 0.045),
   ];
@@ -227,6 +361,39 @@ export function impactEvents(strength: number): Event[] {
     out.push(noise(0.07, 1700, 0.7, 0.10 + s * 0.16, 0.06 * s, 900, 0.8));
   }
   return out;
+}
+
+/* --------------------------------------------------------------- the overrun
+   What a car does when the throttle shuts. Only two of the three have anything
+   to say: the Group B's wastegate barks and its anti-lag ticks behind it, the
+   truck lets out one heavy chuff, and the pearl is simply quiet. sound.ts plays
+   these from the event tables like every other one-shot. */
+
+/** the lift itself: the wastegate letting go, or a heavy off-throttle chuff */
+export function liftEvents(variant: number): Event[] {
+  const ch = engineVoice(variant).character;
+  if (ch.lift <= 0) return [];
+  const flutter = ch.turbo ? ch.turbo.flutter : 900;
+  const out: Event[] = [
+    noise(0, flutter, 1.4, 0.09, 0.11 * ch.lift, flutter * 0.55),
+    noise(0.045, flutter * 0.6, 1.1, 0.07, 0.07 * ch.lift, flutter * 0.33, 0.9),
+  ];
+  // anti-lag: a few dry ticks behind the air, never a machine gun
+  if (ch.turbo) {
+    out.push(noise(0.10, flutter * 2.1, 2.2, 0.03, ch.turbo.crackle));
+    out.push(noise(0.19, flutter * 1.7, 2.4, 0.028, ch.turbo.crackle * 0.8));
+    out.push(noise(0.30, flutter * 2.4, 2.6, 0.025, ch.turbo.crackle * 0.62));
+  }
+  return out;
+}
+
+/** the overrun burble: one soft filtered puff, played now and then on a closed
+ *  throttle, quieter than the lift itself so it never turns into a cue */
+export function burbleEvents(variant: number): Event[] {
+  const ch = engineVoice(variant).character;
+  if (ch.lift <= 0) return [];
+  const centre = ch.turbo ? ch.turbo.flutter * 0.45 : 420;
+  return [noise(0, centre, 1.6, 0.06 + 0.02 * ch.lift, 0.05 * ch.lift, centre * 0.62, 0.85)];
 }
 
 /* ------------------------------------------------------------------ powers */

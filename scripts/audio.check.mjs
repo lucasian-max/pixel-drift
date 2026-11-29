@@ -10,9 +10,11 @@
 //      shift, stingers per power, silence when muted or paused, and no ramp the
 //      spec rejects.
 //
-// The mix is two voices — a quiet engine and the powers — and the suite pins
-// that: the cue layer (squeal, surfaces, impacts, chimes, clicks) is gone and
-// must stay gone.
+// The mix is three voices — a quiet engine with a per-car identity, the
+// powers, and (from src/music.ts) licensed music on its own bus — and the suite
+// pins all three: the old cue layer (lap chimes, UI clicks, medals, scuffs) is
+// gone and must stay gone, the three cars must stay distinct engines, and every
+// music track must be licensed, credited, and actually on disk.
 //
 // Run by `npm test`. `node --test scripts/audio.check.mjs` also works.
 import assert from 'node:assert/strict';
@@ -34,8 +36,9 @@ registerHooks({
 const audio = await import('../src/audio.ts');
 const {
   ENGINE_VOICES, LIMITER_FRAC,
-  STINGERS, crankHz, cueLength, engineCutoff, engineLevel, engineVoice, gearOf,
-  impactEvents, revsOf, squealCentre, squealQ, stingerFor,
+  STINGERS, burbleEvents, crankHz, cueLength, engineCutoff, engineLevel, engineVoice, gearOf,
+  impactEvents, liftEvents, revsOf, squealCentre, squealQ, stingerFor,
+  voiceCutoff, voiceHissCentre, voiceOscillators, voiceSquealCentre, voiceSquealQ,
 } = audio;
 
 /* --------------------------------------------------------------- pure numbers */
@@ -100,6 +103,72 @@ test('each car has its own engine: distinct stacks, pearl revs highest, dune low
   // an out-of-range variant clamps to the ends of the roster, never explodes
   assert.equal(engineVoice(99).redline, dune.redline);
   assert.equal(engineVoice(-5).redline, pearl.redline);
+});
+
+test('the three cars are three identities, not one engine with three tunings', () => {
+  const [pearl, groupb, dune] = ENGINE_VOICES;
+  const p = pearl.character, g = groupb.character, d = dune.character;
+
+  // the pearl: air and shimmer, nothing off the throttle, and a limiter that sings
+  assert.equal(p.turbo, null, 'the pearl has no turbo');
+  assert.ok(p.high && p.high.from > 0.7, 'its shimmer only exists near the redline');
+  assert.equal(p.lift, 0, 'a clean engine has nothing to burble');
+  assert.equal(p.limiter.wave, 'sine', "the pearl's limiter sings rather than barks");
+  assert.ok(p.limiter.depth < g.limiter.depth, 'and it is the gentlest chop of the three');
+
+  // the Group B: the turbo *is* the identity, and it barks when the throttle shuts
+  assert.ok(g.turbo, 'group B has a turbo');
+  assert.ok(g.turbo.q >= 5, 'a whistle, not a hiss');
+  assert.ok(g.turbo.to > g.turbo.from * 1.5, 'it spools up a long way');
+  assert.ok(g.turbo.spool >= 0.3, 'and needs sustained throttle to get there');
+  assert.ok(g.turbo.bleed < g.turbo.spool, 'losing boost is quicker than building it');
+  assert.equal(g.high, null, 'no extra top end: the whistle is the top end');
+  assert.equal(g.lift, 1, 'the loudest overrun of the three');
+  assert.equal(g.limiter.wave, 'square', 'group B does not sing its limiter');
+  assert.ok(g.scrub.level >= 1, 'rally tyres scrub hardest');
+
+  // the Dune: the knock, a mechanical whine, and the darkest filter
+  assert.ok(d.knock > g.knock && g.knock > p.knock, 'the truck knocks hardest');
+  assert.ok(d.high && d.high.from < p.high.from, 'its whine arrives earlier in the band');
+  assert.ok(d.high.order % 1 !== 0, 'a mesh order, not a valve order');
+  assert.ok(d.lift > 0 && d.lift < g.lift, 'a heavy chuff, not a rally bark');
+  assert.ok(d.thud.hz < p.thud.hz && d.thud.level > p.thud.level, 'a deeper, heavier slam');
+  assert.ok(d.scrub.hz < p.scrub.hz, 'and a fatter scrub');
+
+  // the derived curves follow the car: pearl opens up, the truck stays dark
+  for (const frac of [0, 0.5, 1]) {
+    for (const load of [0, 1]) {
+      assert.ok(voiceCutoff(pearl, frac, load) > voiceCutoff(groupb, frac, load), 'pearl is brighter');
+      assert.ok(voiceCutoff(groupb, frac, load) > voiceCutoff(dune, frac, load), 'dune is darkest');
+      assert.ok(voiceHissCentre(pearl, frac, load) > voiceHissCentre(dune, frac, load), 'bright intake vs deep exhaust');
+      assert.ok(voiceCutoff(dune, frac, load) >= 200, 'never a closed filter');
+    }
+  }
+  // and every car still carries its stack plus only the extras it declares
+  for (const v of ENGINE_VOICES) {
+    assert.equal(voiceOscillators(v), v.orders.length + (v.character.turbo ? 1 : 0) + (v.character.high ? 1 : 0));
+  }
+});
+
+test('the overrun is a texture, never a cue: pearl silent, group B dry and short', () => {
+  assert.deepEqual(liftEvents(0), [], 'the pearl says nothing on the lift');
+  assert.deepEqual(burbleEvents(0), [], 'and never burbles');
+  for (const variant of [1, 2]) {
+    const lift = liftEvents(variant);
+    const burble = burbleEvents(variant);
+    assert.ok(lift.length >= 2, `${variant} needs a real lift`);
+    assert.ok(burble.length >= 1, `${variant} burbles`);
+    assert.ok(cueLength(lift) < 0.6, 'the lift is over before the next gear');
+    assert.ok(cueLength(burble) < 0.3);
+    for (const e of [...lift, ...burble]) {
+      assert.ok(e.at >= 0 && e.dur > 0, 'scheduled forwards');
+      assert.ok(e.gain > 0 && e.gain <= 0.2, `overrun gain ${e.gain} stays under the engine`);
+      if (e.k === 'noise') assert.ok(e.centre > 200 && e.q > 0);
+    }
+  }
+  // the anti-lag ticks belong to the turbo car: the truck gets the chuff, not them
+  assert.ok(liftEvents(1).length > liftEvents(2).length, 'crackle is a turbo habit');
+  assert.ok(liftEvents(2).every((e) => e.k === 'noise'), 'the truck chuffs, it does not crackle');
 });
 
 test('the firing note sits where a four-stroke puts it, for every car', () => {
@@ -207,13 +276,15 @@ function fakeAudio(rate = 48000) {
     };
     return p;
   };
-  const wired = (node) => ({
-    ...node,
-    connect(dst) {
-      log.connected.push({ from: node.kind, to: dst && dst.kind });
-      return dst;
+  // a proxy, not a spread: the nodes carry accessors (an oscillator's type is
+  // a setter), and a spread would freeze them into plain data that never moves
+  const wired = (node) => new Proxy(node, {
+    get(target, key) {
+      if (key === 'connect') return (dst) => { log.connected.push({ from: target.kind, to: dst && dst.kind }); return dst; };
+      if (key === 'disconnect') return () => {};
+      return target[key];
     },
-    disconnect() {},
+    set(target, key, value) { target[key] = value; return true; },
   });
   const ctx = {
     currentTime: 0,
@@ -309,7 +380,8 @@ function drive(sound, audio, state, frames = 60, dt = 1 / 120, throttle = 0.8, p
 
 test('start builds the car once: a stack, a limiter, a compressor', () => {
   const { sound, audio } = boot();
-  assert.equal(audio.log.osc.length, ENGINE_VOICES[0].orders.length + 1, 'the pearl stack and the limiter lfo, and nothing else');
+  assert.equal(audio.log.osc.length, voiceOscillators(ENGINE_VOICES[0]) + 1,
+    'the pearl stack, its top-end shimmer and the limiter lfo, and nothing else');
   assert.equal(audio.log.comp, 1, 'one compressor on the master');
   assert.equal(sound.levels.master, 0.55);
   // a second start (a new run on the same page) must not add a second car
@@ -411,9 +483,82 @@ test('switching cars swaps the engine: a new stack, a lower stop', () => {
   const groupbBase = sound.engineState.base;
   // group B's stack replaced pearl's, and its stop is lower at the same speed
   assert.ok(groupbBase < pearlBase, `group B ${groupbBase.toFixed(1)} vs pearl ${pearlBase.toFixed(1)} Hz`);
-  assert.equal(audio.log.osc.length, before + ENGINE_VOICES[1].orders.length, 'the old stack was replaced, not stacked');
+  assert.equal(audio.log.osc.length, before + voiceOscillators(ENGINE_VOICES[1]), 'the old stack was replaced, not stacked');
   drive(sound, audio, { speed: 20, variant: 2 }, 30, 1 / 120, 1);
   assert.ok(sound.engineState.base < groupbBase, 'the truck stops lowest of all');
+});
+
+test('the turbo spools on held throttle and barks when it shuts', () => {
+  const { sound, audio } = boot();
+  drive(sound, audio, { speed: 20, slip: 0, variant: 1 }, 90, 1 / 120, 1);
+  assert.ok(sound.engineState.spool > 0.9, `spooled to ${sound.engineState.spool}`);
+  assert.ok(sound.engineState.turbo > 0.05, 'the whistle is audible at full boost');
+  // the shut throttle is an event: the wastegate and the burble both speak
+  const sources = audio.log.sourceCount;
+  drive(sound, audio, { speed: 20, slip: 0, variant: 1 }, 6, 1 / 120, 0);
+  assert.ok(audio.log.sourceCount > sources, 'the lift has a voice');
+  drive(sound, audio, { speed: 20, slip: 0, variant: 1 }, 120, 1 / 120, 0);
+  assert.equal(sound.engineState.spool, 0, 'and the boost bleeds away');
+  assert.equal(sound.engineState.turbo, 0, 'leaving a silent whistle');
+});
+
+test('the pearl has no turbo and nothing to say off the throttle', () => {
+  const { sound, audio } = boot();
+  drive(sound, audio, { speed: 20, slip: 0, variant: 0 }, 90, 1 / 120, 1);
+  assert.equal(sound.engineState.spool, 0);
+  assert.equal(sound.engineState.turbo, 0);
+  const sources = audio.log.sourceCount;
+  drive(sound, audio, { speed: 20, slip: 0, variant: 0 }, 120, 1 / 120, 0);
+  assert.equal(audio.log.sourceCount, sources, 'no burble and no flutter: it is simply quiet');
+});
+
+test('the top-end partial opens where its car says, and only there', () => {
+  const { sound, audio } = boot();
+  drive(sound, audio, { speed: 0.5, slip: 0, variant: 0 }, 20, 1 / 120, 1);
+  assert.equal(sound.engineState.high, 0, 'no shimmer at the bottom of a band');
+  drive(sound, audio, { speed: 5.9, slip: 0, variant: 0 }, 20, 1 / 120, 1);
+  assert.ok(sound.engineState.high > 0.015, 'it blooms near the redline');
+  drive(sound, audio, { speed: 4.5, slip: 0, variant: 2 }, 20, 1 / 120, 1);
+  const mid = sound.engineState.high;
+  assert.ok(mid > 0, 'the truck whines from halfway up');
+  drive(sound, audio, { speed: 5.9, slip: 0, variant: 2 }, 20, 1 / 120, 1);
+  assert.ok(sound.engineState.high > mid, 'and keeps climbing with the note');
+});
+
+test('the limiter takes the shape of the car that owns it', () => {
+  const { sound, audio } = boot();
+  // start() builds the limiter before any stack, so it is the first oscillator
+  assert.equal(audio.log.osc[0].type, 'sine', 'the pearl warbles');
+  assert.equal(audio.log.osc[0].frequency.value, ENGINE_VOICES[0].character.limiter.hz);
+  drive(sound, audio, { speed: 20, slip: 0, variant: 1 }, 2, 1 / 120, 1);
+  assert.equal(audio.log.osc[0].type, 'square', 'group B cuts instead');
+  assert.equal(audio.log.osc[0].frequency.value, ENGINE_VOICES[1].character.limiter.hz);
+});
+
+test('the tyres sound like the car: one scrub, three colours', () => {
+  const [pearl, groupb, dune] = ENGINE_VOICES;
+  for (const slip of [1, 3, 6]) {
+    assert.ok(voiceSquealCentre(groupb, slip, 60) < voiceSquealCentre(pearl, slip, 60), 'the rally tyre is duller');
+    assert.ok(voiceSquealCentre(dune, slip, 60) < voiceSquealCentre(groupb, slip, 60), 'the truck is dullest');
+    assert.ok(voiceSquealQ(pearl, slip) > voiceSquealQ(groupb, slip), 'the pearl is tighter');
+  }
+  for (const v of ENGINE_VOICES) {
+    for (const slip of [0, 3, 9]) {
+      const q = voiceSquealQ(v, slip);
+      assert.ok(q >= 1 && q <= 2.4, `Q ${q} stays wide enough to be rubber`);
+      assert.ok(voiceSquealCentre(v, slip, 90) >= 420, 'and low enough to be road');
+    }
+  }
+});
+
+test('a hit lands differently on each car without becoming a new cue', () => {
+  const heavy = impactEvents(0.9, 2);
+  const light = impactEvents(0.9, 0);
+  assert.equal(heavy.length, light.length, 'the same layers: only the weight changes');
+  const first = (evs) => evs.find((e) => e.k === 'tone');
+  assert.ok(first(heavy).f < first(light).f, 'the truck is deeper');
+  assert.ok(first(heavy).gain > first(light).gain, 'and it lands harder');
+  assert.equal(impactEvents(0.1).length, 3, 'a nudge is still thud + knock + crack');
 });
 
 test('the mix is conservative and the master is compressed', () => {
@@ -443,4 +588,178 @@ test('paused is silence, not a torn-out graph', () => {
   assert.equal(sound.engineState.limiter, 0);
   assert.equal(audio.log.osc.length, osc, 'no nodes were built for a paused frame');
   assert.ok(audio.log.targets.some((x) => x.v === 0), 'the voices were turned down, not cut out');
+});
+
+/* ------------------------------------------------------------------- music */
+
+const { Music, TRACKS, MUSIC_KEY, MUSIC_VOLUME_KEY, DEFAULT_VOLUME, DUCKED, trackOf } =
+  await import('../src/music.ts');
+
+const strip = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/^\s*\/\/.*$/gm, '');
+
+test('the cue ban survives the music: no lap chimes, no UI clicks, no medals', () => {
+  // the old ban list, as vocabulary: a lap chime, a button click, a medal or a
+  // toast making a sound. Music is allowed now; these are not, anywhere.
+  const forbidden = /lapchime|lapevents|uiclick|clicksound|buttonclick|medalsound|medalcue|toastsound|toastcue|chime/i;
+  for (const file of ['../src/audio.ts', '../src/sound.ts', '../src/music.ts']) {
+    assert.doesNotMatch(strip(file), forbidden, `${file} reintroduced a banned cue`);
+  }
+  // and the music module is self-contained by contract: it may not import the
+  // game's scene or its UI, only be imported by them
+  assert.doesNotMatch(strip('../src/music.ts'), /from '\.\/(main|pixelui|coach|world|car)/);
+  assert.match(strip('../src/music.ts'), /CC BY 4\.0/, 'the licence is declared in the module');
+});
+
+test('the track table is four licensed tracks, and every file ships', () => {
+  assert.equal(TRACKS.length, 4);
+  const ids = new Set();
+  for (const t of TRACKS) {
+    assert.ok(t.id && !ids.has(t.id), `duplicate or empty id: ${t.id}`);
+    ids.add(t.id);
+    assert.ok(t.title.length > 2, `${t.id} needs the real title`);
+    assert.ok(t.artist.length > 2, `${t.id} needs its artist`);
+    assert.equal(t.license, 'CC BY 4.0', `${t.id} must be CC BY 4.0 to ship`);
+    assert.ok(/^https:\/\//.test(t.sourceUrl), `${t.id} needs its source url`);
+    assert.ok(t.url.startsWith('/music/') && t.url.endsWith('.mp3'), `${t.id} url ${t.url}`);
+    // the file it points at must exist, be an mp3, and be a real track
+    const bytes = fs.readFileSync(new URL(`../public${t.url}`, import.meta.url));
+    assert.ok(bytes.length > 200_000, `${t.id} is only ${bytes.length} bytes`);
+    assert.equal(bytes.subarray(0, 3).toString('latin1'), 'ID3', `${t.id} is not an mp3`);
+    assert.equal(trackOf(t.url)?.id, t.id, 'a url resolves back to its track');
+  }
+  assert.equal(trackOf('not-a-track'), null);
+});
+
+test('the credits file names every track, artist and licence', () => {
+  const credits = fs.readFileSync(new URL('../public/music/CREDITS.md', import.meta.url), 'utf8');
+  assert.match(credits, /CC BY 4\.0/);
+  assert.match(credits, /creativecommons\.org\/licenses\/by\/4\.0/);
+  for (const t of TRACKS) {
+    assert.ok(credits.includes(t.title), `${t.title} is missing from the credits`);
+    assert.ok(credits.includes(t.artist), `${t.artist} is missing from the credits`);
+    assert.ok(credits.includes(t.url.replace('/music/', '')), `${t.id}'s file is not listed`);
+    assert.ok(credits.includes(t.sourceUrl), `${t.id}'s source is not listed`);
+  }
+  // CC BY needs the adaptation marked, not just the credit
+  assert.match(credits, /Changes made/i);
+});
+
+/** a stand-in context: records the gain chain, the sources and the decodes */
+function fakeMusicCtx() {
+  const log = { gains: [], sources: [], connects: [], decoded: 0, resume: 0, stops: 0 };
+  const param = (value = 0) => ({ value, setTargetAtTime(v) { this.value = v; }, setValueAtTime(v) { this.value = v; } });
+  return {
+    log,
+    ctx: {
+      kind: 'ctx',
+      currentTime: 0,
+      state: 'suspended',
+      destination: { kind: 'destination' },
+      resume() { log.resume++; return Promise.resolve(); },
+      createGain() {
+        const g = { kind: 'gain', gain: param(1), connect(n) { log.connects.push({ from: 'gain', to: n && n.kind }); return n; }, disconnect() {} };
+        log.gains.push(g);
+        return g;
+      },
+      createBufferSource() {
+        const s = {
+          kind: 'source', buffer: null, loop: false,
+          connect(n) { log.connects.push({ from: 'source', to: n && n.kind }); return n; },
+          start() {}, stop() { log.stops++; }, disconnect() {},
+        };
+        log.sources.push(s);
+        return s;
+      },
+      async decodeAudioData(bytes) {
+        log.decoded++;
+        return { kind: 'buffer', duration: bytes.byteLength / 16000, sampleRate: 44100, length: bytes.byteLength / 4 };
+      },
+    },
+  };
+}
+
+const mp3 = () => ({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(320_000) });
+
+test('music keeps its own settings, in the repo key namespace', () => {
+  const store = installGlobals({ AudioContext: function () { return fakeMusicCtx().ctx; } });
+  const m = new Music();
+  assert.equal(m.enabled, true, 'music is on until the player says otherwise');
+  assert.equal(m.volume, DEFAULT_VOLUME);
+  assert.equal(m.setEnabled(false), false);
+  assert.equal(store.get(MUSIC_KEY), '0', 'switching music off is remembered');
+  assert.equal(m.setVolume(0.6), 0.6);
+  assert.equal(store.get(MUSIC_VOLUME_KEY), '0.6');
+  // next visit: the same preferences, beside the mute key in the same namespace
+  const again = new Music();
+  assert.equal(again.enabled, false);
+  assert.equal(again.volume, 0.6);
+  // a nonsense level falls back rather than silencing the tab forever
+  assert.equal(m.setVolume(Number.NaN), DEFAULT_VOLUME);
+  assert.equal(m.setVolume(9), 1);
+  assert.equal(m.setVolume(-3), 0);
+});
+
+test('music plays one looping track, decoded once, on the game bus', async () => {
+  const a = fakeMusicCtx();
+  installGlobals({ AudioContext: function () { return a.ctx; } });
+  const fetched = [];
+  const m = new Music({
+    context: () => a.ctx,
+    destination: () => ({ kind: 'bus' }),
+    fetchImpl: async (url) => { fetched.push(url); return mp3(); },
+  });
+  assert.equal(await m.play('chibi-ninja'), true);
+  assert.equal(m.trackId, 'chibi-ninja');
+  assert.equal(a.log.sources.length, 1);
+  assert.equal(a.log.sources[0].loop, true, 'the track loops');
+  assert.equal(a.log.decoded, 1);
+  assert.deepEqual(fetched, ['/music/chibi-ninja.mp3'], 'it fetched the table url');
+  assert.ok(a.log.connects.some((c) => c.from === 'gain' && c.to === 'bus'), 'music lands on the sound bus');
+  assert.ok(a.log.resume > 0, 'a suspended context is resumed, like the engine');
+  // the second play reuses the decode and replaces the source, never stacks it
+  assert.equal(await m.play('chibi-ninja'), true);
+  assert.equal(a.log.decoded, 1);
+  assert.equal(a.log.stops, 1);
+  m.stop();
+  assert.equal(m.playing, false);
+  assert.equal(a.log.stops, 2);
+  assert.deepEqual(a.log.connects.filter((c) => c.to === 'destination'), [], 'never straight to the speakers');
+});
+
+test('the pause ducks the music instead of killing it', async () => {
+  const a = fakeMusicCtx();
+  installGlobals({ AudioContext: function () { return a.ctx; } });
+  const m = new Music({ context: () => a.ctx, destination: () => ({ kind: 'bus' }), fetchImpl: async () => mp3() });
+  await m.play('crypto');
+  const [vol, duck] = a.log.gains;
+  assert.equal(vol.gain.value, m.volume, 'the player level on the first gain');
+  m.duck();
+  assert.equal(duck.gain.value, DUCKED);
+  assert.equal(m.state.ducked, true);
+  assert.equal(m.playing, true, 'ducked, not stopped: it comes back');
+  m.unduck();
+  assert.equal(duck.gain.value, 1);
+  assert.equal(m.state.ducked, false);
+});
+
+test('music switched off, or with no context, schedules nothing', async () => {
+  const a = fakeMusicCtx();
+  const store = installGlobals({ AudioContext: function () { return a.ctx; } });
+  store.set(MUSIC_KEY, '0');
+  const off = new Music({ context: () => a.ctx, fetchImpl: async () => mp3() });
+  assert.equal(await off.play('crypto'), false);
+  assert.equal(a.log.sources.length, 0);
+  assert.equal(a.log.decoded, 0, 'not even a decode while it is off');
+
+  // the game has not made its context yet: stay silent rather than open a second
+  let opened = 0;
+  installGlobals({ AudioContext: function () { opened++; return fakeMusicCtx().ctx; } });
+  const late = new Music({ context: () => null, fetchImpl: async () => mp3() });
+  assert.equal(await late.play('crypto'), false);
+  assert.equal(opened, 0, 'no AudioContext of its own');
+  assert.equal(late.playing, false);
+  // and an unknown track is a no, not a throw
+  assert.equal(await late.load('does-not-exist'), null);
 });
