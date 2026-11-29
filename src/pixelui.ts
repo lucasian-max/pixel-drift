@@ -1920,9 +1920,10 @@ export class PixelUI {
     const c = this.ctx;
     const label = 'TIME UNTIL MONDAY';
     const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+    /* hours and minutes only — the box is the board panel's width, and the
+       seconds ran it off the right edge */
     const count = `${String(Math.floor(left / 3600)).padStart(2, '0')}:`
-      + `${String(Math.floor(left / 60) % 60).padStart(2, '0')}:`
-      + `${String(left % 60).padStart(2, '0')}`;
+      + `${String(Math.floor(left / 60) % 60).padStart(2, '0')}`;
     const labelW = this.measure(label, 8, 700, 1);
     const countW = this.measure(count, 8, 700);
     const pw = colLeft >= 0 ? this.w - 8 - colLeft : labelW + countW + 22;
