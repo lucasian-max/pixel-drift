@@ -196,7 +196,7 @@ const GROUPB_ENGINE: EngineVoice = {
   character: {
     intake: 0.86, intakeHz: -200, cutoffHz: 0, knock: 0.5,
     limiter: { wave: 'square', hz: 34, depth: 0.5 },
-    turbo: { from: 1150, to: 2100, q: 7, gain: 0.055, spool: 0.55, bleed: 0.35, flutter: 800, crackle: 0.09 },
+    turbo: { from: 700, to: 1100, q: 7, gain: 0.055, spool: 0.55, bleed: 0.35, flutter: 800, crackle: 0.09 },
     high: null,
     lift: 1,
     scrub: { hz: -25, q: -0.15, level: 1.15 },
@@ -261,10 +261,12 @@ export const engineCutoff = (frac: number, load: number) =>
 export const voiceCutoff = (v: EngineVoice, frac: number, load: number) =>
   Math.max(200, engineCutoff(frac, load) + v.character.cutoffHz);
 
-/** exhaust and induction: a band of noise over the notes, which is what gives
- *  the car presence on the small speakers most players actually use */
+/** exhaust and induction: a thin band of noise under the notes — company, not
+ *  a wash. The recordings carry their own air now, so this only adds a whisper
+ *  of presence for the small speakers, and it stays in the low mids where it
+ *  reads as breath rather than as a hiss over the engine */
 export const hissCentre = (frac: number, load: number) =>
-  460 + Math.max(0, Math.min(1, frac)) * 900 + Math.max(0, Math.min(1, load)) * 260;
+  400 + Math.max(0, Math.min(1, frac)) * 380 + Math.max(0, Math.min(1, load)) * 160;
 
 /** the shared air band, coloured by the car: a bright intake or a deep exhaust */
 export const voiceHissCentre = (v: EngineVoice, frac: number, load: number) =>
@@ -306,8 +308,9 @@ export function voiceSampleGains(v: EngineVoice, revs: number): number[] {
 export const engineLevel = (kmh: number, throttle: number) =>
   0.05 + Math.abs(throttle) * 0.045 + Math.min(1, kmh / 130) * 0.025;
 
-/** the hiss layer's own level, as a share of the engine's */
-export const hissLevel = (load: number) => 0.28 + Math.max(0, Math.min(1, load)) * 0.34;
+/** the hiss layer's own level, as a share of the engine's: a fifth of it at
+ *  most, so the recording stays the voice and the band stays underneath */
+export const hissLevel = (load: number) => 0.10 + Math.max(0, Math.min(1, load)) * 0.12;
 
 /* ----------------------------------------------------------------- tyre scrub */
 
