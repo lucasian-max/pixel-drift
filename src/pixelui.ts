@@ -257,6 +257,11 @@ export class PixelUI {
       film and the animation it falls back to cover the same ground. */
   demoWindow: { x: number; y: number; w: number; h: number } | null = null;
 
+  /** the garage band's top edge in canvas pixels, or 0 when no band is up.
+      src/main.ts centres the studio shot in the space above it, so the car is
+      never sliced by the spec sheet at a short board. */
+  garageBandTop = 0;
+
   onAction?: (a: HitId) => void;
 
   /** The handler table lives with the handlers (src/main.ts); this side only
@@ -444,6 +449,7 @@ export class PixelUI {
     const c = this.ctx;
     this.now = time;
     this.demoWindow = null;
+    this.garageBandTop = 0;
     c.clearRect(0, 0, this.w, this.h);
     c.imageSmoothingEnabled = false;
 
@@ -974,6 +980,9 @@ export class PixelUI {
     const by = this.h - 8 - bandH;
     pxRect(c, 8, by, w - 16, bandH, SLAB);
     pxBorder(c, 8, by, w - 16, bandH, LINE);
+    /* the studio shot behind this band frames itself above it: the band is
+       where the car's rear bumper used to be cut off at a short board */
+    this.garageBandTop = by;
 
     const rLabelX = compact ? 14 : 18;
     const rBarX = compact ? 66 : 78;
@@ -1612,10 +1621,14 @@ export class PixelUI {
     const ggap = 8;
     const cardW = Math.floor((colW - ggap * (cols - 1)) / cols);
     // a fourth row of tiles costs its height, so the tile shrinks with the list
-    const cardH = rows >= 4 ? 26 : rows === 3 ? 30 : 36;
+    // a 300-line board (800x600 at 2x) is the tightest the letterbox can ask
+    // for, and there the logo and the tiles give up the room instead of the
+    // column running off the bottom
+    const short = h < 340;
+    const cardH = rows >= 4 ? 26 : short ? 28 : rows === 3 ? 30 : 36;
     const gridH = rows * cardH + (rows - 1) * ggap;
     const compact = rows > 2;
-    const logoSize = rows >= 4 ? 30 : compact ? 36 : 48;
+    const logoSize = rows >= 4 ? 30 : short ? 28 : compact ? 36 : 48;
     const logoH = logoSize * 2 + 2;
     const carRowH = 24;
     const linkH = 11;
@@ -1627,7 +1640,7 @@ export class PixelUI {
        space — that is what makes it read as four things instead of eight */
     const blocks = [logoH, 10, gridH, 10, carRowH, linkH, playH, hintH];
     const weights = [2.2, 0.4, 1.8, 0.35, 0.6, 1.9, 0.7];
-    const top = 22, bottom = h - 32;
+    const top = 22, bottom = h - 34;
     const sum = blocks.reduce((a, b) => a + b, 0);
     const slack = Math.max(0, (bottom - top) - sum);
     const unit = slack / weights.reduce((a, b) => a + b, 0);

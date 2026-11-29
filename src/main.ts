@@ -668,9 +668,14 @@ const garageClip = (() => {
   const SRC = ['/clips/pearl-drift.webm', '/clips/thunderclap.webm', '/clips/tunnel-2.webm'];
 
   const style = document.createElement('style');
+  /* the film is 16:9 and the band's demo window is a wide strip, so it is
+     contained rather than covered: cover cropped the top and bottom of the
+     frame away and cut the clip's own gear/speed HUD through the middle of its
+     digits. The ink behind it is what fills the sides of the strip. */
   style.textContent = `
-#garage-clip { position: fixed; z-index: 4; display: none; object-fit: cover;
-  object-position: 50% 80%; image-rendering: pixelated; pointer-events: none; }`;
+#garage-clip { position: fixed; z-index: 4; display: none; object-fit: contain;
+  object-position: 50% 50%; background: #15181a;
+  image-rendering: pixelated; pointer-events: none; }`;
   document.head.appendChild(style);
 
   const el = document.createElement('video');
@@ -714,9 +719,12 @@ const garageClip = (() => {
          picture, and it is already drawn under here */
       if (dead || loaded !== v) { hide(); return; }
 
-      const sx = innerWidth / uiCanvas.width;
-      const sy = innerHeight / uiCanvas.height;
-      const x = rect.x * sx, y = rect.y * sy, w = rect.w * sx, h = rect.h * sy;
+      /* the board is letterboxed inside the window, so the film is placed
+         against the canvas' own rect, never against the viewport */
+      const r = uiCanvas.getBoundingClientRect();
+      const sx = r.width / uiCanvas.width;
+      const sy = r.height / uiCanvas.height;
+      const x = r.left + rect.x * sx, y = r.top + rect.y * sy, w = rect.w * sx, h = rect.h * sy;
       if (Math.abs(x - box.x) > 0.4 || Math.abs(y - box.y) > 0.4
         || Math.abs(w - box.w) > 0.4 || Math.abs(h - box.h) > 0.4) {
         box.x = x; box.y = y; box.w = w; box.h = h;
@@ -881,20 +889,69 @@ async function boot() {
   const focus = new THREE.Vector3(car.x, 0, car.z);
   const desired = new THREE.Vector3();
 
+  /* the garage's studio shot is centred in the space above its info band, not
+     in the whole board: the band's top edge arrives from the band itself, in
+     canvas pixels. `inStudio` mirrors `garage` for the camera, which has to be
+     able to run its first layout before the garage state is declared below */
+  let garageBandTop = 0;
+  let inStudio = false;
   function layout() {
-    const aspect = innerWidth / Math.max(1, innerHeight);
+    const aspect = uiCanvas.width / Math.max(1, uiCanvas.height);
     const h = viewHeight * speedZoom;
+    /* shifting top and bottom together slides the frame down by that much in
+       camera space, so the drop is negative to lift the car clear of the band */
+    const drop = inStudio && garageBandTop > 0
+      ? -(uiCanvas.height / 2 - garageBandTop * 0.58) * (h / Math.max(1, uiCanvas.height))
+      : 0;
     camera.left = (-h * aspect) / 2;
     camera.right = (h * aspect) / 2;
-    camera.top = h / 2;
-    camera.bottom = -h / 2;
+    camera.top = h / 2 + drop;
+    camera.bottom = -h / 2 + drop;
     camera.updateProjectionMatrix();
   }
+  /* ---- integer-scale letterbox ------------------------------------------
+     One canvas pixel has to land on a whole number of device pixels. At the
+     old fractional 2.133x (1024x768) and 1.667x (800x600) every 1 px stroke
+     alternated 2 px and 3 px, and the gantry's PIXEL DRIFT wordmark grew a
+     stray line through the middle of every letter. So the board keeps a
+     ~360-line canvas and the CSS scale snaps to the largest whole multiple of
+     device pixels that fits, with the remainder left as page background:
+     1280x720 still draws 640x360 at exactly 2x, 1024x768 becomes 512x384 at
+     2x, 800x600 becomes 400x300 at 2x. MIN_CANVAS_W stops a tall window from
+     trading all of its width away for scale — 720x1280 lands on 360x640 at 2x
+     rather than 180x320 at 4x. */
+  const MIN_CANVAS_W = 360;
+  function boardScale() {
+    const dpr = devicePixelRatio || 1;
+    const devW = Math.max(1, Math.round(innerWidth * dpr));
+    const devH = Math.max(1, Math.round(innerHeight * dpr));
+    let s = Math.max(1, Math.round(devH / BASE_HEIGHT));
+    while (s > 1 && devW / s < MIN_CANVAS_W) s--;
+    return {
+      s, dpr,
+      w: Math.max(1, Math.floor(devW / s)),
+      h: Math.max(1, Math.floor(devH / s)),
+    };
+  }
+  /* the world and the HUD are the same board at the same whole multiple of it:
+     both canvases are resized and placed here, never one without the other */
+  function fitBoards() {
+    const { s, dpr, w, h } = boardScale();
+    const cw = (w * s) / dpr, ch = (h * s) / dpr;
+    const left = Math.floor((innerWidth - cw) / 2), top = Math.floor((innerHeight - ch) / 2);
+    for (const cv of [gameCanvas, uiCanvas]) {
+      if (cv.width !== w) cv.width = w;
+      if (cv.height !== h) cv.height = h;
+      cv.style.width = `${cw}px`;
+      cv.style.height = `${ch}px`;
+      cv.style.left = `${left}px`;
+      cv.style.top = `${top}px`;
+    }
+    return { w, h };
+  }
   function resize() {
-    const w = Math.max(320, Math.round(BASE_HEIGHT * (innerWidth / Math.max(1, innerHeight))));
-    renderer.setSize(w, BASE_HEIGHT, false);
-    uiCanvas.width = w;
-    uiCanvas.height = BASE_HEIGHT;
+    const { w, h } = fitBoards();
+    renderer.setSize(w, h, false);
     layout();
   }
   addEventListener('resize', () => { resize(); ui.resize(); });
@@ -1055,6 +1112,7 @@ async function boot() {
   const setGarage = (on: boolean) => {
     if (on === garage) return;
     garage = on;
+    inStudio = on;
     powerInfo = false;
     if (on) {
       garageHome.x = car.x;
@@ -2013,6 +2071,7 @@ async function boot() {
     /* the ui just told us where the garage's demo window landed; the clip goes
        exactly there, and steps aside the moment there is no window */
     garageClip.place(ui.demoWindow, car.variant);
+    garageBandTop = ui.garageBandTop;
     sound.update(car, controls.throttle, input.paused || devFrozen);
   };
   frame();
