@@ -2207,17 +2207,22 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
        into a forearm ribbed like the column and a blunt hand. The bend is a
        staircase of boxes, which is how a box-drawn branch curves; the lit face
        is always the outer one, or the arm reads as a smudge against the trunk. */
-    const arm = (g: THREE.Group, side: number, yJoin: number, out: number, rise: number) => {
+    const arm = (g: THREE.Group, side: number, yJoin: number, out: number, rise: number,
+      sw: number) => {
       const t = 0.46;
-      addBox(g, out * 0.62, t * 0.9, t * 0.9, MID, side * (0.3 + out * 0.3), yJoin, 0);
-      addBox(g, out * 0.44, t * 0.76, t * 0.76, MID, side * (0.3 + out * 0.76), yJoin - 0.08, 0);
+      /* `sw` walks the arm out of the trunk's own plane as it reaches: an arm
+         that grows in the x-y plane alone disappears edge-on from the chase
+         camera, and the cactus it belongs to reads as a slab. */
+      const z1 = out * 0.28 * sw, z2 = out * 0.62 * sw, zf = out * 0.82 * sw;
+      addBox(g, out * 0.62, t * 0.9, t * 0.9, MID, side * (0.3 + out * 0.3), yJoin, z1);
+      addBox(g, out * 0.44, t * 0.76, t * 0.76, MID, side * (0.3 + out * 0.76), yJoin - 0.08, z2);
       const xf = side * (0.3 + out * 0.92);
       const y0 = yJoin - 0.12;
-      addBox(g, t * 0.54, rise, t, MID, xf, y0 + rise / 2, 0);
-      addBox(g, t * 0.34, rise, t * 0.92, SUN, xf + side * 0.14, y0 + rise / 2, 0);
-      addBox(g, t * 0.34, rise, t * 0.92, SHADE, xf - side * 0.14, y0 + rise / 2, 0);
-      addBox(g, t * 1.02, 0.18, t * 1.02, SUN, xf + side * 0.02, y0 + rise + 0.05, 0);
-      addBox(g, t * 0.5, 0.1, t * 0.5, RIM, xf + side * 0.04, y0 + rise + 0.19, 0);
+      addBox(g, t * 0.54, rise, t, MID, xf, y0 + rise / 2, zf);
+      addBox(g, t * 0.34, rise, t * 0.92, SUN, xf + side * 0.14, y0 + rise / 2, zf);
+      addBox(g, t * 0.34, rise, t * 0.92, SHADE, xf - side * 0.14, y0 + rise / 2, zf);
+      addBox(g, t * 1.02, 0.18, t * 1.02, SUN, xf + side * 0.02, y0 + rise + 0.05, zf);
+      addBox(g, t * 0.5, 0.1, t * 0.5, RIM, xf + side * 0.04, y0 + rise + 0.19, zf);
     };
 
     /* Pale blossom at a crown or a hand: one warm note on an otherwise all-green
@@ -2255,11 +2260,11 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     /* A barrel: a squat drum stepped in from a broad foot to a lit dome. The
        tiers are each tall enough to be a step and wide enough to be seen, so
        the box reads as round from the chase camera without a light. */
-    const drum = (g: THREE.Group, cx: number, cz: number, w: number, h: number, seed: number) => {
+    const drum = (g: THREE.Group, cx: number, cz: number, w: number, h: number) => {
       // the foot sits in its own shade, then four tiers step in and lighten
       addBox(g, w * 1.06, 0.1, w * 1.06, DEEP, cx, 0.05, cz);
       const tiers = [
-        { f: 1, share: 0.42, core: SHADE, dark: DEEP, lit: MID },
+        { f: 1, share: 0.42, core: MID, dark: SHADE, lit: SUN },
         { f: 0.84, share: 0.3, core: MID, dark: SHADE, lit: SUN },
         { f: 0.64, share: 0.2, core: MID, dark: SHADE, lit: SUN },
         { f: 0.42, share: 0.12, core: SUN, dark: MID, lit: RIM },
@@ -2275,7 +2280,6 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         y += bh;
       }
       addBox(g, w * 0.2, 0.07, w * 0.2, RIM, cx, y + 0.03, cz);
-      blossom(g, cx, y + 0.12, cz, 3 + (hsh(seed) % 2), seed);
     };
 
     map.cacti.forEach((c, i) => {
@@ -2289,15 +2293,17 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       const kind = hsh(i * 2654435761 + 19) % 3;
       if (kind === 0) {
         // the saguaro the map is known for: two arms, set at different heights
-        const w = 0.92;
+        // and reaching in different directions, so no camera angle gets both
+        // edge-on at once
+        const w = 0.84;
         const h = 3.0 + frac(seed) * 0.6;
         const top = column(g, 0, 0, w, w, 0, h);
         crown(g, 0, 0, w, w, top);
         const hi = frac(seed + 8) > 0.5 ? 1 : -1;
-        arm(g, hi, h * (0.58 + frac(seed + 2) * 0.08), 0.5 + frac(seed + 4) * 0.2,
-          h * (0.3 + frac(seed + 6) * 0.12));
-        arm(g, -hi, h * (0.42 + frac(seed + 3) * 0.08), 0.56 + frac(seed + 5) * 0.2,
-          h * (0.36 + frac(seed + 7) * 0.1));
+        arm(g, hi, h * (0.58 + frac(seed + 2) * 0.08), 0.62 + frac(seed + 4) * 0.2,
+          h * (0.3 + frac(seed + 6) * 0.12), 0.3 + frac(seed + 11) * 0.5);
+        arm(g, -hi, h * (0.42 + frac(seed + 3) * 0.08), 0.66 + frac(seed + 5) * 0.2,
+          h * (0.36 + frac(seed + 7) * 0.1), -(0.25 + frac(seed + 12) * 0.45));
         if (hsh(seed) % 2 === 0) blossom(g, 0, top + 0.62, 0, 3 + (hsh(seed + 1) % 2), seed);
         apron(g, 1.9, seed);
       } else if (kind === 1) {
@@ -2313,7 +2319,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         const off = lean * 0.32;
         const top = crown(g, off, 0, w * 0.8, w * 0.8, h);
         arm(g, lean >= 0 ? -1 : 1, h * (0.5 + frac(seed + 2) * 0.1), 0.44 + frac(seed + 3) * 0.16,
-          h * (0.32 + frac(seed + 4) * 0.14));
+          h * (0.32 + frac(seed + 4) * 0.14), (frac(seed + 6) - 0.5) * 0.5);
         blossom(g, off, top + 0.06, 0, 3 + (hsh(seed + 5) % 2), seed);
         apron(g, 1.5, seed);
       } else {
@@ -2321,19 +2327,23 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         // uprights through it reads as cactus at speed, where a lone drum on
         // its own reads as a crate
         const w = 0.7 + frac(seed) * 0.16;
-        const dh = 0.9 + frac(seed + 1) * 0.26;
+        const dh = 0.76 + frac(seed + 1) * 0.18;
         const fingers = 3 + (hsh(seed + 9) % 2);
         for (let k = 0; k < fingers; k++) {
           const a = (k / fingers) * 6.283 + frac(seed + k * 5) * 0.7;
-          const r = w * (0.98 + frac(seed + k * 7) * 0.22);
-          const fh = 0.62 + frac(seed + k * 11) * 0.9;
+          // the fingers rise out of the drum's own shoulder, not around it: a
+          // ring of uprights standing clear of the drum reads as a table
+          const r = w * (0.44 + frac(seed + k * 7) * 0.3);
+          const fh = 0.66 + frac(seed + k * 11) * 0.8;
           const fx = Math.cos(a) * r, fz = Math.sin(a) * r * 0.85;
           const top = column(g, fx, fz, w * 0.5, w * 0.5, 0, fh);
           addBox(g, w * 0.5, 0.14, w * 0.5, SUN, fx, top + 0.07, fz);
           addBox(g, w * 0.32, 0.12, w * 0.32, MID, fx, top + 0.19, fz);
           addBox(g, w * 0.18, 0.08, w * 0.18, RIM, fx + w * 0.04, top + 0.28, fz);
+          // the flower rides the tallest fingers, where it is seen
+          if (fh > 1.12) blossom(g, fx, top + 0.36, fz, 2 + (hsh(seed + k) % 2), seed + k * 3);
         }
-        drum(g, 0, 0, w, dh, seed);
+        drum(g, 0, 0, w, dh);
         apron(g, 1.6, seed);
       }
       group.add(g);
