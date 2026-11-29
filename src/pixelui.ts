@@ -106,6 +106,10 @@ export interface UiState {
       trapping; X, click-away, Escape or starting a run dismisses it, and it
       is back next visit while the competition is live */
   contest?: { endsAt: number };
+  /** the announcement card itself: raised once per browser session, not on
+   *  every map switch. The countdown box above draws on `contest` alone, so
+   *  the deadline stays on screen after the card is dismissed or skipped */
+  contestCard?: boolean;
   powerBlurb?: string;
   powerEffect?: string;
   powerDuration?: number;
@@ -1758,6 +1762,9 @@ export class PixelUI {
     this.drawMenuButton(state, time, hot);
     if (this.menuOpen) this.drawMenuPanel(state, time, hot);
 
+    /* ---- the competition's countdown: right column, under the chips ------ */
+    if (state.contest) this.drawContestPill(state.contest.endsAt, chipY);
+
     this.text('WASD DRIVE   SPACE/SHIFT DRIFT   F POWER   Q E LOOK   R RESET   N MUTE', cx, h - 26, {
       size: 8, color: HINT, align: 'center',
     });
@@ -1773,11 +1780,11 @@ export class PixelUI {
        pill over its top-right corner. A card, not a modal: the game's keys
        stay live (Space still starts), and it steps aside for the title's own
        modals and the race itself. */
-    if (state.contest && !state.powerInfo && !state.settings && !state.fullBoard) {
+    if (state.contestCard && !state.powerInfo && !state.settings && !state.fullBoard) {
       /* the board column owns the top-right corner; the card is centered in
          what remains, so the announcement never covers a single rank row */
       const boardShown = !!(acct && w >= 560 && state.board !== false && w - 8 - boardLx >= 116);
-      this.drawContestCard(state.contest.endsAt, time, hot, boardShown ? boardLx - 8 : w + 1);
+      this.drawContestCard(time, hot, boardShown ? boardLx - 8 : w + 1);
     } else {
       this.contestAt = -1;
     }
@@ -1790,7 +1797,7 @@ export class PixelUI {
    *  whole method at submission) A centered ink card: title + X, the three
    *  rules, the guidelines, one affordance into the wishlist board; the red
    *  pill above its top-right corner ticks to the server's one deadline. */
-  private drawContestCard(endsAt: number, time: number, hot: string | null, clearRight: number) {
+  private drawContestCard(time: number, hot: string | null, clearRight: number) {
     const c = this.ctx;
     const { w, h } = this;
     if (this.contestAt < 0) this.contestAt = time;
@@ -1841,25 +1848,6 @@ export class PixelUI {
       + 13 + guideLines.length * lh + 12 + 16 + 12;
     const x0 = Math.max(10, Math.min(Math.round((w - cardW) / 2), Math.round(clearRight - cardW)));
     const y0 = Math.max(18, Math.round((h - cardH) / 2) - 6) + dy;
-
-    /* the red pill first, so the card's border sits over its bottom edge */
-    const label = 'TIME UNTIL MONDAY';
-    const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
-    const count = `${Math.floor(left / 86400)}D `
-      + `${String(Math.floor(left / 3600) % 24).padStart(2, '0')}:`
-      + `${String(Math.floor(left / 60) % 60).padStart(2, '0')}:`
-      + `${String(left % 60).padStart(2, '0')}`;
-    const labelW = this.measure(label, 8, 700, 1);
-    const countW = this.measure(count, 12, 700);
-    const pillW = labelW + countW + 28;
-    const pillH = 18;
-    const pillX = x0 + cardW - pillW;
-    const pillY = y0 - pillH + 4;
-    pxRect(c, pillX + 2, pillY + 2, pillW, pillH, SHADOW);
-    pxRect(c, pillX, pillY, pillW, pillH, ACCENT);
-    pxBorder(c, pillX, pillY, pillW, pillH, CREAM);
-    this.text(label, pillX + 10, pillY + 5, { size: 8, weight: 700, color: CREAM, spacing: 1 });
-    this.text(count, pillX + 10 + labelW + 8, pillY + 3, { size: 12, weight: 700, color: CREAM });
 
     /* the card itself */
     pxRect(c, x0 + 3, y0 + 3, cardW, cardH, SHADOW);
@@ -1920,6 +1908,30 @@ export class PixelUI {
       size: 8, weight: 700, color: CREAM, align: 'center',
     });
     this.buttons.push({ ...this.bContestWrite });
+  }
+
+  /** the competition's countdown: a red box on the title's right side, under
+   *  the board chips, ticking in plain hours — up whether or not the card is
+   *  on screen, for as long as the competition is live (temporary: deletes
+   *  with the contest card). */
+  private drawContestPill(endsAt: number, chipY: number) {
+    const c = this.ctx;
+    const label = 'TIME UNTIL MONDAY';
+    const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+    const count = `${String(Math.floor(left / 3600)).padStart(2, '0')}:`
+      + `${String(Math.floor(left / 60) % 60).padStart(2, '0')}:`
+      + `${String(left % 60).padStart(2, '0')}`;
+    const labelW = this.measure(label, 8, 700, 1);
+    const countW = this.measure(count, 12, 700);
+    const pw = labelW + countW + 28;
+    const ph = 18;
+    const x = this.w - pw - 8;
+    const y = chipY + 19;
+    pxRect(c, x + 2, y + 2, pw, ph, SHADOW);
+    pxRect(c, x, y, pw, ph, ACCENT);
+    pxBorder(c, x, y, pw, ph, CREAM);
+    this.text(label, x + 10, y + 5, { size: 8, weight: 700, color: CREAM, spacing: 1 });
+    this.text(count, x + 10 + labelW + 8, y + 3, { size: 12, weight: 700, color: CREAM });
   }
 
   /** the leaderboard panel: an ink header naming the panel over the circuit it

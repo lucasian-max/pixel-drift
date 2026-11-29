@@ -837,11 +837,12 @@ async function boot() {
   let powerInfo = false;
   let settings = false;
   /* the feature-competition card (temporary: delete this whole block at
-     submission): the owner's announcement, first thing on the title. Shown
-     on every title load while the competition is live — guests too — and
-     dismissed by X, click-away, Escape or starting a run; it is back next
-     visit. `contestEndsMs` is the server's one deadline constant, carried
-     by the board payload, so the pill and the cutoff are the same moment. */
+     submission): the owner's announcement, raised once per browser session
+     while the competition is live — guests too — and dismissed by X,
+     click-away, Escape or starting a run. The countdown box on the title's
+     right side stays up regardless. `contestEndsMs` is the server's one
+     deadline constant, carried by the board payload, so the box and the
+     cutoff are the same moment. */
   let contestUp = false;
   let contestEndsMs = 0;
   const closeContest = () => {
@@ -1785,7 +1786,11 @@ async function boot() {
       board: boardOn,
       /* the feature-competition card (temporary: delete at submission):
          present means show, and only while the deadline is still ahead */
-      contest: contestUp && contestEndsMs > Date.now() ? { endsAt: contestEndsMs } : undefined,
+      /* `contest` is the competition being live: the countdown box draws on it
+         whether or not the card is up. `contestCard` is the card itself, raised
+         once per session — after that the box on the right carries it. */
+      contest: contestEndsMs > Date.now() ? { endsAt: contestEndsMs } : undefined,
+      contestCard: contestUp && contestEndsMs > Date.now(),
       fullBoard: fullBoardOpen ? {
         maps: MAPS.map((m) => ({
           id: m.id,
@@ -1818,7 +1823,16 @@ async function boot() {
     const endsAt = board?.enabled && board.endsAt ? Date.parse(board.endsAt) : NaN;
     if (Number.isFinite(endsAt) && endsAt > Date.now() && !running) {
       contestEndsMs = endsAt;
-      contestUp = true;
+      /* once per browser session: switching maps is a fresh page load, and the
+         card must not come back with it — only this session's first entry
+         raises the card. After that the countdown box on the right carries
+         the deadline until it passes. */
+      let seen = false;
+      try {
+        seen = sessionStorage.getItem('sprite-drift:contest-seen') === '1';
+        sessionStorage.setItem('sprite-drift:contest-seen', '1');
+      } catch { seen = false; }   // storage refused: the card shows anyway
+      contestUp = !seen;
     }
   });
 
