@@ -183,12 +183,13 @@ const PEARL_ENGINE: EngineVoice = {
 
 /* GROUP B — the rally grumble: a Toyota Corolla rally car outside, idling
    and free-revving on its own exhaust — the close, dry bark a stage car
-   makes between stages, not the distant seat-of-the-pants take. The top
-   rungs are the big blip pitched up, because nobody holds a stage car at a
-   steady scream. The turbo is the identity on top: a narrow whistle that
-   needs half a second of throttle to spool, a wastegate bark when it shuts,
-   and a few dry anti-lag ticks behind it. The limiter here is a hard cut,
-   because a Group B car is not polite about it. */
+   makes between stages, not the distant seat-of-the-pants take. The whole
+   ladder sits an octave below the recording's own series: the car is a race
+   engine that idles at 1500 rpm, and at face value the game was playing
+   "7000 rpm" at half throttle. The turbo is the identity on top: a narrow
+   whistle that needs half a second of throttle to spool, a wastegate bark
+   when it shuts, and a few dry anti-lag ticks behind it. The limiter here is
+   a hard cut, because a Group B car is not polite about it. */
 const GROUPB_ENGINE: EngineVoice = {
   idle: 850, redline: 6600,
   character: {
@@ -202,10 +203,10 @@ const GROUPB_ENGINE: EngineVoice = {
   },
   samples: [
     { url: '/engines/groupb-850.ogg', revs: 850 },
-    { url: '/engines/groupb-948.ogg', revs: 1013 },
-    { url: '/engines/groupb-1700.ogg', revs: 1700 },
-    { url: '/engines/groupb-2485.ogg', revs: 2485 },
-    { url: '/engines/groupb-3596.ogg', revs: 3596 },
+    { url: '/engines/groupb-981.ogg', revs: 981 },
+    { url: '/engines/groupb-1635.ogg', revs: 1635 },
+    { url: '/engines/groupb-2419.ogg', revs: 2419 },
+    { url: '/engines/groupb-3662.ogg', revs: 3662 },
   ],
 };
 
