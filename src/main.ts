@@ -22,9 +22,6 @@ import { buildGhostModel, sampleGhost, ghostEvents } from './ghost';
 import { GhostFx } from './ghostFx';
 import { Recorder } from './recorder';
 import { installDevKit } from './devkit';
-/* the circuits' medal targets: a completed lap is graded here, stored locally
-   beside the bests keys, and the HUD draws the win */
-import { awardMedal } from './medals';
 
 const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
 const uiCanvas = document.getElementById('ui') as HTMLCanvasElement;
@@ -1899,10 +1896,6 @@ async function boot() {
         delta: prevBest > 0 ? Math.round((lapTime - prevBest) * 1000) : null,
       };
       lapBarUntil = performance.now() / 1000 + 4;
-      /* the circuit's medal, graded off the LOCAL clock like the lap bar, so it
-         lands offline and for guests; only a climb arms the toast */
-      const medal = awardMedal(mapId, MAPS[mapIndex]?.name ?? mapId, lapTime);
-      if (medal) console.log(`medal ${medal} on ${mapId} ${lapTime.toFixed(2)}s`);
       if (bestTime === 0 || lapTime < bestTime) {
         bestTime = lapTime;
         try { localStorage.setItem(bestKey, String(bestTime)); } catch { /* private mode */ }
