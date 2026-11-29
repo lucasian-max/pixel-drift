@@ -975,7 +975,9 @@ async function boot() {
   const mapTrack = trackForMap(mapId)?.id ?? 'chibi-ninja';
   const wakeAudio = () => {
     sound.wake();
-    if (!music.playing) void music.play(mapTrack);
+    /* the music only lives inside a race: leaving the map is silence, so the
+       keys unlock the context but only a running race starts the song */
+    if (running && !music.playing) void music.play(mapTrack);
   };
   window.addEventListener('pointerdown', wakeAudio);
   window.addEventListener('keydown', wakeAudio);
@@ -1009,6 +1011,8 @@ async function boot() {
     contestUp = false;   // the card is title furniture; it never rides into a race
     recorder.beginLap({ ...lapInfo(), launch: true });
     sound.start();
+    /* the race brings the music with it: the map's own track, from silence */
+    if (!music.playing) void music.play(mapTrack);
   };
 
   const gotoMapAbs = (i: number) => {
@@ -1660,6 +1664,9 @@ async function boot() {
     chase = false;
     acc = 0;
     input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
+    /* leaving the map is silence: the song went with the race, so it stops
+       here and does not come back until the next one begins */
+    music.stop();
     tweenView(overview ? 96 : 14);
     void account.refresh(mapId);        // fresh board, like boot
   };
@@ -2124,7 +2131,9 @@ async function boot() {
        exactly there, and steps aside the moment there is no window */
     garageClip.place(ui.demoWindow, car.variant);
     garageBandTop = ui.garageBandTop;
-    sound.update(car, controls.throttle, input.paused || devFrozen);
+    /* off the map the car is silent too: no idle murmur under the title, the
+       same silent treatment a pause gets */
+    sound.update(car, controls.throttle, input.paused || devFrozen || !running);
   };
   frame();
   void sessionReady.then(async () => {
