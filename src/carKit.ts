@@ -7,6 +7,7 @@ export type V2 = [number, number];
 export interface Section {
   z: number;
   yb: number; // underside height
+  hwB: number; // underside half-width
   yl: number; // top of the lower chamfer
   hw: number; // flank half-width
   ys: number; // shoulder height
@@ -14,8 +15,9 @@ export interface Section {
   yt: number; // deck centre height
 }
 
-export const S = (z: number, yb: number, yl: number, hw: number, ys: number, tw: number, yt: number): Section =>
-  ({ z, yb, yl, hw, ys, tw, yt });
+/** `hwB` defaults to a 0.04 tuck; the hero's hull passes its own, wider tuck. */
+export const S = (z: number, yb: number, yl: number, hw: number, ys: number, tw: number, yt: number, hwB = hw - 0.04): Section =>
+  ({ z, yb, hwB, yl, hw, ys, tw, yt });
 
 /** Section at an arbitrary z, interpolated between the two stations around it. */
 export function bodyAt(secs: Section[], z: number): Section {
@@ -28,7 +30,7 @@ export function bodyAt(secs: Section[], z: number): Section {
       const t = (a.z - z) / (a.z - b.z);
       const l = (p: number, q: number) => p + (q - p) * t;
       return {
-        z, yb: l(a.yb, b.yb), yl: l(a.yl, b.yl), hw: l(a.hw, b.hw),
+        z, yb: l(a.yb, b.yb), hwB: l(a.hwB, b.hwB), yl: l(a.yl, b.yl), hw: l(a.hw, b.hw),
         ys: l(a.ys, b.ys), tw: l(a.tw, b.tw), yt: l(a.yt, b.yt),
       };
     }
@@ -37,9 +39,8 @@ export function bodyAt(secs: Section[], z: number): Section {
 }
 
 function ring(s: Section): THREE.Vector3[] {
-  const hwB = s.hw - 0.04;
   const pts: V2[] = [
-    [-hwB, s.yb], [hwB, s.yb], [s.hw, s.yl], [s.hw, s.ys],
+    [-s.hwB, s.yb], [s.hwB, s.yb], [s.hw, s.yl], [s.hw, s.ys],
     [s.tw, s.yt], [-s.tw, s.yt], [-s.hw, s.ys], [-s.hw, s.yl],
   ];
   return pts.map(([x, y]) => new THREE.Vector3(x, y, s.z));
@@ -77,20 +78,27 @@ function loft(secs: Section[], matFor: (j: number) => number): THREE.BufferGeome
   return g;
 }
 
-/** Wheel dimensions that differ between shells: rim style, tread count, sidewall band. */
+/** Wheel dimensions that differ between shells: tyre size, rim style, tread count, sidewall band. */
 export interface WheelStyle {
+  radius: number;
   width: number;
+  cylSeg: number;
+  tyreOutline: number;
   treads: number;
   treadH: number;
   treadD: number;
   treadR: number;
   discR: number;
+  discH: number;
+  discSeg: number;
   rim: [radius: number, tube: number];
+  rimSeg: number;
   band?: [radius: number, tube: number];
   spoke: [w: number, h: number, d: number];
   spokeAt: [x: number, y: number];
   hubR: number;
   capR: number;
+  capX: number;
 }
 
 export interface WheelMats {
@@ -99,9 +107,6 @@ export interface WheelMats {
   face: THREE.Material;
   band?: THREE.Material;
 }
-
-/** Both shells ride on the same 0.35 m tyre. */
-const WHEEL_R = 0.35;
 
 /** Body stations straight out of a section table, plus the primitives a livery is built from. */
 export class CarShell {
@@ -155,6 +160,23 @@ export class CarShell {
     return m;
   }
 
+  /** Cylinder pointing along z (forward): lamps, lenses, exhausts. */
+  cylZ(r: number, h: number, seg: number, mat: THREE.Material, x: number, y: number, z: number) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat);
+    m.rotation.x = Math.PI / 2;
+    m.position.set(x, y, z);
+    this.car.add(m);
+    return m;
+  }
+
+  /** Flat torus facing forward: lamp bezels and pod rims. */
+  torusZ(r: number, tube: number, seg: number, mat: THREE.Material, x: number, y: number, z: number) {
+    const m = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 4, seg), mat);
+    m.position.set(x, y, z);
+    this.car.add(m);
+    return m;
+  }
+
   beam(a: THREE.Vector3, b: THREE.Vector3, t: number, mat: THREE.Material) {
     const d = new THREE.Vector3().subVectors(b, a);
     const m = new THREE.Mesh(new THREE.BoxGeometry(t, d.length(), t), mat);
@@ -170,30 +192,6 @@ export class CarShell {
     const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat);
     m.rotation.y = (side * Math.PI) / 2;
     m.position.x = side * x;
-    this.car.add(m);
-    return m;
-  }
-
-  /**
-   * Livery block painted on the flank that follows the hull: points are [z, y] and
-   * every vertex is pushed out to the body half-width at its own z, so a panel that
-   * runs the length of a tapering flank stays proud of it instead of sinking in at
-   * the door line or floating off the tail. Needs a decal material.
-   */
-  flankPanel(secs: Section[], pts: V2[], side: 1 | -1, mat: THREE.Material, lift = 0.006) {
-    const contour = pts.map(([z, y]) => new THREE.Vector2(z, y));
-    const tris = THREE.ShapeUtils.triangulateShape(contour, []);
-    const pos: number[] = [];
-    for (const [a, b, c] of tris) {
-      for (const i of [a, b, c]) {
-        const [z, y] = pts[i];
-        pos.push(side * (bodyAt(secs, z).hw + lift), y, z);
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.computeVertexNormals();
-    const m = new THREE.Mesh(g, mat);
     this.car.add(m);
     return m;
   }
@@ -318,9 +316,9 @@ export class CarShell {
   /** One wheel: tyre with tread blocks, brake disc, rim, five spokes, hub cap. */
   wheel(style: WheelStyle, mats: WheelMats) {
     const spin = new THREE.Group();
-    const tg = new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, style.width, 16);
+    const tg = new THREE.CylinderGeometry(style.radius, style.radius, style.width, style.cylSeg);
     tg.rotateZ(Math.PI / 2);
-    spin.add(this.outline(new THREE.Mesh(tg, mats.tyre), 1.018));
+    spin.add(this.outline(new THREE.Mesh(tg, mats.tyre), style.tyreOutline));
 
     for (let i = 0; i < style.treads; i++) {
       const a = (i / style.treads) * Math.PI * 2;
@@ -334,7 +332,7 @@ export class CarShell {
     face.position.x = style.width / 2 + 0.004;
     spin.add(face);
 
-    const discGeo = new THREE.CylinderGeometry(style.discR, style.discR, 0.018, 16);
+    const discGeo = new THREE.CylinderGeometry(style.discR, style.discR, style.discH, style.discSeg);
     discGeo.rotateZ(Math.PI / 2);
     face.add(new THREE.Mesh(discGeo, mats.ink));
 
@@ -344,7 +342,7 @@ export class CarShell {
       face.add(new THREE.Mesh(bandGeo, mats.band));
     }
 
-    const rimGeo = new THREE.TorusGeometry(style.rim[0], style.rim[1], 4, 16);
+    const rimGeo = new THREE.TorusGeometry(style.rim[0], style.rim[1], 4, style.rimSeg);
     rimGeo.rotateY(Math.PI / 2);
     face.add(new THREE.Mesh(rimGeo, mats.face));
 
@@ -363,7 +361,7 @@ export class CarShell {
     const capGeo = new THREE.CylinderGeometry(style.capR, style.capR, 0.030, 8);
     capGeo.rotateZ(Math.PI / 2);
     const cap = new THREE.Mesh(capGeo, mats.ink);
-    cap.position.x = 0.024;
+    cap.position.x = style.capX;
     face.add(cap);
     return spin;
   }
@@ -379,7 +377,7 @@ export class CarShell {
     for (const [name, side, z] of defs) {
       const mount = new THREE.Group();
       mount.name = name + 'Mount';
-      mount.position.set(side * wheelX, WHEEL_R, z);
+      mount.position.set(side * wheelX, o.wheel.radius, z);
       if (side < 0) mount.rotation.y = Math.PI;
       const spin = this.wheel(o.wheel, o.mats);
       spin.name = name;

@@ -1,11 +1,14 @@
 [Unit]
-Description=Pixel Drift web (Vite dev server on 5180)
+Description=Pixel Drift web (static vite build via deploy/serve.mjs on 5180)
 After=network.target sprite-drift-api.service
 
 [Service]
 Type=simple
 WorkingDirectory=/home/lucasian/Work/sprite-drift
-ExecStart=/home/lucasian/.local/share/mise/installs/node/latest/bin/npm run dev
+ExecStart=/home/lucasian/.local/share/mise/installs/node/latest/bin/node deploy/serve.mjs
+Environment=PORT=5180
+Environment=DIST=dist
+Environment=API=http://127.0.0.1:8790
 Restart=always
 RestartSec=2
 

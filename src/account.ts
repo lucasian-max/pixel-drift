@@ -37,8 +37,22 @@ export interface WishRequest {
 }
 
 /** The board as the server allows it: `enabled:false` is the owner's switch
-    (temporary feature), not a failure, and it comes with no rows. */
-export interface WishBoard { enabled: boolean; requests: WishRequest[] }
+    (temporary feature), and it comes with no rows. `weight` is this
+    account's own vote multiplier off the server's leaderboard (1 for guests
+    and rank-less accounts). The feature competition (temporary) adds its
+    own numbers: `endsAt` is the deadline ISO string from the server's one
+    constant (the title card's countdown and cutoff), `maxVotes` the active
+    votes each, and `canVote` whether this account cleared the top-10 gate —
+    false for guests and unranked accounts, so the board grays instead of
+    surprising them. */
+export interface WishBoard {
+  enabled: boolean;
+  requests: WishRequest[];
+  weight?: number;
+  endsAt?: string;
+  maxVotes?: number;
+  canVote?: boolean;
+}
 
 export interface WishResult { ok: boolean; error?: string; votes?: number; voted?: boolean }
 
@@ -108,14 +122,24 @@ function humanError(status: number, code?: string): string {
   }
 }
 
-/** Wishlist failures in the board's own voice (the overlay upper-cases them). */
+/** Wishlist failures in the board's own voice (the overlay upper-cases them).
+ *  The feature competition's rules have their own answers so the board says
+ *  the rule, not a generic refusal. */
 function wishError(status: number, code?: string): string {
   switch (status) {
     case 0: return 'cannot reach the server';
     case 400: return code === 'invalid_text' ? '2 to 80 characters' : 'invalid wish';
     case 401: return 'sign in to post';
-    case 403: return code === 'feature_disabled' ? 'the wishlist is closed' : 'not allowed';
+    case 403:
+      if (code === 'feature_disabled') return 'the wishlist is closed';
+      if (code === 'competition_ended') return 'the competition ended — the board is read-only';
+      if (code === 'not_ranked') return 'top 10 on any map to vote — set a time first';
+      return 'not allowed';
     case 404: return 'that wish is gone';
+    case 409:
+      if (code === 'one_request_per_user') return 'one request each — yours is on the board';
+      if (code === 'vote_limit') return 'vote for up to three — take one back first';
+      return 'not allowed';
     case 429: return 'five wishes an hour — try later';
     default: return 'server error, try again';
   }
@@ -168,6 +192,9 @@ export const account = {
   ghost: null as GhostLap | null,
   offline: false,
   busy: false,
+  /** the server's one-time requests card: signed in, board on, and this
+      account has never seen it. Arrival-only furniture on the title */
+  requestNudge: false,
 
   /** Load session + the leaderboard for one map. A 401 just means signed
       out; only a network/5xx failure flips `offline`. */
@@ -180,14 +207,17 @@ export const account = {
     let user: User | null = null;
     let times: TimeEntry[] = sameMap ? this.times : [];
     let bests: Record<string, number> | null = null;
+    let requestNudge = false;
 
     const me = await request<{
       user?: User | null; features?: Features; bests?: Record<string, number>;
+      requestNudge?: boolean;
     }>('/api/me', 'GET');
     if (me.status === 0 || me.status >= 500) offline = true;
     else if (me.ok) {
       user = me.body?.user ?? null;
       bests = me.body?.bests ?? null;
+      requestNudge = me.body?.requestNudge === true;
     }
 
     const board = await request<{ times?: TimeEntry[]; features?: Features; ghost?: GhostLap }>(
@@ -207,6 +237,7 @@ export const account = {
     this.user = user;
     this.times = times;
     this.bests = user ? bests : null;
+    this.requestNudge = user ? requestNudge : false;
     this.offline = offline;
     this.busy = false;
   },
@@ -220,13 +251,26 @@ export const account = {
   },
 
   /** The wishlist board: readable signed out, and empty while the owner's
-      `requests` flag is off. Null only when the server cannot be reached. */
+      `requests` flag is off. Null only when the server cannot be reached.
+      The competition's numbers (deadline, slots, eligibility) ride along so
+      the title card and the board never guess them. */
   async fetchRequests(): Promise<WishBoard | null> {
-    const r = await request<{ enabled?: boolean; requests?: WishRequest[] }>('/api/requests', 'GET');
+    const r = await request<{
+      enabled?: boolean; requests?: WishRequest[]; weight?: number;
+      endsAt?: string; maxVotes?: number; canVote?: boolean;
+    }>('/api/requests', 'GET');
     if (!r.ok || !r.body) return null;
     return {
       enabled: r.body.enabled === true,
       requests: Array.isArray(r.body.requests) ? r.body.requests : [],
+      weight: typeof r.body.weight === 'number' && r.body.weight >= 1
+        ? Math.round(r.body.weight)
+        : 1,
+      endsAt: typeof r.body.endsAt === 'string' ? r.body.endsAt : undefined,
+      maxVotes: Number.isInteger(r.body.maxVotes) && (r.body.maxVotes ?? 0) > 0
+        ? r.body.maxVotes
+        : undefined,
+      canVote: r.body.canVote === true,
     };
   },
 
@@ -248,6 +292,14 @@ export const account = {
       return { ok: false, error: wishError(r.status, r.body?.error) };
     }
     return { ok: true, votes: r.body?.votes ?? 0, voted: r.body?.voted === true };
+  },
+
+  /** The one-time requests card's bookkeeping: this account has now seen the
+      board, so the title never shows it again. Fire-and-forget by design —
+      a lost call just means the card gets one more chance. */
+  async markRequestsSeen(): Promise<void> {
+    const r = await request<unknown>('/api/requests/seen', 'POST');
+    if (r.status === 401) this.user = null;
   },
 
   async login(username: string, password: string): Promise<AccountResult> {

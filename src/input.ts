@@ -36,9 +36,9 @@ export class Input {
     if (k.has('KeyD') || k.has('ArrowRight')) { steer -= 1; usedKeys = true; }
     if (k.has('KeyW') || k.has('ArrowUp')) { throttle += 1; usedKeys = true; }
     if (k.has('KeyS') || k.has('ArrowDown')) { throttle -= 1; usedKeys = true; }
-    /* drift is SPACE or SHIFT: either Shift key is the same handbrake, so the
-       theme is under the player's left hand as well as their thumb */
-    if (k.has('Space') || k.has('ShiftLeft') || k.has('ShiftRight')) { hb = true; usedKeys = true; }
+    /* drift is SPACE alone: SHIFT is the power key now, so the handbrake
+       keeps its thumb key and the powers live under the little finger */
+    if (k.has('Space')) { hb = true; usedKeys = true; }
     this.look = 0;
     if (k.has('KeyQ')) this.look -= 1;
     if (k.has('KeyE')) this.look += 1;
@@ -66,7 +66,7 @@ export class Input {
     return { throttle: this.throttle, steer: this.steer, handbrake: this.handbrake };
   }
 
-  /** drop queued presses, e.g. F pressed on the title before the race starts */
+  /** drop queued presses, e.g. SHIFT pressed on the title before the race starts */
   forget(...codes: string[]) {
     for (const code of codes) this.keys.delete(code);
   }

@@ -32,6 +32,30 @@ export const FEATURES_DEFAULT_OFF = ['botguard', 'requests'];
 export const REQUEST_TEXT_MIN = 2;
 export const REQUEST_TEXT_MAX = 80;
 
+/** The owner's vote system: a vote weighs 2^(maps where you are rank 1),
+ *  capped at 32 for owning all five. The cap is a rule, not an observation —
+ *  a sixth circuit some day must not hand out 64. */
+export const VOTE_WEIGHT_CAP = 32;
+
+/* ---- the feature competition (temporary: delete this block at submission) -
+   The owner's announcement, enforced here rather than trusted from clients:
+   one wish each, three active votes each, a top-10 time on some map to vote
+   at all, and a hard stop. COMPETITION_END is the single source — the board
+   payload carries the string to the client, so the countdown pill and the
+   server's cutoff are the same moment. */
+export const COMPETITION_END = '2026-11-30T14:00:00+11:00'; // Monday 2pm AEDT
+const COMPETITION_END_MS = Date.parse(COMPETITION_END);
+export const REQUESTS_PER_USER = 1;
+export const VOTE_SLOTS = 3;      // a 4th active vote is refused
+export const VOTE_RANK_GATE = 10; // top-10 (inclusive) on any map to vote
+
+/** True once the competition is over: the board is read-only from then on.
+ *  The store's clock (Store.now) is overridable so tests can sit on either
+ *  side of the line without waiting for the real Monday. */
+export function competitionEnded(now = Date.now()) {
+  return now >= COMPETITION_END_MS;
+}
+
 /** Admin names come from SPRITE_ADMINS and/or server/data/admins.json,
  *  never from the client. The data folder is gitignored. */
 function loadAdminNames(dataPath) {
@@ -141,6 +165,14 @@ export class Store {
       requests: Array.isArray(parsed.requests) ? parsed.requests : [],
       features: readFeatures(parsed.features),
     };
+    // Votes used to be bare account ids; they are entries with a weight now.
+    // A db from before the rank system keeps every old vote at weight 1 —
+    // exactly what it counted for all those years.
+    for (const r of this.db.requests) {
+      r.votes = (Array.isArray(r.votes) ? r.votes : [])
+        .map((v) => (typeof v === 'string' ? { userId: v, weight: 1 } : v))
+        .filter((v) => v && typeof v.userId === 'string');
+    }
     // seed the lap history once from pre-history best times
     if (!Array.isArray(parsed.laps) && this.db.times.length > 0) {
       this.db.laps = this.db.times.map((t) => ({
@@ -262,6 +294,13 @@ export class Store {
 
   _userById(id) {
     return this.db.users.find((u) => u.id === id) ?? null;
+  }
+
+  /** The store's clock. Everything that asks "what time is it" about the
+   *  competition reads this, so a test can freeze it on either side of the
+   *  deadline; production never overrides it. */
+  now() {
+    return Date.now();
   }
 
   _userByName(username) {
@@ -554,9 +593,40 @@ export class Store {
   /* ---- the wishlist board (`requests`) ------------------------------------
      Temporary: the owner asked for a place where his players, online right
      now, can write down what they want and vote on each other's asks. Votes
-     are account ids, so one account is one vote per request and the same
+     are account entries, so one account is one vote per request and the same
      click takes it back — no counter to drift, no way to stuff the ballot
-     from a second tab. */
+     from a second tab. Each entry carries the weight the server computed
+     the moment it landed: the owner's system doubles a vote per map the
+     voter holds rank 1 on, so the board speaks with the fast crowd's voice
+     without shutting anyone else up. */
+
+  /** A request's score: the sum of its votes' weights. */
+  _requestVotes(request) {
+    let n = 0;
+    for (const v of request.votes) n += Number.isInteger(v.weight) && v.weight > 0 ? v.weight : 1;
+    return n;
+  }
+
+  /** How many maps this player is rank 1 on, read straight off the
+      leaderboard at the moment someone asks. Rank lost later re-prices the
+      next vote; it never rewrites one already cast. */
+  mapsOwnedBy(userId) {
+    const best = new Map(); // map -> its rank-1 time
+    for (const t of this.db.times) {
+      const cur = best.get(t.map);
+      if (!cur || t.ms < cur.ms) best.set(t.map, t);
+    }
+    let owned = 0;
+    for (const t of best.values()) if (t.userId === userId) owned++;
+    return owned;
+  }
+
+  /** This account's vote weight: 2^rank-1-maps, capped at VOTE_WEIGHT_CAP.
+      No maps owned — or an unknown account — is 1, exactly the vote the
+      board always counted. */
+  voteWeight(userId) {
+    return Math.min(VOTE_WEIGHT_CAP, 2 ** this.mapsOwnedBy(userId));
+  }
 
   /** The board in display order: most votes first, newest first inside a tie.
    *  Two wishes written in the same millisecond fall back to write order, so
@@ -566,18 +636,60 @@ export class Store {
     return this.db.requests
       .map((r, i) => ({ r, i }))
       .sort((a, b) =>
-        b.r.votes.length - a.r.votes.length
+        this._requestVotes(b.r) - this._requestVotes(a.r)
         || String(b.r.at).localeCompare(String(a.r.at))
         || b.i - a.i)
       .map(({ r }) => ({
         id: r.id, userId: r.userId, username: r.username, text: r.text, at: r.at,
-        votes: [...r.votes],
+        votes: r.votes.map((v) => ({ userId: v.userId, weight: v.weight })),
       }));
   }
 
+  /** This player's best rank across every map: 1 when they hold a map's top
+   *  time, 0 when no board has them at all. `times` keeps one best per player
+   *  per map, so their own rows are the only ones to look up. */
+  bestRankOf(userId) {
+    let best = 0;
+    for (const t of this.db.times) {
+      if (t.userId !== userId) continue;
+      let better = 0;
+      for (const o of this.db.times) if (o.map === t.map && o.ms < t.ms) better++;
+      const rank = better + 1;
+      if (best === 0 || rank < best) best = rank;
+    }
+    return best;
+  }
+
+  /** The competition's gate: a vote needs a top-10 time (rank 10 included) on
+   *  at least one map. Anyone signed in may still write a wish. */
+  voteEligible(userId) {
+    const rank = this.bestRankOf(userId);
+    return rank >= 1 && rank <= VOTE_RANK_GATE;
+  }
+
+  /** How many wishes this player's vote is currently sitting on. */
+  activeVotes(userId) {
+    let n = 0;
+    for (const r of this.db.requests) if (r.votes.some((v) => v.userId === userId)) n++;
+    return n;
+  }
+
   /** One player's ask. The text is normalised here, so every client renders
-   *  the same string and the db never holds a stray newline or tab. */
+   *  the same string and the db never holds a stray newline or tab.
+   *  Competition rules: one wish per account, and none after the deadline. */
   addRequest(user, text) {
+    if (competitionEnded(this.now())) {
+      throw new StoreError(
+        403, 'competition_ended',
+        'the competition ended Monday 2pm — the board is read-only now',
+      );
+    }
+    if (this.db.requests.some((r) => r.userId === user.id)) {
+      throw new StoreError(
+        409, 'one_request_per_user',
+        'one feature request each — yours is already on the board',
+      );
+    }
     const clean = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
     if (clean.length < REQUEST_TEXT_MIN || clean.length > REQUEST_TEXT_MAX) {
       throw new StoreError(
@@ -594,15 +706,60 @@ export class Store {
     return { ...request, votes: [] };
   }
 
-  /** Toggle this player's vote on one ask: in -> out, out -> in. */
-  voteRequest(user, id) {
+  /** Toggle this player's vote on one ask: in -> out, out -> in. The vote
+   *  lands with the weight the server computed at click time — `weight` is
+   *  the API layer's own math off the leaderboard, and absent it falls back
+   *  to this store's — and the same click takes the whole weight back out.
+   *  Competition rules: after the deadline the board is frozen (a vote taken
+   *  back would be a vote un-counted), a new vote needs a top-10 time on
+   *  some map, and the third slot is the last. */
+  voteRequest(user, id, weight) {
     const request = this.db.requests.find((r) => r.id === id);
     if (!request) throw new StoreError(404, 'not_found', 'no such request');
-    const at = request.votes.indexOf(user.id);
-    if (at === -1) request.votes.push(user.id);
+    if (competitionEnded(this.now())) {
+      throw new StoreError(
+        403, 'competition_ended',
+        'the competition ended Monday 2pm — the board is read-only now',
+      );
+    }
+    const at = request.votes.findIndex((v) => v.userId === user.id);
+    if (at === -1) {
+      if (!this.voteEligible(user.id)) {
+        throw new StoreError(
+          403, 'not_ranked',
+          'voting needs a top-10 time on any map — set one first',
+        );
+      }
+      if (this.activeVotes(user.id) >= VOTE_SLOTS) {
+        throw new StoreError(
+          409, 'vote_limit',
+          `vote for at most ${VOTE_SLOTS} features — take one back first`,
+        );
+      }
+    }
+    const w = Number.isInteger(weight) && weight > 0
+      ? Math.min(weight, VOTE_WEIGHT_CAP)
+      : this.voteWeight(user.id);
+    if (at === -1) request.votes.push({ userId: user.id, weight: w });
     else request.votes.splice(at, 1);
     this._scheduleSave();
-    return { id: request.id, votes: request.votes.length, voted: at === -1 };
+    return { id: request.id, votes: this._requestVotes(request), voted: at === -1 };
+  }
+
+  /** The one-time requests card: has this account already seen the board? */
+  hasRequestsSeen(userId) {
+    const user = this._userById(userId);
+    return !!user?.requestsSeen;
+  }
+
+  /** The one-time requests card: mark this account as having seen the board,
+   *  so the nudge never comes back. Idempotent by design — dismissing the
+   *  card twice is the normal case. */
+  markRequestsSeen(userId) {
+    const user = this._userById(userId);
+    if (!user || user.requestsSeen) return;
+    user.requestsSeen = true;
+    this._scheduleSave();
   }
 
   /** Admin only: take a wish off the board entirely. */

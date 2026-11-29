@@ -187,69 +187,134 @@ export function createWormAimRing(radius = 22): WormAimRing {
   };
 }
 
-/**
- * The departure/arrival dust burst used at the two ends of a placement: a rising, expanding
- * column of sand puffs. Allocation-free after construction; caller ticks it with dt.
- */
-export class WormDustBurst {
-  readonly group = new THREE.Group();
-  private parts: { mesh: THREE.Mesh; ang: number; r0: number; vy: number; size: number }[] = [];
-  private mat: THREE.MeshBasicMaterial;
-  private tex: THREE.CanvasTexture;
-  private life = 0;
-  private readonly max = 0.5;
+/** The radial ground glow the car and ghost power rigs share: 64×64, nearest. */
+export function glowTexture(): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const g = cv.getContext('2d')!;
+  const grd = g.createRadialGradient(32, 32, 3, 32, 32, 31);
+  grd.addColorStop(0, 'rgba(255,255,255,0.95)');
+  grd.addColorStop(0.45, 'rgba(255,255,255,0.35)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
-  constructor(count = 14) {
-    this.tex = dustTexture(16);
-    this.mat = new THREE.MeshBasicMaterial({
-      map: this.tex, color: DUST.sand, transparent: true, opacity: 0,
-      depthWrite: false, toneMapped: false,
-    });
-    // one shared quad: 12 triangles of billboard would alias into teeth at 360p
-    const puffGeo = new THREE.PlaneGeometry(1, 1);
-    for (let i = 0; i < count; i++) {
-      const mesh = new THREE.Mesh(puffGeo, this.mat);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.renderOrder = 6;
-      mesh.visible = false;
-      this.group.add(mesh);
-      const ang = (i / count) * Math.PI * 2 + (i % 3) * 0.31;
-      this.parts.push({ mesh, ang, r0: 0.5 + (i % 4) * 0.22, vy: 0.25 + (i % 5) * 0.09, size: 1.1 + (i % 3) * 0.45 });
+/** Local-space pixel lightning: six jagged arcs from roof to ground, written
+ *  into `segs` (30 boxes, 6 arcs × 5 segments). Shared by the car and ghost rigs. */
+export function writeBolts(segs: THREE.Mesh[], t: number) {
+  const up = new THREE.Vector3(1, 0, 0);
+  const a = new THREE.Vector3(), b = new THREE.Vector3();
+  let n = 0;
+  for (let bolt = 0; bolt < 6; bolt++) {
+    const a0 = (bolt / 6) * Math.PI * 2 + t * 0.7;
+    let px = Math.cos(a0) * 2.2;
+    let pz = Math.sin(a0) * 2.2;
+    let py = 1.42;
+    for (let s = 0; s < 5; s++) {
+      const f = (s + 1) / 5;
+      const ang = a0 + f * 0.40;
+      const nx = Math.cos(ang) * (2.2 + f * 0.65) + (Math.random() - 0.5) * 0.55;
+      const nz = Math.sin(ang) * (2.2 + f * 0.65) + (Math.random() - 0.5) * 0.55;
+      const ny = 1.42 * (1 - f) + 0.05 * f;
+      a.set(px, py, pz);
+      b.set(nx, ny, nz);
+      const dir = b.clone().sub(a);
+      const len = dir.length() || 0.001;
+      const seg = segs[n++];
+      seg.position.copy(a).addScaledVector(dir, 0.5);
+      seg.scale.set(len, 0.14, 0.14);
+      seg.quaternion.setFromUnitVectors(up, dir.normalize());
+      seg.visible = true;
+      px = nx; py = ny; pz = nz;
     }
-    this.group.visible = false;
-  }
-
-  /** Fire at a landing spot; `hot` is the brighter arrival flavour. */
-  burst(x: number, z: number, hot = false) {
-    this.group.visible = true;
-    this.life = this.max;
-    this.mat.color.setHex(hot ? DUST.hot : DUST.sand);
-    this.mat.opacity = hot ? 0.9 : 0.75;
-    this.group.position.set(x, 0, z);
-    for (const p of this.parts) p.mesh.visible = true;
-  }
-
-  update(dt: number) {
-    if (this.life <= 0) return;
-    this.life -= dt;
-    const k = Math.max(0, this.life) / this.max;
-    this.mat.opacity = 0.85 * k;
-    const s = 1 + (1 - k) * 1.6;
-    for (const p of this.parts) {
-      const m = p.mesh;
-      m.scale.setScalar(p.size * s);
-      m.position.set(Math.cos(p.ang) * (p.r0 + (1 - k) * 1.8), p.vy * (1 - k) + 0.08, Math.sin(p.ang) * (p.r0 + (1 - k) * 1.8));
-    }
-    if (this.life <= 0) {
-      this.group.visible = false;
-      for (const p of this.parts) p.mesh.visible = false;
-    }
-  }
-
-  dispose() {
-    this.group.removeFromParent();
-    this.mat.dispose();
-    this.tex.dispose();
-    this.parts[0]?.mesh.geometry.dispose();
   }
 }
+
+/** The power rig the player's car and the ghost wear identically: ground ring,
+ *  blink arrival burst, point light, pixel lightning, orbiting pearls. */
+export interface PowerFxRig {
+  ring: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  arrival: THREE.Mesh;
+  arrivalMat: THREE.MeshBasicMaterial;
+  light: THREE.PointLight;
+  boltMat: THREE.MeshBasicMaterial;
+  bolts: THREE.Group;
+  boltSegs: THREE.Mesh[];
+  orbMat: THREE.MeshBasicMaterial;
+  orbs: THREE.Group;
+  orbMeshes: THREE.Mesh[];
+}
+
+/** Build the rig onto `parent` in the power's colour. Both callers then drive it
+ *  from their own update loop; only the tuning constants differ between them. */
+export function buildPowerFx(parent: THREE.Object3D, color: number): PowerFxRig {
+  const tex = glowTexture();
+
+  const ringMat = new THREE.MeshBasicMaterial({
+    map: tex, color, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+  });
+  const ring = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), ringMat);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.03;
+  ring.renderOrder = 2;
+  parent.add(ring);
+
+  // the blink arrival burst: a bright disc that only the flash lights up
+  const arrivalMat = new THREE.MeshBasicMaterial({
+    map: tex, color, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+  });
+  const arrival = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), arrivalMat);
+  arrival.rotation.x = -Math.PI / 2;
+  arrival.position.y = 0.06;
+  arrival.renderOrder = 4;
+  arrival.visible = false;
+  parent.add(arrival);
+
+  const light = new THREE.PointLight(color, 0, 15, 2);
+  light.position.set(0, 0.9, 0);
+  parent.add(light);
+
+  const boltMat = new THREE.MeshBasicMaterial({
+    color: 0xfff08a, transparent: true, opacity: 0.95,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+  });
+  const boltGeo = new THREE.BoxGeometry(1, 0.14, 0.14);
+  const bolts = new THREE.Group();
+  const boltSegs: THREE.Mesh[] = [];
+  for (let i = 0; i < 6 * 5; i++) {
+    const seg = new THREE.Mesh(boltGeo, boltMat);
+    seg.visible = false;
+    seg.frustumCulled = false;
+    boltSegs.push(seg);
+    bolts.add(seg);
+  }
+  bolts.visible = false;
+  parent.add(bolts);
+
+  const orbMat = new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity: 0.9,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+  });
+  const orbs = new THREE.Group();
+  const orbMeshes: THREE.Mesh[] = [];
+  for (let i = 0; i < 6; i++) {
+    const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.21, 0), orbMat);
+    orb.visible = false;
+    orbMeshes.push(orb);
+    orbs.add(orb);
+  }
+  orbs.visible = false;
+  parent.add(orbs);
+
+  return { ring, ringMat, arrival, arrivalMat, light, boltMat, bolts, boltSegs, orbMat, orbs, orbMeshes };
+}
+

@@ -4,7 +4,7 @@ After=network.target
 
 [Service]
 Type=simple
-Environment=SPRITE_PORT=8792
+Environment=SPRITE_API_PORT=8792
 ExecStart=/home/lucasian/.local/share/mise/installs/node/latest/bin/node /home/lucasian/Work/sprite-drift-dev/server/api.mjs
 WorkingDirectory=/home/lucasian/Work/sprite-drift-dev
 Restart=always

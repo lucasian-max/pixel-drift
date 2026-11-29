@@ -12,7 +12,7 @@ import { CAR_NAMES } from './carModel';
 import { carStatRows } from './carStats';
 import { CAR_POWERS, powerColour } from './powers';
 import { Input } from './input';
-import { PixelUI } from './pixelui';
+import { PixelUI, mapAccent } from './pixelui';
 import { loadSheet, shadowPatch } from './stack';
 import { Sound } from './sound';
 import { account } from './account';
@@ -236,6 +236,10 @@ const wishlist = (() => {
 #wish-head::before { content: ''; width: 0.25em; height: 1em; background: #e0513f; }
 #wish-title { margin: 0; font-size: 1em; font-weight: 700; letter-spacing: 0.3em;
   color: #f2eee1; }
+#wish-weight { margin-left: auto; align-self: center; font-size: 0.72em;
+  font-weight: 700; letter-spacing: 0.1em; }
+#wish-hint { margin: 0 0 0.6em; font-size: 0.68em;
+  color: rgba(242,238,225,0.45); letter-spacing: 0.08em; }
 #wish-close { margin-left: auto; font: inherit; font-size: 0.75em; padding: 0.35em 0.6em;
   cursor: pointer; color: #f2eee1; background: #1c2026;
   border: 2px solid rgba(242,238,225,0.55); }
@@ -290,8 +294,10 @@ const wishlist = (() => {
     <div id="wish-board">
       <div id="wish-head">
         <h2 id="wish-title">WISHLIST</h2>
+        <span id="wish-weight" hidden></span>
         <button type="button" id="wish-close">CLOSE</button>
       </div>
+      <p id="wish-hint">RANK 1 ON A MAP DOUBLES YOUR VOTE</p>
       <ul id="wish-list"></ul>
       <p id="wish-empty" class="wish-note">NO WISHES YET — WRITE THE FIRST ONE</p>
       <form id="wish-form" novalidate>
@@ -306,6 +312,8 @@ const wishlist = (() => {
 
   const listEl = overlay.querySelector<HTMLElement>('#wish-list')!;
   const emptyEl = overlay.querySelector<HTMLElement>('#wish-empty')!;
+  const weightEl = overlay.querySelector<HTMLElement>('#wish-weight')!;
+  const hintEl = overlay.querySelector<HTMLElement>('#wish-hint')!;
   const formEl = overlay.querySelector<HTMLFormElement>('#wish-form')!;
   const inputEl = overlay.querySelector<HTMLInputElement>('#wish-input')!;
   const sendEl = overlay.querySelector<HTMLButtonElement>('#wish-send')!;
@@ -315,6 +323,16 @@ const wishlist = (() => {
 
   const isOpen = () => overlay.classList.contains('open');
   const say = (text: string) => { statusEl.textContent = text.toUpperCase(); };
+
+  /* the competition's numbers as the last payload stated them (temporary:
+     delete at submission together with the title card). `canVote` is the
+     server's top-10 gate for this account, `maxVotes` the three slots,
+     `ended` the frozen board after the deadline — the rows gray on them
+     instead of letting a click hit a refusal. */
+  let canVote = false;
+  let maxVotes = 3;
+  let ended = false;
+
   const rescale = () => {
     overlay.style.fontSize = `${Math.max(8, (8 * innerHeight) / 360)}px`;
   };
@@ -329,8 +347,14 @@ const wishlist = (() => {
     vote.type = 'button';
     vote.className = item.voted ? 'wish-vote on' : 'wish-vote';
     vote.dataset.id = item.id;
-    vote.disabled = !signedIn;
-    vote.title = signedIn ? 'vote for this' : 'sign in to vote';
+    const locked = !signedIn || ended || (signedIn && !canVote);
+    vote.disabled = locked;
+    vote.dataset.locked = locked ? '1' : '0';
+    vote.title = !signedIn ? 'sign in to vote'
+      : ended ? 'the competition has ended'
+      : !canVote ? 'top 10 on any map to vote'
+      : item.voted ? 'take your vote back'
+      : 'vote for this';
     vote.setAttribute('aria-pressed', item.voted ? 'true' : 'false');
     const caret = document.createElement('span');
     caret.textContent = '^';
@@ -362,12 +386,46 @@ const wishlist = (() => {
     return li;
   }
 
+  /** the votes this account has on the board, read off the rows' own state —
+      after a toggle the payload is stale but the rows are not. Grays the
+      chips that would only hit the server's three-slot refusal. */
+  function syncVotes() {
+    const buttons = [...listEl.querySelectorAll<HTMLButtonElement>('.wish-vote')];
+    const used = buttons.filter((b) => b.getAttribute('aria-pressed') === 'true').length;
+    for (const b of buttons) {
+      if (b.dataset.locked === '1') continue;
+      const voted = b.getAttribute('aria-pressed') === 'true';
+      b.disabled = !voted && used >= maxVotes;
+      b.title = b.disabled ? 'vote for up to three — take one back first'
+        : voted ? 'take your vote back'
+        : 'vote for this';
+    }
+  }
+
   function render(board: WishBoard, signedIn: boolean) {
+    // the competition's numbers, so the rows gray instead of refusing blind
+    canVote = board.canVote === true;
+    maxVotes = board.maxVotes ?? 3;
+    ended = !!board.endsAt && Date.parse(board.endsAt) <= Date.now();
     listEl.replaceChildren(...board.requests.map((r) => row(r, signedIn)));
+    syncVotes();
     const posting = signedIn && board.enabled;
     emptyEl.hidden = board.requests.length > 0 || !board.enabled;
     formEl.hidden = !posting;
     signinEl.hidden = signedIn || !board.enabled;
+    sendEl.disabled = ended;              // the server would refuse it anyway
+    // the rules, said out loud: the deadline state, the top-10 gate, or the
+    // owner's rank system for the ones the leaderboard already doubled
+    hintEl.hidden = !board.enabled;
+    hintEl.textContent = ended
+      ? 'THE COMPETITION HAS ENDED — THE BOARD IS READ-ONLY'
+      : signedIn && !canVote
+        ? 'TOP 10 ON ANY MAP TO VOTE'
+        : 'ONE REQUEST EACH · VOTE FOR UP TO THREE · RANK 1 DOUBLES YOUR VOTE';
+    const mult = board.weight ?? 1;
+    weightEl.hidden = !(signedIn && board.enabled && mult > 1);
+    weightEl.textContent = `YOUR VOTE: ${mult}X`;
+    weightEl.style.color = mapAccent(account.map);
     if (!board.enabled) {
       say('the wishlist is closed');
       listEl.replaceChildren();
@@ -389,13 +447,17 @@ const wishlist = (() => {
     if (!id || button.disabled) return;
     button.disabled = true;
     const r = await account.voteRequest(id);
-    button.disabled = false;
-    if (!r.ok) { say(r.error ?? 'vote failed'); return; }
+    if (!r.ok) {
+      say(r.error ?? 'vote failed');       // the rule, in the board's voice
+      syncVotes();                         // a refused vote must not un-gray a full slot
+      return;
+    }
     say('');
     button.classList.toggle('on', r.voted === true);
     button.setAttribute('aria-pressed', r.voted ? 'true' : 'false');
     const count = button.querySelector('.count');
     if (count) count.textContent = String(r.votes ?? 0);
+    syncVotes();                           // a filled or freed slot regrays the rest
   }
 
   /** admin only: strike a wish, then pull the board fresh */
@@ -546,6 +608,7 @@ const garageClip = (() => {
 })();
 
 async function boot() {
+  ((globalThis as any).__boot ??= {})['m:boot'] = Math.round(performance.now());
   const params = new URLSearchParams(location.search);
   /* gated features: public on the server, or always on for an admin session */
   const devOn = (name: string) =>
@@ -592,6 +655,7 @@ async function boot() {
   const mapId = MAPS.some((m) => m.id === wantedMap) ? wantedMap! : 'coast';
   const sessionReady = account.refresh(mapId);   // session + this map's leaderboard
   const world = await buildWorld(scene, mapId);
+  ((globalThis as any).__boot ??= {})['m:world'] = Math.round(performance.now());
   scene.background = new THREE.Color(world.sky);
   const mapIndex = Math.max(0, MAPS.findIndex((m) => m.id === mapId));
   const overview = params.has('overview');
@@ -602,6 +666,7 @@ async function boot() {
   };
   setGantryBanner(false);
   const car = await new Car().init(world);
+  ((globalThis as any).__boot ??= {})['m:car'] = Math.round(performance.now());
   // ?car=N stays for previews and probes; otherwise the player's DEFAULT CAR
   // from SETTINGS is what they start on (PEARL GT until they pick one).
   let defaultCar = 0;
@@ -711,12 +776,19 @@ async function boot() {
   addEventListener('resize', () => { resize(); ui.resize(); });
   resize();
   const ui = new PixelUI(uiCanvas, world.minimapPath, world.start);
+  ((globalThis as any).__boot ??= {})['m:ui'] = Math.round(performance.now());
   /* the constructor's resize cleared the boot curtain: repaint the field at its
      new size and arm the reveal — the first frame opens the chequers off the
      finished world */
   if (covered) { PixelUI.checkerField(uiCanvas); ui.startCovered(); window.clearTimeout(curtainTimer); }
   const sound = new Sound();   // two voices: the engine and the powers
+  /* an autostarted race (?skip, ?demo) has no user gesture, so its audio
+     context sits suspended until the player's first key or click wakes it */
+  const wakeAudio = () => sound.wake();
+  window.addEventListener('pointerdown', wakeAudio);
+  window.addEventListener('keydown', wakeAudio);
   car.onImpact = (s: number) => {
+    sound.impact(s);
     recorder.noteEvent('impact', { strength: s, x: car.x, z: car.z });
   };
   let running = false;
@@ -725,7 +797,7 @@ async function boot() {
   const begin = () => {
     if (running) return;
     // never carry a queued F/C/V/X/R press or a stored boost into a new run
-    input.forget('KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
+    input.forget('ShiftLeft', 'ShiftRight', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
     input.consumeReset();
     input.paused = false;
     car.powerTime = 0;
@@ -742,6 +814,7 @@ async function boot() {
     camYaw = car.heading;
     setGantryBanner(true);
     adminPanel = false;
+    contestUp = false;   // the card is title furniture; it never rides into a race
     recorder.beginLap({ ...lapInfo(), launch: true });
     sound.start();
   };
@@ -768,6 +841,18 @@ async function boot() {
   let garage = false;
   let powerInfo = false;
   let settings = false;
+  /* the feature-competition card (temporary: delete this whole block at
+     submission): the owner's announcement, raised once per browser session
+     while the competition is live — guests too — and dismissed by X,
+     click-away, Escape or starting a run. The countdown box on the title's
+     right side stays up regardless. `contestEndsMs` is the server's one
+     deadline constant, carried by the board payload, so the box and the
+     cutoff are the same moment. */
+  let contestUp = false;
+  let contestEndsMs = 0;
+  const closeContest = () => {
+    contestUp = false;
+  };
   /* the full-board modal: one circuit per page so names never truncate, with
      tabs (or A/D) flipping pages and the wheel scrolling the page's rows.
      Data is fetched fresh on open; a stale copy is fine until it lands. */
@@ -856,7 +941,7 @@ async function boot() {
       car.groundY = 0.24;
       car.tilt.rotation.x = 0;
       car.trackIndex = 0;
-      input.forget('KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
+      input.forget('ShiftLeft', 'ShiftRight', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
       input.consumeReset();
       car.group.position.set(car.x, 0.24, car.z);
       car.group.rotation.y = car.heading;
@@ -933,7 +1018,7 @@ async function boot() {
       car.groundY = 0;
       car.tilt.rotation.x = 0;
       car.trackIndex = 0;
-      input.forget('KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
+      input.forget('ShiftLeft', 'ShiftRight', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
       input.consumeReset();
       car.group.position.set(car.x, 0, car.z);
       car.group.rotation.y = car.heading;
@@ -968,6 +1053,18 @@ async function boot() {
     }
     else if (a === 'requests') {
       // the temporary wishlist: the server's own dispatch, not a game feature
+      powerInfo = false;
+      settings = false;
+      fullBoardOpen = false;
+      wishlist.open();
+    }
+    else if (a === 'contest-close') {
+      // the card's own X: dismiss for this visit
+      closeContest();
+    }
+    else if (a === 'contest-write') {
+      // the competition card's way in: straight to the board, pen in hand
+      closeContest();
       powerInfo = false;
       settings = false;
       fullBoardOpen = false;
@@ -1067,6 +1164,9 @@ async function boot() {
   addEventListener('pointerdown', (e) => {
     if (loginForm.isOpen() || wishlist.isOpen()) return;
     const hit = ui.hit(e.clientX, e.clientY);
+    // the competition card is non-modal: a click anywhere that is not one of
+    // its own two buttons is a click-away dismissal
+    if (contestUp && hit !== 'contest-write' && hit !== 'contest-close') closeContest();
     if (!hit) return;
     if (running) {                 // mid-race the only wired chip is the menu
       if (hit === 'menu') backToTitle();
@@ -1078,6 +1178,8 @@ async function boot() {
     if (loginForm.isOpen() || wishlist.isOpen()) return;   // the overlay owns its keys
     /* session keys are single-shot: key auto-repeat would storm them */
     const fresh = !e.repeat;
+    // the competition card steps out of the way on Escape, title keys live on
+    if (fresh && e.code === 'Escape' && contestUp) { closeContest(); return; }
     /* pause is handled here rather than in Input so a held key cannot toggle it on
        every repeat and the wrap is checked before the state flips: Esc closes the
        wrap, P pauses it, and a pause already on outranks the wrap either way */
@@ -1299,7 +1401,7 @@ async function boot() {
     input.look = 0;                     // a held look key would drag the title view
     chase = false;
     acc = 0;
-    input.forget('KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
+    input.forget('ShiftLeft', 'ShiftRight', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
     tweenView(overview ? 96 : 14);
     void account.refresh(mapId);        // fresh board, like boot
   };
@@ -1383,6 +1485,8 @@ async function boot() {
 
   const frame = () => {
     requestAnimationFrame(frame);
+    const bt = (globalThis as any).__boot;
+    if (bt && !bt['m:frame']) bt['m:frame'] = Math.round(performance.now());
     const now = performance.now() / 1000;
     const dt = Math.min(0.05, now - last);
     last = now;
@@ -1431,7 +1535,7 @@ async function boot() {
         car.group.position.set(car.x, 0.24, car.z);
       } else if (car.aiming) {
         /* the wrap is open: the sim freezes while the aim disc tracks the pointer */
-        input.forget('KeyF', 'KeyV', 'KeyX', 'KeyR');
+        input.forget('ShiftLeft', 'ShiftRight', 'KeyV', 'KeyX', 'KeyR');
         aimUI.place(car.x, car.z, car.heading);
         aimUI.marker(aimPoint.x, aimPoint.z);
         aimUI.show(true);
@@ -1451,7 +1555,7 @@ async function boot() {
           });
         }
         if (devFrozen) acc = 0;   // a stepped frame leaves no remainder behind
-        if (input.consumeKey('KeyF') && running) {
+        if ((input.consumeKey('ShiftLeft') || input.consumeKey('ShiftRight')) && running) {
           const fired = car.activatePower(world);
           if (fired) sound.power(car.power.name);   // every power has a voice
           if (fired && !car.power.aim) {
@@ -1728,6 +1832,13 @@ async function boot() {
         };
       })(),
       board: boardOn,
+      /* the feature-competition card (temporary: delete at submission):
+         present means show, and only while the deadline is still ahead */
+      /* `contest` is the competition being live: the countdown box draws on it
+         whether or not the card is up. `contestCard` is the card itself, raised
+         once per session — after that the box on the right carries it. */
+      contest: contestEndsMs > Date.now() ? { endsAt: contestEndsMs } : undefined,
+      contestCard: contestUp && contestEndsMs > Date.now(),
       fullBoard: fullBoardOpen ? {
         maps: MAPS.map((m) => ({
           id: m.id,
@@ -1751,7 +1862,27 @@ async function boot() {
     sound.update(car, controls.throttle, input.paused || devFrozen);
   };
   frame();
-  void sessionReady.then(() => { if (account.user) flushLaps(); });
+  void sessionReady.then(async () => {
+    if (account.user) flushLaps();
+    /* the feature-competition card: every title load while the competition
+       is live — guests see it too. The board payload carries the server's
+       one deadline constant; after it passes the card never shows. */
+    const board = await account.fetchRequests();
+    const endsAt = board?.enabled && board.endsAt ? Date.parse(board.endsAt) : NaN;
+    if (Number.isFinite(endsAt) && endsAt > Date.now() && !running) {
+      contestEndsMs = endsAt;
+      /* once per browser session: switching maps is a fresh page load, and the
+         card must not come back with it — only this session's first entry
+         raises the card. After that the countdown box on the right carries
+         the deadline until it passes. */
+      let seen = false;
+      try {
+        seen = sessionStorage.getItem('sprite-drift:contest-seen') === '1';
+        sessionStorage.setItem('sprite-drift:contest-seen', '1');
+      } catch { seen = false; }   // storage refused: the card shows anyway
+      contestUp = !seen;
+    }
+  });
 
   (window as unknown as { game: unknown }).game = {
     car, world, camera, renderer, scene, account, recorder, ui, sound,
