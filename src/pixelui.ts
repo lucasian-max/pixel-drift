@@ -505,13 +505,16 @@ export class PixelUI {
 
     /* crossing between the title and the race is a change of screen, not a
        fade: the checker wipe runs out and the entrance replays behind it.
+       The garage is the same crossing: without the wipe, the flat band
+       paints a beat before the studio camera finishes its dolly and the
+       screen reads as the pixel UI alone on cream, the car arriving late.
        A wipe the boot curtain already armed is never overridden */
-    if (state.started !== this.wasStarted && this.wipeAt < 0) {
+    if ((state.started !== this.wasStarted || !!state.garage !== this.wasGarage) && this.wipeAt < 0) {
       this.wipeAt = time;
       this.menuOpen = false;
       this.titleAt = -1;
-      this.wasStarted = state.started;
     }
+    if (state.started !== this.wasStarted) this.wasStarted = state.started;
     if (!!state.garage !== this.wasGarage) {
       this.titleAt = -1;
       this.wasGarage = !!state.garage;
