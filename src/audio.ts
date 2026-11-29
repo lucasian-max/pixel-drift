@@ -164,10 +164,10 @@ export interface EngineVoice {
 const PEARL_ENGINE: EngineVoice = {
   idle: 1000, redline: 7800,
   character: {
-    intake: 1.18, intakeHz: 190, cutoffHz: 180, knock: 0.15,
+    intake: 1.18, intakeHz: 40, cutoffHz: 180, knock: 0.15,
     limiter: { wave: 'sine', hz: 17, depth: 0.20 },
     turbo: null,
-    high: { order: 12, type: 'sine', gain: 0.035, from: 0.78, bloom: 0.16 },
+    high: { order: 12, type: 'sine', gain: 0.024, from: 0.78, bloom: 0.16 },
     lift: 0,
     scrub: { hz: 40, q: 0.18, level: 0.92 },
     thud: { hz: 1.0, level: 1.0 },
@@ -178,6 +178,7 @@ const PEARL_ENGINE: EngineVoice = {
     { url: '/engines/pearl-1452.ogg', revs: 1452 },
     { url: '/engines/pearl-2226.ogg', revs: 2226 },
     { url: '/engines/pearl-3935.ogg', revs: 3935 },
+    { url: '/engines/pearl-5258.ogg', revs: 5258 },
   ],
 };
 
@@ -221,10 +222,10 @@ const GROUPB_ENGINE: EngineVoice = {
 const DUNE_ENGINE: EngineVoice = {
   idle: 750, redline: 5800,
   character: {
-    intake: 1.05, intakeHz: -150, cutoffHz: -140, knock: 1.4,
+    intake: 1.05, intakeHz: -260, cutoffHz: -140, knock: 1.4,
     limiter: { wave: 'square', hz: 22, depth: 0.34 },
     turbo: null,
-    high: { order: 11.3, type: 'sine', gain: 0.05, from: 0.5, bloom: 0.05 },
+    high: { order: 11.3, type: 'sine', gain: 0.034, from: 0.5, bloom: 0.05 },
     lift: 0.35,
     scrub: { hz: -75, q: -0.1, level: 1.05 },
     thud: { hz: 0.72, level: 1.22 },
