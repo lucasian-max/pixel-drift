@@ -607,7 +607,9 @@ const garageClip = (() => {
 })();
 
 async function boot() {
-  ((globalThis as any).__boot ??= {})['m:boot'] = Math.round(performance.now());
+  /* the shadow sheet is needed only after the world exists, but its fetch and
+     decode are free to happen while the world builds */
+  const shadowReady = loadSheet('/sprites/shadow.png');
   const params = new URLSearchParams(location.search);
   /* gated features: public on the server, or always on for an admin session */
   const devOn = (name: string) =>
@@ -654,7 +656,6 @@ async function boot() {
   const mapId = MAPS.some((m) => m.id === wantedMap) ? wantedMap! : 'coast';
   const sessionReady = account.refresh(mapId);   // session + this map's leaderboard
   const world = await buildWorld(scene, mapId);
-  ((globalThis as any).__boot ??= {})['m:world'] = Math.round(performance.now());
   scene.background = new THREE.Color(world.sky);
   const mapIndex = Math.max(0, MAPS.findIndex((m) => m.id === mapId));
   const overview = params.has('overview');
@@ -665,7 +666,6 @@ async function boot() {
   };
   setGantryBanner(false);
   const car = await new Car().init(world);
-  ((globalThis as any).__boot ??= {})['m:car'] = Math.round(performance.now());
   // ?car=N stays for previews and probes; otherwise the player's DEFAULT CAR
   // from SETTINGS is what they start on (PEARL GT until they pick one).
   let defaultCar = 0;
@@ -725,7 +725,7 @@ async function boot() {
     input: input.device,
   }) as const;
 
-  const shadowTex = await loadSheet('/sprites/shadow.png');
+  const shadowTex = await shadowReady;
   const carShadow = shadowPatch(shadowTex, [{ x: 0, z: 0, rot: 0, scale: 1 }], 2.7);
   (carShadow.material as THREE.MeshBasicMaterial).opacity = 0.5;
   scene.add(carShadow);
@@ -775,7 +775,6 @@ async function boot() {
   addEventListener('resize', () => { resize(); ui.resize(); });
   resize();
   const ui = new PixelUI(uiCanvas, world.minimapPath, world.start);
-  ((globalThis as any).__boot ??= {})['m:ui'] = Math.round(performance.now());
   /* the constructor's resize cleared the boot curtain: repaint the field at its
      new size and arm the reveal — the first frame opens the chequers off the
      finished world */
@@ -1450,8 +1449,6 @@ async function boot() {
 
   const frame = () => {
     requestAnimationFrame(frame);
-    const bt = (globalThis as any).__boot;
-    if (bt && !bt['m:frame']) bt['m:frame'] = Math.round(performance.now());
     const now = performance.now() / 1000;
     const dt = Math.min(0.05, now - last);
     last = now;
