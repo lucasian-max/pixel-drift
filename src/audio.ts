@@ -181,14 +181,14 @@ const PEARL_ENGINE: EngineVoice = {
   ],
 };
 
-/* GROUP B — the rally grumble: a Toyota Corolla rally car's exhaust, recorded
-   from the seat of a real stage car, and it stops early because a Group B
-   engine is all midrange. The top rung is the mid pull pitched up: the take
-   is a live stage, and nobody holds a steady scream. The turbo is the
-   identity on top: a narrow whistle that needs half a second of throttle to
-   spool, a wastegate bark when it shuts, and a few dry anti-lag ticks behind
-   it. The limiter here is a hard cut, because a Group B car is not polite
-   about it. */
+/* GROUP B — the rally grumble: a Toyota Corolla rally car outside, idling
+   and free-revving on its own exhaust — the close, dry bark a stage car
+   makes between stages, not the distant seat-of-the-pants take. The top
+   rungs are the big blip pitched up, because nobody holds a stage car at a
+   steady scream. The turbo is the identity on top: a narrow whistle that
+   needs half a second of throttle to spool, a wastegate bark when it shuts,
+   and a few dry anti-lag ticks behind it. The limiter here is a hard cut,
+   because a Group B car is not polite about it. */
 const GROUPB_ENGINE: EngineVoice = {
   idle: 850, redline: 6600,
   character: {
@@ -202,9 +202,10 @@ const GROUPB_ENGINE: EngineVoice = {
   },
   samples: [
     { url: '/engines/groupb-850.ogg', revs: 850 },
-    { url: '/engines/groupb-1062.ogg', revs: 1062 },
-    { url: '/engines/groupb-3442.ogg', revs: 3442 },
-    { url: '/engines/groupb-4632.ogg', revs: 4632 },
+    { url: '/engines/groupb-948.ogg', revs: 1013 },
+    { url: '/engines/groupb-1700.ogg', revs: 1700 },
+    { url: '/engines/groupb-2485.ogg', revs: 2485 },
+    { url: '/engines/groupb-3596.ogg', revs: 3596 },
   ],
 };
 

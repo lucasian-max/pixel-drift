@@ -734,7 +734,9 @@ test('the engine loops ship: every layer is a real ogg, credited to its source',
     for (const s of v.samples) {
       const bytes = fs.readFileSync(new URL(`../public${s.url}`, import.meta.url));
       assert.equal(bytes.subarray(0, 4).toString('latin1'), 'OggS', `${s.url} is not an ogg`);
-      assert.ok(bytes.length > 10_000, `${s.url} is only ${bytes.length} bytes`);
+      // a free-rev blip only holds steady for half a second, so its loop can
+      // be small — the floor guards a truncated download, not loop length
+      assert.ok(bytes.length > 5_000, `${s.url} is only ${bytes.length} bytes`);
       assert.ok(bytes.length < 200_000, `${s.url} is too heavy for a game loop`);
       assert.ok(credits.includes(s.url.replace('/engines/', '')), `${s.url} is not in the engine credits`);
     }

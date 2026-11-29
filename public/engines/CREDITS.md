@@ -13,7 +13,7 @@ for use in commercial and non-commercial projects. The recordings used here:
 | Loops | Source recording | Library | Bundle |
 | --- | --- | --- | --- |
 | `pearl-1000.ogg`, `pearl-1032.ogg`, `pearl-1452.ogg`, `pearl-2226.ogg`, `pearl-3935.ogg` | Porsche 911 SC 1981, onboard driving at constant rpms, exhaust mics | Pole Position Production — Porsche 911 SC 1981 | GDC bundle archive |
-| `groupb-850.ogg`, `groupb-1062.ogg`, `groupb-3442.ogg`, `groupb-4632.ogg` | Toyota Corolla 1998 rally car, onboard exhaust, fast drive | Pole Position — Toyota Corolla 1998 Rally car | GDC 2020 |
+| `groupb-850.ogg`, `groupb-948.ogg`, `groupb-1700.ogg`, `groupb-2485.ogg`, `groupb-3596.ogg` | Toyota Corolla 1998 rally car, exterior: start, idle, free-rev blips | Pole Position — Toyota Corolla 1998 Rally car | GDC 2020 |
 | `dune-750.ogg`, `dune-1159.ogg`, `dune-2523.ogg`, `dune-2830.ogg`, `dune-4261.ogg` | Plymouth Hemi Cuda 1971, onboard engine: startup, idle blips, steady rpms, constant rpms | Pole Position Production — Plymouth Hemi Cuda 1971 | GDC bundle archive |
 
 Credit is given here although the licence does not require it, because the
