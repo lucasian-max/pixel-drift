@@ -37,6 +37,25 @@ export const REQUEST_TEXT_MAX = 80;
  *  a sixth circuit some day must not hand out 64. */
 export const VOTE_WEIGHT_CAP = 32;
 
+/* ---- the feature competition (temporary: delete this block at submission) -
+   The owner's announcement, enforced here rather than trusted from clients:
+   one wish each, three active votes each, a top-10 time on some map to vote
+   at all, and a hard stop. COMPETITION_END is the single source — the board
+   payload carries the string to the client, so the countdown pill and the
+   server's cutoff are the same moment. */
+export const COMPETITION_END = '2026-11-30T14:00:00+11:00'; // Monday 2pm AEDT
+const COMPETITION_END_MS = Date.parse(COMPETITION_END);
+export const REQUESTS_PER_USER = 1;
+export const VOTE_SLOTS = 3;      // a 4th active vote is refused
+export const VOTE_RANK_GATE = 10; // top-10 (inclusive) on any map to vote
+
+/** True once the competition is over: the board is read-only from then on.
+ *  The store's clock (Store.now) is overridable so tests can sit on either
+ *  side of the line without waiting for the real Monday. */
+export function competitionEnded(now = Date.now()) {
+  return now >= COMPETITION_END_MS;
+}
+
 /** Admin names come from SPRITE_ADMINS and/or server/data/admins.json,
  *  never from the client. The data folder is gitignored. */
 function loadAdminNames(dataPath) {
@@ -275,6 +294,13 @@ export class Store {
 
   _userById(id) {
     return this.db.users.find((u) => u.id === id) ?? null;
+  }
+
+  /** The store's clock. Everything that asks "what time is it" about the
+   *  competition reads this, so a test can freeze it on either side of the
+   *  deadline; production never overrides it. */
+  now() {
+    return Date.now();
   }
 
   _userByName(username) {
@@ -619,9 +645,51 @@ export class Store {
       }));
   }
 
+  /** This player's best rank across every map: 1 when they hold a map's top
+   *  time, 0 when no board has them at all. `times` keeps one best per player
+   *  per map, so their own rows are the only ones to look up. */
+  bestRankOf(userId) {
+    let best = 0;
+    for (const t of this.db.times) {
+      if (t.userId !== userId) continue;
+      let better = 0;
+      for (const o of this.db.times) if (o.map === t.map && o.ms < t.ms) better++;
+      const rank = better + 1;
+      if (best === 0 || rank < best) best = rank;
+    }
+    return best;
+  }
+
+  /** The competition's gate: a vote needs a top-10 time (rank 10 included) on
+   *  at least one map. Anyone signed in may still write a wish. */
+  voteEligible(userId) {
+    const rank = this.bestRankOf(userId);
+    return rank >= 1 && rank <= VOTE_RANK_GATE;
+  }
+
+  /** How many wishes this player's vote is currently sitting on. */
+  activeVotes(userId) {
+    let n = 0;
+    for (const r of this.db.requests) if (r.votes.some((v) => v.userId === userId)) n++;
+    return n;
+  }
+
   /** One player's ask. The text is normalised here, so every client renders
-   *  the same string and the db never holds a stray newline or tab. */
+   *  the same string and the db never holds a stray newline or tab.
+   *  Competition rules: one wish per account, and none after the deadline. */
   addRequest(user, text) {
+    if (competitionEnded(this.now())) {
+      throw new StoreError(
+        403, 'competition_ended',
+        'the competition ended Monday 2pm — the board is read-only now',
+      );
+    }
+    if (this.db.requests.some((r) => r.userId === user.id)) {
+      throw new StoreError(
+        409, 'one_request_per_user',
+        'one feature request each — yours is already on the board',
+      );
+    }
     const clean = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
     if (clean.length < REQUEST_TEXT_MIN || clean.length > REQUEST_TEXT_MAX) {
       throw new StoreError(
@@ -641,14 +709,37 @@ export class Store {
   /** Toggle this player's vote on one ask: in -> out, out -> in. The vote
    *  lands with the weight the server computed at click time — `weight` is
    *  the API layer's own math off the leaderboard, and absent it falls back
-   *  to this store's — and the same click takes the whole weight back out. */
+   *  to this store's — and the same click takes the whole weight back out.
+   *  Competition rules: after the deadline the board is frozen (a vote taken
+   *  back would be a vote un-counted), a new vote needs a top-10 time on
+   *  some map, and the third slot is the last. */
   voteRequest(user, id, weight) {
     const request = this.db.requests.find((r) => r.id === id);
     if (!request) throw new StoreError(404, 'not_found', 'no such request');
+    if (competitionEnded(this.now())) {
+      throw new StoreError(
+        403, 'competition_ended',
+        'the competition ended Monday 2pm — the board is read-only now',
+      );
+    }
+    const at = request.votes.findIndex((v) => v.userId === user.id);
+    if (at === -1) {
+      if (!this.voteEligible(user.id)) {
+        throw new StoreError(
+          403, 'not_ranked',
+          'voting needs a top-10 time on any map — set one first',
+        );
+      }
+      if (this.activeVotes(user.id) >= VOTE_SLOTS) {
+        throw new StoreError(
+          409, 'vote_limit',
+          `vote for at most ${VOTE_SLOTS} features — take one back first`,
+        );
+      }
+    }
     const w = Number.isInteger(weight) && weight > 0
       ? Math.min(weight, VOTE_WEIGHT_CAP)
       : this.voteWeight(user.id);
-    const at = request.votes.findIndex((v) => v.userId === user.id);
     if (at === -1) request.votes.push({ userId: user.id, weight: w });
     else request.votes.splice(at, 1);
     this._scheduleSave();

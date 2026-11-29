@@ -322,6 +322,16 @@ const wishlist = (() => {
 
   const isOpen = () => overlay.classList.contains('open');
   const say = (text: string) => { statusEl.textContent = text.toUpperCase(); };
+
+  /* the competition's numbers as the last payload stated them (temporary:
+     delete at submission together with the title card). `canVote` is the
+     server's top-10 gate for this account, `maxVotes` the three slots,
+     `ended` the frozen board after the deadline — the rows gray on them
+     instead of letting a click hit a refusal. */
+  let canVote = false;
+  let maxVotes = 3;
+  let ended = false;
+
   const rescale = () => {
     overlay.style.fontSize = `${Math.max(8, (8 * innerHeight) / 360)}px`;
   };
@@ -336,8 +346,14 @@ const wishlist = (() => {
     vote.type = 'button';
     vote.className = item.voted ? 'wish-vote on' : 'wish-vote';
     vote.dataset.id = item.id;
-    vote.disabled = !signedIn;
-    vote.title = signedIn ? 'vote for this' : 'sign in to vote';
+    const locked = !signedIn || ended || (signedIn && !canVote);
+    vote.disabled = locked;
+    vote.dataset.locked = locked ? '1' : '0';
+    vote.title = !signedIn ? 'sign in to vote'
+      : ended ? 'the competition has ended'
+      : !canVote ? 'top 10 on any map to vote'
+      : item.voted ? 'take your vote back'
+      : 'vote for this';
     vote.setAttribute('aria-pressed', item.voted ? 'true' : 'false');
     const caret = document.createElement('span');
     caret.textContent = '^';
@@ -369,15 +385,42 @@ const wishlist = (() => {
     return li;
   }
 
+  /** the votes this account has on the board, read off the rows' own state —
+      after a toggle the payload is stale but the rows are not. Grays the
+      chips that would only hit the server's three-slot refusal. */
+  function syncVotes() {
+    const buttons = [...listEl.querySelectorAll<HTMLButtonElement>('.wish-vote')];
+    const used = buttons.filter((b) => b.getAttribute('aria-pressed') === 'true').length;
+    for (const b of buttons) {
+      if (b.dataset.locked === '1') continue;
+      const voted = b.getAttribute('aria-pressed') === 'true';
+      b.disabled = !voted && used >= maxVotes;
+      b.title = b.disabled ? 'vote for up to three — take one back first'
+        : voted ? 'take your vote back'
+        : 'vote for this';
+    }
+  }
+
   function render(board: WishBoard, signedIn: boolean) {
+    // the competition's numbers, so the rows gray instead of refusing blind
+    canVote = board.canVote === true;
+    maxVotes = board.maxVotes ?? 3;
+    ended = !!board.endsAt && Date.parse(board.endsAt) <= Date.now();
     listEl.replaceChildren(...board.requests.map((r) => row(r, signedIn)));
+    syncVotes();
     const posting = signedIn && board.enabled;
     emptyEl.hidden = board.requests.length > 0 || !board.enabled;
     formEl.hidden = !posting;
     signinEl.hidden = signedIn || !board.enabled;
-    // the owner's rank system, said out loud: the hint for everyone, the
-    // caller's own multiplier for the ones the leaderboard already doubled
+    sendEl.disabled = ended;              // the server would refuse it anyway
+    // the rules, said out loud: the deadline state, the top-10 gate, or the
+    // owner's rank system for the ones the leaderboard already doubled
     hintEl.hidden = !board.enabled;
+    hintEl.textContent = ended
+      ? 'THE COMPETITION HAS ENDED — THE BOARD IS READ-ONLY'
+      : signedIn && !canVote
+        ? 'TOP 10 ON ANY MAP TO VOTE'
+        : 'ONE REQUEST EACH · VOTE FOR UP TO THREE · RANK 1 DOUBLES YOUR VOTE';
     const mult = board.weight ?? 1;
     weightEl.hidden = !(signedIn && board.enabled && mult > 1);
     weightEl.textContent = `YOUR VOTE: ${mult}X`;
@@ -403,13 +446,17 @@ const wishlist = (() => {
     if (!id || button.disabled) return;
     button.disabled = true;
     const r = await account.voteRequest(id);
-    button.disabled = false;
-    if (!r.ok) { say(r.error ?? 'vote failed'); return; }
+    if (!r.ok) {
+      say(r.error ?? 'vote failed');       // the rule, in the board's voice
+      syncVotes();                         // a refused vote must not un-gray a full slot
+      return;
+    }
     say('');
     button.classList.toggle('on', r.voted === true);
     button.setAttribute('aria-pressed', r.voted ? 'true' : 'false');
     const count = button.querySelector('.count');
     if (count) count.textContent = String(r.votes ?? 0);
+    syncVotes();                           // a filled or freed slot regrays the rest
   }
 
   /** admin only: strike a wish, then pull the board fresh */
@@ -757,7 +804,7 @@ async function boot() {
     camYaw = car.heading;
     setGantryBanner(true);
     adminPanel = false;
-    nudgeUp = false;   // the card is title furniture; it never rides into a race
+    contestUp = false;   // the card is title furniture; it never rides into a race
     recorder.beginLap({ ...lapInfo(), launch: true });
     sound.start();
   };
@@ -784,13 +831,16 @@ async function boot() {
   let garage = false;
   let powerInfo = false;
   let settings = false;
-  /* the wishlist's one-time arrival card: raised once when the server says
-     this account has never seen the board, lowered by any way out. */
-  let nudgeUp = false;
-  const closeNudge = () => {
-    if (!nudgeUp) return;
-    nudgeUp = false;
-    void account.markRequestsSeen();   // once per account, never per visit
+  /* the feature-competition card (temporary: delete this whole block at
+     submission): the owner's announcement, first thing on the title. Shown
+     on every title load while the competition is live — guests too — and
+     dismissed by X, click-away, Escape or starting a run; it is back next
+     visit. `contestEndsMs` is the server's one deadline constant, carried
+     by the board payload, so the pill and the cutoff are the same moment. */
+  let contestUp = false;
+  let contestEndsMs = 0;
+  const closeContest = () => {
+    contestUp = false;
   };
   /* the full-board modal: one circuit per page so names never truncate, with
      tabs (or A/D) flipping pages and the wheel scrolling the page's rows.
@@ -997,15 +1047,14 @@ async function boot() {
       fullBoardOpen = false;
       wishlist.open();
     }
-    else if (a === 'nudge-write') {
-      // the one-time card's way in: straight to the board, pen in hand
-      closeNudge();
+    else if (a === 'contest-write') {
+      // the competition card's way in: straight to the board, pen in hand
+      closeContest();
       powerInfo = false;
       settings = false;
       fullBoardOpen = false;
       wishlist.open();
     }
-    else if (a === 'nudge-later') closeNudge();
     else if (a === 'setting-sound') sound.toggleMute();
     else if (a === 'setting-ghost') {
       playerGhost = !playerGhost;
@@ -1100,9 +1149,9 @@ async function boot() {
   addEventListener('pointerdown', (e) => {
     if (loginForm.isOpen() || wishlist.isOpen()) return;
     const hit = ui.hit(e.clientX, e.clientY);
-    // the one-time card is non-modal: a click anywhere that is not one of its
-    // own two buttons is a click-away dismissal
-    if (nudgeUp && hit !== 'nudge-write' && hit !== 'nudge-later') closeNudge();
+    // the competition card is non-modal: a click anywhere that is not one of
+    // its own two buttons is a click-away dismissal
+    if (contestUp && hit !== 'contest-write' && hit !== 'contest-close') closeContest();
     if (!hit) return;
     if (running) {                 // mid-race the only wired chip is the menu
       if (hit === 'menu') backToTitle();
@@ -1114,8 +1163,8 @@ async function boot() {
     if (loginForm.isOpen() || wishlist.isOpen()) return;   // the overlay owns its keys
     /* session keys are single-shot: key auto-repeat would storm them */
     const fresh = !e.repeat;
-    // the one-time card steps out of the way on Escape, title keys live on
-    if (fresh && e.code === 'Escape' && nudgeUp) { closeNudge(); return; }
+    // the competition card steps out of the way on Escape, title keys live on
+    if (fresh && e.code === 'Escape' && contestUp) { closeContest(); return; }
     /* pause is handled here rather than in Input so a held key cannot toggle it on
        every repeat and the wrap is checked before the state flips: Esc closes the
        wrap, P pauses it, and a pause already on outranks the wrap either way */
@@ -1725,7 +1774,9 @@ async function boot() {
         };
       })(),
       board: boardOn,
-      nudge: nudgeUp,
+      /* the feature-competition card (temporary: delete at submission):
+         present means show, and only while the deadline is still ahead */
+      contest: contestUp && contestEndsMs > Date.now() ? { endsAt: contestEndsMs } : undefined,
       fullBoard: fullBoardOpen ? {
         maps: MAPS.map((m) => ({
           id: m.id,
@@ -1749,11 +1800,17 @@ async function boot() {
     sound.update(car, controls.throttle, input.paused);
   };
   frame();
-  void sessionReady.then(() => {
+  void sessionReady.then(async () => {
     if (account.user) flushLaps();
-    // arrival only: the server flags accounts that have never met the board,
-    // and the title shows them the way in exactly once (never mid-race)
-    if (account.user && account.requestNudge && !running) nudgeUp = true;
+    /* the feature-competition card: every title load while the competition
+       is live — guests see it too. The board payload carries the server's
+       one deadline constant; after it passes the card never shows. */
+    const board = await account.fetchRequests();
+    const endsAt = board?.enabled && board.endsAt ? Date.parse(board.endsAt) : NaN;
+    if (Number.isFinite(endsAt) && endsAt > Date.now() && !running) {
+      contestEndsMs = endsAt;
+      contestUp = true;
+    }
   });
 
   (window as unknown as { game: unknown }).game = {

@@ -17,13 +17,18 @@ import {
   SESSION_COOKIE,
   SESSION_TTL_MS,
   DEFAULT_MAP,
+  COMPETITION_END,
+  VOTE_SLOTS,
 } from './store.mjs';
 import { validateLap, mapNames } from './anticheat.mjs';
 import { readProof, checkProof } from './botguard.mjs';
 import { saveRun, listRuns, RUN_UPLOAD_LIMIT } from './runs.mjs';
 
 const HOST = '127.0.0.1';
-const PORT = 8790;
+/* The production service is 127.0.0.1:8790 with server/data; the env vars
+ * only exist so a sandbox (own port, own db) can run this exact file against
+ * a scratch data dir without touching the live one. */
+const PORT = Number(process.env.SPRITE_API_PORT ?? 8790);
 
 /* Turnstile (Cloudflare's CAPTCHA-free human check) on account creation.
  * The secret file is the switch: a data dir without it (dev copies,
@@ -31,7 +36,8 @@ const PORT = 8790;
  * game's signup overlay; the token it mints is verified here, so a script
  * must run Cloudflare's browser challenge to make an account. */
 const here = path.dirname(fileURLToPath(import.meta.url));   // shared: statics + data
-const TURNSTILE_SECRET_FILE = path.join(here, 'data', 'turnstile-secret');
+const dataDir = process.env.SPRITE_DATA_DIR ?? path.join(here, 'data');
+const TURNSTILE_SECRET_FILE = path.join(dataDir, 'turnstile-secret');
 let turnstileSecret = null;
 try {
   turnstileSecret = fs.readFileSync(TURNSTILE_SECRET_FILE, 'utf8').trim() || null;
@@ -78,7 +84,7 @@ const KNOWN_PATHS = new Set([
   '/api/admin/runs',
 ]);
 
-const store = new Store(path.join(here, 'data', 'db.json'));
+const store = new Store(path.join(dataDir, 'db.json'));
 function send(res, status, body) {
   res.statusCode = status;
   res.setHeader('Cache-Control', 'no-store');
@@ -157,7 +163,9 @@ function requestRateLimited(userId) {
 /** The wishlist as one caller sees it: a weighted vote count instead of voter
  *  ids, whether this caller is one of them, and this caller's own vote
  *  weight for the board header. Off means off: an empty board and
- *  `enabled:false`. */
+ *  `enabled:false`. The competition's numbers ride along so the client never
+ *  guesses them: the deadline string (one source: store.mjs) and whether this
+ *  caller cleared the top-10 gate to vote at all. */
 function requestBoard(user) {
   const enabled = store.features().requests === true;
   if (!enabled) return { enabled: false, requests: [] };
@@ -166,6 +174,10 @@ function requestBoard(user) {
     // this caller's own multiplier, straight off the leaderboard: the
     // header's YOUR VOTE chip is the server's math, not the client's guess
     weight: user ? store.voteWeight(user.id) : 1,
+    // the competition's rules, for the card, the countdown and the graying
+    endsAt: COMPETITION_END,
+    maxVotes: VOTE_SLOTS,
+    canVote: user ? store.voteEligible(user.id) : false,
     requests: store.listRequests().map((r) => ({
       id: r.id, username: r.username, text: r.text, at: r.at,
       votes: r.votes.reduce((n, v) => n + v.weight, 0),

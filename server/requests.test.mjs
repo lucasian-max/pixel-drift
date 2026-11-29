@@ -13,17 +13,34 @@ import path from 'node:path';
 import {
   Store, StoreError, emptyDb, FEATURES, FEATURES_DEFAULT_OFF,
   REQUEST_TEXT_MIN, REQUEST_TEXT_MAX, VOTE_WEIGHT_CAP,
+  COMPETITION_END, VOTE_SLOTS, VOTE_RANK_GATE, competitionEnded,
 } from './store.mjs';
 
-/** A store on its own scratch db, so a test can reload it and see what landed. */
+/** A moment safely inside the competition. Every wishlist test freezes the
+ *  store's clock here so the suite stays green after the real Monday 2pm —
+ *  the deadline's own tests move the clock explicitly. */
+const DURING = Date.parse('2026-11-27T00:00:00Z');
+const AFTER = Date.parse(COMPETITION_END) + 60 * 1000;
+
+/** A store on its own scratch db, so a test can reload it and see what landed.
+ *  `reopen` gives the same frozen clock to a reloaded store. */
 function tempStore() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sprite-requests-'));
   const file = path.join(dir, 'db.json');
-  return { file, store: new Store(file) };
+  const store = new Store(file);
+  store.now = () => DURING;
+  return { file, store };
 }
+const reopen = (file) => {
+  const store = new Store(file);
+  store.now = () => DURING;
+  return store;
+};
 
 const alice = { id: 'u-alice', username: 'alice' };
 const bob = { id: 'u-bob', username: 'bob' };
+const carol = { id: 'u-carol', username: 'carol' };
+const dave = { id: 'u-dave', username: 'dave' };
 
 /* ------------------------------------------------------------------ flag */
 
@@ -70,8 +87,9 @@ test('text shorter than 2 or longer than 80 characters is refused', () => {
   }
   assert.equal(store.listRequests().length, 0);
   // exactly at both ends is fine: the limits are a row, not a paragraph
+  // (one wish each, so the second row is a second author)
   store.addRequest(alice, 'ok');
-  store.addRequest(alice, 'b'.repeat(REQUEST_TEXT_MAX));
+  store.addRequest(bob, 'b'.repeat(REQUEST_TEXT_MAX));
   assert.equal(store.listRequests().length, 2);
   assert.equal(store.listRequests().find((r) => r.text.length === 2).text, 'ok');
   store.close();
@@ -79,9 +97,12 @@ test('text shorter than 2 or longer than 80 characters is refused', () => {
 
 test('the board sorts by votes first, then newest first', () => {
   const { store } = tempStore();
+  // voters need a top-10 time under the competition's gate
+  store.submitTime(alice, 10_000, 'coast');
+  store.submitTime(bob, 9_000, 'coast');
   const older = store.addRequest(alice, 'older two-vote ask');
   const newer = store.addRequest(bob, 'newer one-vote ask');
-  const quiet = store.addRequest(alice, 'nobody voted for this');
+  const quiet = store.addRequest(carol, 'nobody voted for this');
   store.voteRequest(alice, older.id);
   store.voteRequest(bob, older.id);
   store.voteRequest(alice, newer.id);
@@ -90,7 +111,7 @@ test('the board sorts by votes first, then newest first', () => {
     ['older two-vote ask', 'newer one-vote ask', 'nobody voted for this'],
   );
   // a tie falls back to the newest wish
-  const tie = store.addRequest(bob, 'tied, and newer than the quiet one');
+  const tie = store.addRequest(dave, 'tied, and newer than the quiet one');
   const order = store.listRequests().map((r) => r.text);
   assert.equal(order[1], 'newer one-vote ask');
   assert.ok(order.indexOf(tie.text) < order.indexOf(quiet.text));
@@ -115,6 +136,11 @@ test('two wishes written in the same millisecond still have one order', () => {
 
 test('a vote lands once per account and the second click takes it back', () => {
   const { store } = tempStore();
+  // the competition's gate: both voters hold a top-10 time, and neither owns
+  // the map (carol does), so every weight below is the plain 1x the test reads
+  store.submitTime(carol, 9_000, 'coast');
+  store.submitTime(alice, 10_000, 'coast');
+  store.submitTime(bob, 11_000, 'coast');
   const req = store.addRequest(alice, 'a wish');
   assert.deepEqual(store.voteRequest(alice, req.id), { id: req.id, votes: 1, voted: true });
   // same account again: this is a toggle, not a second vote
@@ -147,10 +173,13 @@ test('voting for a request that is not there is a 404', () => {
 
 test('wishes and votes survive a reload of the db', () => {
   const { file, store } = tempStore();
+  store.submitTime(carol, 9_000, 'coast');  // carol owns the map, not the voter
+  store.submitTime(alice, 10_000, 'coast');
+  store.submitTime(bob, 11_000, 'coast');  // the voter clears the top-10 gate, owning nothing: 1x
   const req = store.addRequest(alice, 'keep me');
   store.voteRequest(bob, req.id);
   store.flush();
-  const reloaded = new Store(file);
+  const reloaded = reopen(file);
   const [row] = reloaded.listRequests();
   assert.equal(row.text, 'keep me');
   assert.deepEqual(row.votes, [{ userId: bob.id, weight: 1 }]);
@@ -168,8 +197,6 @@ test('wishes and votes survive a reload of the db', () => {
  *  never from a claim. */
 function weightedStore() {
   const { store } = tempStore();
-  const carol = { id: 'u-carol', username: 'carol' };
-  const dave = { id: 'u-dave', username: 'dave' };
   store.submitTime(alice, 10_000, 'coast');               // alice: rank 1 on coast only
   store.submitTime(bob, 8_000, 'alpine');                 // bob: rank 1 on alpine + sakura
   store.submitTime(bob, 9_000, 'sakura');
@@ -281,7 +308,7 @@ test('a db from before the rank system keeps its votes at weight 1', () => {
   // hand-write the pre-rank shape: votes were bare account ids
   store.db.requests[0].votes = [bob.id, alice.id];
   store.flush();
-  const reloaded = new Store(file);
+  const reloaded = reopen(file);
   const [row] = reloaded.listRequests();
   assert.deepEqual(row.votes, [
     { userId: bob.id, weight: 1 },
@@ -291,4 +318,99 @@ test('a db from before the rank system keeps its votes at weight 1', () => {
   assert.deepEqual(reloaded.voteRequest(alice, req.id), { id: req.id, votes: 1, voted: false });
   store.close();
   reloaded.close();
+});
+
+/* ------------------------------------------- the feature competition ---
+   The owner's announcement is the spec: one wish each, three votes each, a
+   top-10 time on some map to vote at all, and a hard stop on Monday 2pm
+   AEDT. These pin each rule to a behaviour, including the boundary (rank 10
+   in, rank 11 out) and the freeze (read-only once the deadline passes). */
+
+test('one feature request per account: the second is refused, other accounts write on', () => {
+  const { store } = tempStore();
+  store.addRequest(alice, 'my one wish');
+  assert.throws(
+    () => store.addRequest(alice, 'my second wish'),
+    (err) => err instanceof StoreError && err.status === 409 && err.code === 'one_request_per_user',
+  );
+  store.addRequest(bob, "bob's own wish");
+  assert.equal(store.listRequests().length, 2);
+  store.close();
+});
+
+test('the vote cap: three active votes, the fourth refused, un-voting frees the slot', () => {
+  const { store } = tempStore();
+  assert.equal(VOTE_SLOTS, 3);
+  store.submitTime(alice, 10_000, 'coast');      // alice may vote
+  const r1 = store.addRequest(bob, 'wish one');
+  const r2 = store.addRequest(carol, 'wish two');
+  const r3 = store.addRequest(dave, 'wish three');
+  const r4 = store.addRequest({ id: 'u-erin', username: 'erin' }, 'wish four');
+  store.voteRequest(alice, r1.id);
+  store.voteRequest(alice, r2.id);
+  store.voteRequest(alice, r3.id);
+  assert.throws(
+    () => store.voteRequest(alice, r4.id),
+    (err) => err instanceof StoreError && err.status === 409 && err.code === 'vote_limit',
+  );
+  // taking one back frees the slot for the fourth
+  assert.deepEqual(store.voteRequest(alice, r2.id), { id: r2.id, votes: 0, voted: false });
+  assert.deepEqual(store.voteRequest(alice, r4.id), { id: r4.id, votes: 2, voted: true });
+  store.close();
+});
+
+test('the rank gate: rank 10 on a map can vote, rank 11 cannot, rank 11 can still write', () => {
+  const { store } = tempStore();
+  assert.equal(VOTE_RANK_GATE, 10);
+  for (let i = 0; i < 9; i++) {
+    store.submitTime({ id: `u-fast${i}`, username: `fast${i}` }, 10_000 + i * 100, 'coast');
+  }
+  const tenth = { id: 'u-tenth', username: 'tenth' };
+  const eleventh = { id: 'u-eleventh', username: 'eleventh' };
+  store.submitTime(tenth, 10_850, 'coast');      // 9 faster rows: rank 10 exactly
+  store.submitTime(eleventh, 10_900, 'coast');  // 10 faster rows: rank 11
+  assert.equal(store.bestRankOf(tenth.id), 10);
+  assert.equal(store.bestRankOf(eleventh.id), 11);
+  assert.equal(store.voteEligible(tenth.id), true);
+  assert.equal(store.voteEligible(eleventh.id), false);
+  const req = store.addRequest(bob, 'a wish to vote on');
+  // rank 10 votes — and a top-10 that owns nothing weighs 1
+  assert.deepEqual(store.voteRequest(tenth, req.id), { id: req.id, votes: 1, voted: true });
+  assert.equal(store.voteWeight(tenth.id), 1);
+  // rank 11 is told the rule instead of being surprised by it
+  assert.throws(
+    () => store.voteRequest(eleventh, req.id),
+    (err) => err instanceof StoreError && err.status === 403 && err.code === 'not_ranked',
+  );
+  // but submitting a wish stays open to any signed-in player
+  store.addRequest(eleventh, 'rank 11 can still ask');
+  assert.equal(store.listRequests().length, 2);
+  store.close();
+});
+
+test('the deadline: after Monday 2pm AEDT no new wishes and no new votes, the board stays', () => {
+  const { store } = tempStore();
+  assert.equal(competitionEnded(DURING), false);
+  assert.equal(competitionEnded(AFTER), true);
+  store.submitTime(alice, 10_000, 'coast');   // alice is top-10: eligible
+  store.submitTime(bob, 8_000, 'coast');       // bob owns the coast: weight 2
+  const req = store.addRequest(alice, 'a wish before the end');
+  assert.deepEqual(store.voteRequest(bob, req.id), { id: req.id, votes: 2, voted: true });
+  // the clock moves past the deadline
+  store.now = () => AFTER;
+  // a new wish is refused — even a first one from a new account
+  assert.throws(
+    () => store.addRequest(carol, 'a late wish'),
+    (err) => err instanceof StoreError && err.status === 403 && err.code === 'competition_ended',
+  );
+  // a new vote is refused, and so is taking one back: what was counted stays
+  assert.throws(
+    () => store.voteRequest(bob, req.id),
+    (err) => err instanceof StoreError && err.status === 403 && err.code === 'competition_ended',
+  );
+  // the board itself is still readable, votes and all
+  const [row] = store.listRequests();
+  assert.equal(row.text, 'a wish before the end');
+  assert.deepEqual(row.votes, [{ userId: bob.id, weight: 2 }]);
+  store.close();
 });

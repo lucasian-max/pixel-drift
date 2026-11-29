@@ -37,13 +37,21 @@ export interface WishRequest {
 }
 
 /** The board as the server allows it: `enabled:false` is the owner's switch
-    (temporary feature), not a failure, and it comes with no rows. `weight`
-    is this account's own vote multiplier off the server's leaderboard
-    (1 for guests and rank-less accounts). */
+    (temporary feature), and it comes with no rows. `weight` is this
+    account's own vote multiplier off the server's leaderboard (1 for guests
+    and rank-less accounts). The feature competition (temporary) adds its
+    own numbers: `endsAt` is the deadline ISO string from the server's one
+    constant (the title card's countdown and cutoff), `maxVotes` the active
+    votes each, and `canVote` whether this account cleared the top-10 gate —
+    false for guests and unranked accounts, so the board grays instead of
+    surprising them. */
 export interface WishBoard {
   enabled: boolean;
   requests: WishRequest[];
   weight?: number;
+  endsAt?: string;
+  maxVotes?: number;
+  canVote?: boolean;
 }
 
 export interface WishResult { ok: boolean; error?: string; votes?: number; voted?: boolean }
@@ -114,14 +122,24 @@ function humanError(status: number, code?: string): string {
   }
 }
 
-/** Wishlist failures in the board's own voice (the overlay upper-cases them). */
+/** Wishlist failures in the board's own voice (the overlay upper-cases them).
+ *  The feature competition's rules have their own answers so the board says
+ *  the rule, not a generic refusal. */
 function wishError(status: number, code?: string): string {
   switch (status) {
     case 0: return 'cannot reach the server';
     case 400: return code === 'invalid_text' ? '2 to 80 characters' : 'invalid wish';
     case 401: return 'sign in to post';
-    case 403: return code === 'feature_disabled' ? 'the wishlist is closed' : 'not allowed';
+    case 403:
+      if (code === 'feature_disabled') return 'the wishlist is closed';
+      if (code === 'competition_ended') return 'the competition ended — the board is read-only';
+      if (code === 'not_ranked') return 'top 10 on any map to vote — set a time first';
+      return 'not allowed';
     case 404: return 'that wish is gone';
+    case 409:
+      if (code === 'one_request_per_user') return 'one request each — yours is on the board';
+      if (code === 'vote_limit') return 'vote for up to three — take one back first';
+      return 'not allowed';
     case 429: return 'five wishes an hour — try later';
     default: return 'server error, try again';
   }
@@ -233,10 +251,13 @@ export const account = {
   },
 
   /** The wishlist board: readable signed out, and empty while the owner's
-      `requests` flag is off. Null only when the server cannot be reached. */
+      `requests` flag is off. Null only when the server cannot be reached.
+      The competition's numbers (deadline, slots, eligibility) ride along so
+      the title card and the board never guess them. */
   async fetchRequests(): Promise<WishBoard | null> {
     const r = await request<{
       enabled?: boolean; requests?: WishRequest[]; weight?: number;
+      endsAt?: string; maxVotes?: number; canVote?: boolean;
     }>('/api/requests', 'GET');
     if (!r.ok || !r.body) return null;
     return {
@@ -245,6 +266,11 @@ export const account = {
       weight: typeof r.body.weight === 'number' && r.body.weight >= 1
         ? Math.round(r.body.weight)
         : 1,
+      endsAt: typeof r.body.endsAt === 'string' ? r.body.endsAt : undefined,
+      maxVotes: Number.isInteger(r.body.maxVotes) && (r.body.maxVotes ?? 0) > 0
+        ? r.body.maxVotes
+        : undefined,
+      canVote: r.body.canVote === true,
     };
   },
 

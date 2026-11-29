@@ -99,10 +99,13 @@ export interface UiState {
   };
   /** the title leaderboard panel is a choice now: false hides it */
   board?: boolean;
-  /** the wishlist's one-time arrival card: the server flagged this account
-      as never having seen the board. Title-only furniture — no modal, no
-      key trapping; any click away, Escape, or starting a run dismisses it */
-  nudge?: boolean;
+  /** the feature-competition card (temporary: delete at submission): the
+      owner's announcement, first thing on the title, centered. Present means
+      show; `endsAt` is the deadline in ms off the server's one constant, and
+      drives the red countdown pill. Title-only furniture — no modal, no key
+      trapping; X, click-away, Escape or starting a run dismisses it, and it
+      is back next visit while the competition is live */
+  contest?: { endsAt: number };
   powerBlurb?: string;
   powerEffect?: string;
   powerDuration?: number;
@@ -166,7 +169,7 @@ export type HitId = 'prev-car' | 'next-car' | 'solo' | 'login' | 'logout'
   | 'power-info' | 'garage' | 'garage-back' | 'menu'
   | 'admin' | 'admin-close' | 'admin-clear' | 'admin-dashboard' | 'admin-upload' | `admin-del-${number}`
   | 'settings' | `setting-${string}` | 'requests'
-  | 'nudge-write' | 'nudge-later'
+  | 'contest-write' | 'contest-close'
   | 'board-all' | 'fullboard-close' | `fb-map-${string}` | `pick-map-${string}`;
 
 interface Button { id: HitId; x: number; y: number; w: number; h: number; label: string }
@@ -189,9 +192,10 @@ export class PixelUI {
   /** the temporary wishlist chip: canvas side is only the way in — the board
       itself is a DOM overlay in src/main.ts */
   private bRequests: Button = { id: 'requests', x: 0, y: 0, w: 66, h: 14, label: 'REQUESTS' };
-  /** the one-time wishlist card's two ways out: into the board, or not now */
-  private bNudgeWrite: Button = { id: 'nudge-write', x: 0, y: 0, w: 74, h: 14, label: 'WRITE ONE' };
-  private bNudgeLater: Button = { id: 'nudge-later', x: 0, y: 0, w: 58, h: 14, label: 'NOT NOW' };
+  /** the feature-competition card's two buttons: into the board, or away.
+   *  (temporary: delete with the card at submission) */
+  private bContestWrite: Button = { id: 'contest-write', x: 0, y: 0, w: 74, h: 16, label: 'WRITE ONE' };
+  private bContestClose: Button = { id: 'contest-close', x: 0, y: 0, w: 16, h: 14, label: 'X' };
   private bSolo: Button = { id: 'solo', x: 0, y: 0, w: 148, h: 28, label: 'SOLO' };
   private bMenu: Button = { id: 'menu', x: 0, y: 0, w: 66, h: 18, label: 'M MENU' };
   private bLogin: Button = { id: 'login', x: 0, y: 0, w: 72, h: 14, label: 'SIGN IN' };
@@ -229,8 +233,9 @@ export class PixelUI {
   private bootCover = false;
   /** each circuit's outline, normalised, built once for the map cards */
   private outlines = new Map<string, { pts: Float32Array; ext: number; dot: boolean }>();
-  /** when the one-time wishlist card dropped in; -1 when it is away */
-  private nudgeAt = -1;
+  /** when the feature-competition card dropped in; -1 when it is away.
+   *  (temporary: delete with the card at submission) */
+  private contestAt = -1;
 
   /** the garage's power-demo window, in canvas pixels, or null when no demo is
       on screen. src/main.ts parks the power clip over exactly this rect, so the
@@ -1758,59 +1763,157 @@ export class PixelUI {
     if (state.settings) this.drawSettings(state);
     if (state.fullBoard) this.drawFullBoard(state);
 
-    /* ---- the wishlist's one-time arrival card, over the title's floor ----
-       Motivation, not a workflow: the server flags accounts that have never
-       met the board, and the title points the way exactly once. It is a
-       card, not a modal: the game's keys stay live, and it steps aside for
-       the title's own modals and the race itself. */
-    if (state.nudge && !state.powerInfo && !state.settings && !state.fullBoard) {
-      if (this.nudgeAt < 0) this.nudgeAt = time;
-      const a = this.stage(time - this.nudgeAt, 0.02, 0.22, 4);
-      const nw = 200;
-      const nh = 66;
-      const nx = 8;
-      const ny = Math.round(h - 16 - nh - 6 + (1 - a) * 8);
-      pxRect(c, nx + 3, ny + 3, nw, nh, SHADOW);
-      pxRect(c, nx, ny, nw, nh, SLAB);
-      pxBorder(c, nx, ny, nw, nh, 'rgba(242,238,225,0.75)');
-      c.fillStyle = ACCENT;
-      c.fillRect(nx + 1, ny + 4, 2, nh - 8);
-      this.text('WHAT SHOULD WE BUILD NEXT?', nx + 9, ny + 6, { size: 8, weight: 700 });
-      this.text('WRITE A FEATURE REQUEST,', nx + 9, ny + 18, { size: 8, color: DIM });
-      this.text("VOTE ON WHAT'S THERE", nx + 9, ny + 27, { size: 8, color: DIM });
-      const wl = 'WRITE ONE';
-      const ww = this.measure(wl, 8, 700) + 14;
-      const nl = 'NOT NOW';
-      const lw = this.measure(nl, 8, 700) + 14;
-      const writeHot = hot === 'nudge-write';
-      const pw2 = this.press('nudge-write');
-      this.bNudgeWrite.x = nx + 9;
-      this.bNudgeWrite.y = ny + 42 + pw2.dy;
-      this.bNudgeWrite.w = ww;
-      this.bNudgeWrite.h = 14 + pw2.dh;
-      pxRect(c, this.bNudgeWrite.x, this.bNudgeWrite.y, ww, this.bNudgeWrite.h, writeHot ? '#e6604e' : ACCENT);
-      pxBorder(c, this.bNudgeWrite.x, this.bNudgeWrite.y, ww, this.bNudgeWrite.h, CREAM);
-      this.text(wl, this.bNudgeWrite.x + ww / 2, this.bNudgeWrite.y + 3,
-        { size: 8, weight: 700, align: 'center' });
-      this.buttons.push({ ...this.bNudgeWrite });
-      const laterHot = hot === 'nudge-later';
-      const pl = this.press('nudge-later');
-      this.bNudgeLater.x = nx + 9 + ww + 6;
-      this.bNudgeLater.y = ny + 42 + pl.dy;
-      this.bNudgeLater.w = lw;
-      this.bNudgeLater.h = 14 + pl.dh;
-      pxRect(c, this.bNudgeLater.x, this.bNudgeLater.y, lw, this.bNudgeLater.h,
-        laterHot ? 'rgba(242,238,225,0.18)' : SLAB);
-      pxBorder(c, this.bNudgeLater.x, this.bNudgeLater.y, lw, this.bNudgeLater.h,
-        laterHot ? CREAM : 'rgba(242,238,225,0.55)');
-      this.text(nl, this.bNudgeLater.x + lw / 2, this.bNudgeLater.y + 3,
-        { size: 8, color: laterHot ? CREAM : DIM, align: 'center' });
-      this.buttons.push({ ...this.bNudgeLater });
+    /* ---- the feature-competition card, centered over the title ---------
+       (temporary: delete this whole block at submission) The owner's
+       announcement is the first thing on the title while the competition is
+       live: rules, guidelines, one way into the board, and the red countdown
+       pill over its top-right corner. A card, not a modal: the game's keys
+       stay live (Space still starts), and it steps aside for the title's own
+       modals and the race itself. */
+    if (state.contest && !state.powerInfo && !state.settings && !state.fullBoard) {
+      this.drawContestCard(state.contest.endsAt, time, hot);
     } else {
-      this.nudgeAt = -1;
+      this.contestAt = -1;
     }
 
     this.hoverId = this.hitIdAt(this.hx, this.hy);
+  }
+
+  /** the feature-competition announcement card and its countdown pill — the
+   *  owner's sketch in the game's pixel language. (temporary: delete this
+   *  whole method at submission) A centered ink card: title + X, the three
+   *  rules, the guidelines, one affordance into the wishlist board; the red
+   *  pill above its top-right corner ticks to the server's one deadline. */
+  private drawContestCard(endsAt: number, time: number, hot: string | null) {
+    const c = this.ctx;
+    const { w, h } = this;
+    if (this.contestAt < 0) this.contestAt = time;
+    const a = this.stage(time - this.contestAt, 0.02, 0.22, 4);
+    const dy = Math.round((1 - a) * 10);
+
+    /* wrap to the card's inner width at draw time, so the copy survives any
+       canvas width the title can take */
+    const wrap = (s: string, maxW: number, indent = 12): { t: string; x: number }[] => {
+      const out: { t: string; x: number }[] = [];
+      let line = '';
+      for (const word of s.split(' ')) {
+        const next = line ? `${line} ${word}` : word;
+        if (!line || this.measure(next, 8, 400) <= maxW) line = next;
+        else { out.push({ t: line, x: out.length ? indent : 0 }); line = word; }
+      }
+      if (line) out.push({ t: line, x: out.length ? indent : 0 });
+      return out;
+    };
+
+    const rules = [
+      'TOP 10 ON ANY MAP EARNS 1 VOTE. RANK 1 DOUBLES IT — RANK 1 ON 3 MAPS IS 8 VOTES.',
+      'SUBMIT ONE FEATURE REQUEST, AND VOTE FOR UP TO THREE FEATURES.',
+      'THE COMPETITION ENDS MONDAY 2PM.',
+    ];
+    const guides = [
+      'NOT JUST MAPS AND CARS — THINK THE GHOST CAR, THE LOCK-ON CAMERA.',
+      'REQUESTING A CAR? STATE THE POWER, COLOUR AND TYPE.',
+      'SUGGESTING A MAP? STATE THE THEME AND THE DIFFICULTY.',
+    ];
+
+    const pad = 14;
+    const cardW = Math.min(312, w - 40);
+    const inner = cardW - pad * 2;
+    const lh = 11;
+    const ruleLines: { t: string; x: number }[] = [];
+    rules.forEach((text, i) => {
+      for (const [j, ln] of wrap(text, inner).entries()) {
+        ruleLines.push({ t: j === 0 ? `${i + 1}. ${ln.t}` : ln.t, x: ln.x });
+      }
+    });
+    const guideLines = guides.flatMap((text) => wrap(text, inner));
+
+    /* the height follows the wrapped copy, so the card is exactly as tall as
+       its words: header, two captioned sections, a divider, one button */
+    const headH = 26;
+    const cardH = headH + 13 + ruleLines.length * lh + 3 + 1 + 7
+      + 13 + guideLines.length * lh + 12 + 16 + 12;
+    const x0 = Math.round((w - cardW) / 2);
+    const y0 = Math.max(18, Math.round((h - cardH) / 2) - 6) + dy;
+
+    /* the red pill first, so the card's border sits over its bottom edge */
+    const label = 'TIME UNTIL MONDAY';
+    const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+    const count = `${Math.floor(left / 86400)}D `
+      + `${String(Math.floor(left / 3600) % 24).padStart(2, '0')}:`
+      + `${String(Math.floor(left / 60) % 60).padStart(2, '0')}:`
+      + `${String(left % 60).padStart(2, '0')}`;
+    const labelW = this.measure(label, 8, 700, 1);
+    const countW = this.measure(count, 12, 700);
+    const pillW = labelW + countW + 28;
+    const pillH = 18;
+    const pillX = x0 + cardW - pillW;
+    const pillY = y0 - pillH + 4;
+    pxRect(c, pillX + 2, pillY + 2, pillW, pillH, SHADOW);
+    pxRect(c, pillX, pillY, pillW, pillH, ACCENT);
+    pxBorder(c, pillX, pillY, pillW, pillH, CREAM);
+    this.text(label, pillX + 10, pillY + 5, { size: 8, weight: 700, color: CREAM, spacing: 1 });
+    this.text(count, pillX + 10 + labelW + 8, pillY + 3, { size: 12, weight: 700, color: CREAM });
+
+    /* the card itself */
+    pxRect(c, x0 + 3, y0 + 3, cardW, cardH, SHADOW);
+    pxRect(c, x0, y0, cardW, cardH, SLAB);
+    pxBorder(c, x0, y0, cardW, cardH, 'rgba(242,238,225,0.75)');
+    c.fillStyle = ACCENT;
+    c.fillRect(x0 + 1, y0 + 4, 3, 16);
+    this.text('FEATURE COMPETITION', x0 + 10, y0 + 5, { size: 12, weight: 700, spacing: 1 });
+
+    /* the X */
+    const xb = this.bContestClose;
+    const closeHot = hot === 'contest-close';
+    const pc = this.press('contest-close');
+    xb.x = x0 + cardW - 8 - 16;
+    xb.y = y0 + 4 + pc.dy;
+    xb.w = 16;
+    xb.h = 14 + pc.dh;
+    pxRect(c, xb.x, xb.y, xb.w, xb.h, closeHot ? 'rgba(242,238,225,0.18)' : INK);
+    pxBorder(c, xb.x, xb.y, xb.w, xb.h, closeHot ? CREAM : 'rgba(242,238,225,0.55)');
+    this.text('X', xb.x + xb.w / 2, xb.y + 3, {
+      size: 8, weight: 700, color: closeHot ? CREAM : DIM, align: 'center',
+    });
+    this.buttons.push({ ...xb });
+
+    /* the copy, section by section */
+    let ty = y0 + headH;
+    this.text('RULES', x0 + pad, ty, { size: 8, color: HINT, spacing: 2 });
+    ty += 13;
+    for (const ln of ruleLines) {
+      this.text(ln.t, x0 + pad + ln.x, ty, { size: 8, color: CREAM });
+      ty += lh;
+    }
+    ty += 3;
+    c.fillStyle = LINE;
+    c.fillRect(x0 + pad, ty, cardW - pad * 2, 1);
+    ty += 8;
+    this.text('GUIDELINES', x0 + pad, ty, { size: 8, color: HINT, spacing: 2 });
+    ty += 13;
+    for (const ln of guideLines) {
+      this.text(ln.t, x0 + pad + ln.x, ty, { size: 8, color: DIM });
+      ty += lh;
+    }
+
+    /* the one affordance: into the wishlist board */
+    const bl = 'WRITE ONE / VIEW THE FEATURES';
+    const bw = this.measure(bl, 8, 700) + 20;
+    const pw = this.press('contest-write');
+    const writeHot = hot === 'contest-write';
+    this.bContestWrite.x = Math.round(x0 + cardW / 2 - bw / 2);
+    this.bContestWrite.y = y0 + cardH - 12 - 16 + pw.dy;
+    this.bContestWrite.w = bw;
+    this.bContestWrite.h = 16 + pw.dh;
+    pxRect(c, this.bContestWrite.x + 2, this.bContestWrite.y + 2, bw, this.bContestWrite.h, SHADOW);
+    pxRect(c, this.bContestWrite.x, this.bContestWrite.y, bw, this.bContestWrite.h,
+      writeHot ? '#e6604e' : ACCENT);
+    pxBorder(c, this.bContestWrite.x, this.bContestWrite.y, bw, this.bContestWrite.h, CREAM);
+    this.text(bl, this.bContestWrite.x + bw / 2, this.bContestWrite.y + 4, {
+      size: 8, weight: 700, color: CREAM, align: 'center',
+    });
+    this.buttons.push({ ...this.bContestWrite });
   }
 
   /** the leaderboard panel: an ink header naming the panel over the circuit it
