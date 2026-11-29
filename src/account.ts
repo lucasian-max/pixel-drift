@@ -13,6 +13,8 @@ export interface LapTracePoint {
   t: number;
   /** nose heading at the sample, so the ghost doesn't drift to face chords */
   h?: number;
+  /** lateral slip at the sample: the drift combo the lap bonus replays */
+  s?: number;
   /** power event mark: 'blink' is a WORMHOLE placement frame, 'power' any
       other power firing */
   e?: 'blink' | 'power';
@@ -367,7 +369,7 @@ export const account = {
     ms: number,
     trace: LapTracePoint[],
     map?: string,
-    meta?: { car: string; variant: number; proof?: LapProof | null },
+    meta?: { car: string; variant: number; proof?: LapProof | null; driftBonusMs?: number },
   ): Promise<SubmitResult> {
     if (!this.user) return { ok: false, error: 'sign in to save times' };
     if (!Number.isInteger(ms) || ms < MS_MIN || ms > MS_MAX) {
@@ -375,6 +377,9 @@ export const account = {
     }
     const lapMap = map ?? this.map;
     const name = this.user.username;
+    // the board ranks the drift-discounted time; `ms` posts raw so the
+    // anticheat still judges the clock the trace actually kept
+    const effMs = ms - (meta?.driftBonusMs ?? 0);
     const previousBest = this.times.find((t) => t.username === name)?.ms;
     const proof = meta?.proof ?? undefined;
     const r = await request<{ times?: TimeEntry[]; error?: string; reason?: string; bests?: Record<string, number> }>(
@@ -395,8 +400,8 @@ export const account = {
     this.map = lapMap;
     this.times = times;
     this.bests = r.body?.bests ?? this.bests;
-    const mine = times.find((t) => t.username === name && t.ms === ms);
-    return { ok: true, rank: mine?.rank, improved: previousBest === undefined || ms < previousBest };
+    const mine = times.find((t) => t.username === name && t.ms === effMs);
+    return { ok: true, rank: mine?.rank, improved: previousBest === undefined || effMs < previousBest };
   },
 
   /** Send the laps that never got an answer. Returns how many landed. */

@@ -22,6 +22,7 @@ import {
 } from './store.mjs';
 import { validateLap, mapNames } from './anticheat.mjs';
 import { readProof, checkProof } from './botguard.mjs';
+import { driftDiscount } from './drift.mjs';
 import { saveRun, listRuns, RUN_UPLOAD_LIMIT } from './runs.mjs';
 
 const HOST = '127.0.0.1';
@@ -321,12 +322,17 @@ async function handle(req, res, pathname) {
     const variant = Number.isInteger(body.variant) && body.variant >= 0 && body.variant <= 9
       ? body.variant
       : null;
-    const times = store.submitTime(user, body.ms, map, body.trace, verdict.summary, car, variant);
+    // the slide buys time off the lap clock: the server replays the drift
+    // combo from the trace's slip samples and discounts it itself — a bonus
+    // the client merely claims is worth nothing, the samples are the claim
+    const bonusMs = driftDiscount(body.ms, body.trace, variant);
+    const effMs = body.ms - bonusMs;
+    const times = store.submitTime(user, effMs, map, body.trace, verdict.summary, car, variant, { rawMs: body.ms, bonusMs });
     // the board side of the journal: a lap that was never sent and a lap that
     // was sent and accepted have to look different to whoever reads the log
     const s = verdict.summary;
     console.log(
-      `[times] ${user.username} ${map} ${body.ms}ms ${car ?? 'unknown car'} · ` +
+      `[times] ${user.username} ${map} ${effMs}ms (raw ${body.ms}ms · drift ${bonusMs}ms) ${car ?? 'unknown car'} · ` +
       `${s.pathLength} m · ${s.blinks} blink${s.blinks === 1 ? '' : 's'} · ` +
       `off ${s.maxOffTrack} m · ${s.samples} samples`,
     );

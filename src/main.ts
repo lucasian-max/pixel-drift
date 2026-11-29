@@ -20,6 +20,7 @@ import { account } from './account';
 import type { LapTracePoint, WishBoard, WishRequest } from './account';
 import { buildGhostModel, sampleGhost, ghostEvents } from './ghost';
 import { GhostFx } from './ghostFx';
+import { traceDriftCombo, driftBonusMs } from './drift';
 import { Recorder } from './recorder';
 import { installDevKit } from './devkit';
 /* the circuits' medal targets: a completed lap is graded here, stored locally
@@ -1471,7 +1472,7 @@ async function boot() {
       recorder.markPower();
       recorder.noteEvent('power');
       lapTrace.push({
-        x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2),
+        x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), s: +car.slip.toFixed(2),
         t: Math.round(lapTime * 1000), e: 'blink',
       });
     }
@@ -1819,7 +1820,7 @@ async function boot() {
               // WORMHOLE lands the car instantly: mark the placement frame so
               // the server can tell an aimed placement from a forged teleport
               const mark = car.power.blink ? 'blink' : 'power';
-              lapTrace.push({ x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), t: Math.round(lapTime * 1000), e: mark });
+              lapTrace.push({ x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), s: +car.slip.toFixed(2), t: Math.round(lapTime * 1000), e: mark });
               if (lapTrace.length > 600) lapTrace.splice(1, 1);
             }
           }
@@ -1871,7 +1872,7 @@ async function boot() {
     if (!started && Math.hypot(car.x - world.start.x, car.z - world.start.z) > 5) {
       started = true;
       resetTrace();
-      lapTrace.push({ x: car.x, z: car.z, t: 0, h: car.heading });
+      lapTrace.push({ x: car.x, z: car.z, t: 0, h: car.heading, s: +car.slip.toFixed(2) });
     }
     if (started && !car.aiming && !input.paused && !devFrozen) {
       lapTime += dt;
@@ -1883,28 +1884,35 @@ async function boot() {
       traceIn -= dt;
       if (traceIn <= 0) {
         traceIn = 0.2;
-        lapTrace.push({ x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), t: Math.round(lapTime * 1000) });
+        lapTrace.push({ x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), s: +car.slip.toFixed(2), t: Math.round(lapTime * 1000) });
         if (lapTrace.length > 600) lapTrace.splice(1, 1);
       }
     }
 
     if (crossed) {
       const ms = Math.round(lapTime * 1000);
-      lapTrace.push({ x: car.x, z: car.z, t: ms, h: car.heading });
+      lapTrace.push({ x: car.x, z: car.z, t: ms, h: car.heading, s: +car.slip.toFixed(2) });
       lastTrace = lapTrace.slice();
+      /* the drift combo at the line, replayed from the same samples the server
+         checks: the slide buys time off the lap clock, and the lap bar, the
+         local best and the board all agree because every side runs the same
+         rule on the same trace */
+      const bonusMs = driftBonusMs(traceDriftCombo(lapTrace, CAR_POWERS[car.variant]));
+      const lapMs = Math.max(0, ms - bonusMs);
+      const lapSec = lapMs / 1000;
       const prevBest = bestTime;
       lapBar = {
-        ms,
-        pb: prevBest === 0 || lapTime < prevBest,
-        delta: prevBest > 0 ? Math.round((lapTime - prevBest) * 1000) : null,
+        ms: lapMs,
+        pb: prevBest === 0 || lapSec < prevBest,
+        delta: prevBest > 0 ? Math.round((lapSec - prevBest) * 1000) : null,
       };
       lapBarUntil = performance.now() / 1000 + 4;
       /* the circuit's medal, graded off the LOCAL clock like the lap bar, so it
          lands offline and for guests; only a climb arms the toast */
-      const medal = awardMedal(mapId, MAPS[mapIndex]?.name ?? mapId, lapTime);
-      if (medal) console.log(`medal ${medal} on ${mapId} ${lapTime.toFixed(2)}s`);
-      if (bestTime === 0 || lapTime < bestTime) {
-        bestTime = lapTime;
+      const medal = awardMedal(mapId, MAPS[mapIndex]?.name ?? mapId, lapSec);
+      if (medal) console.log(`medal ${medal} on ${mapId} ${lapSec.toFixed(2)}s`);
+      if (bestTime === 0 || lapSec < bestTime) {
+        bestTime = lapSec;
         try { localStorage.setItem(bestKey, String(bestTime)); } catch { /* private mode */ }
       }
       const trace = lapTrace.slice();
@@ -1912,7 +1920,9 @@ async function boot() {
       // the lap's input activity rides along for the server's bot gate: a lap
       // driven with no steering at all is not a human lap
       const proof = recorder.lapProof();
-      void account.submitLap(ms, trace, mapId, { car: info.carName, variant: info.variant, proof }).then((r) => {
+      // `ms` posts raw — the anticheat judges the clock the trace kept; the
+      // server replays the combo and discounts the same bonus itself
+      void account.submitLap(ms, trace, mapId, { car: info.carName, variant: info.variant, proof, driftBonusMs: bonusMs }).then((r) => {
         if (!account.user) warn('SIGN IN TO SAVE LAPS', 2.2);
         else if (!r.ok) warn(r.error ?? 'LAP NOT SAVED');
         else if (r.rank) note(`LAP SAVED · RANK ${r.rank}`);

@@ -382,18 +382,21 @@ export class Store {
    *  for this player and map. A human cannot land the same lap twice to the
    *  millisecond — srihari2_0 posted 9183ms twelve times. A genuine client
    *  retry (the board answered but the response was lost) lands once, maybe
-   *  twice; the guard refuses the third. */
+   *  twice; the guard refuses the third. Judged on the raw clock the car
+   *  drove, never on the drift-discounted board time. */
   identicalLapCount(userId, map, ms) {
     let n = 0;
     for (const l of this.db.laps) {
-      if (l.userId === userId && l.map === map && l.ms === ms) n++;
+      if (l.userId === userId && l.map === map && (l.rawMs ?? l.ms) === ms) n++;
     }
     return n;
   }
 
   // Records a finish time; keeps only each user's best (lowest) ms per map.
+  // `ms` is the drift-discounted time the board ranks; `drift` carries the raw
+  // clock and the bonus for the journal, so the driven lap stays readable.
   // Returns the current top-10 board for that map.
-  submitTime(user, ms, map = DEFAULT_MAP, trace = null, summary = null, car = null, variant = null) {
+  submitTime(user, ms, map = DEFAULT_MAP, trace = null, summary = null, car = null, variant = null, drift = null) {
     if (!Number.isInteger(ms) || ms < TIME_MIN_MS || ms > TIME_MAX_MS) {
       throw new StoreError(400, 'invalid_ms', `ms must be an integer between ${TIME_MIN_MS} and ${TIME_MAX_MS}`);
     }
@@ -401,8 +404,11 @@ export class Store {
       throw new StoreError(400, 'invalid_map', 'map must match [a-z0-9_-]{1,32}');
     }
     const at = new Date().toISOString();
+    const rawMs = drift ? drift.rawMs : ms;
+    const bonusMs = drift ? drift.bonusMs : 0;
     this.db.laps.push({
       userId: user.id, username: user.username, ms, at, map,
+      rawMs, bonusMs,
       summary: summary ?? null, car, variant,
     });
     if (this.db.laps.length > 5000) this.db.laps.splice(0, this.db.laps.length - 5000);
@@ -420,9 +426,12 @@ export class Store {
       best.trace = shortTrace;
       best.car = car;
       best.variant = variant;
+      best.rawMs = rawMs;
+      best.bonusMs = bonusMs;
     } else {
       this.db.times.push({
         userId: user.id, username: user.username, ms, at, map,
+        rawMs, bonusMs,
         summary: summary ?? null, trace: shortTrace, car, variant,
       });
     }
