@@ -1763,7 +1763,8 @@ export class PixelUI {
     if (this.menuOpen) this.drawMenuPanel(state, time, hot);
 
     /* ---- the competition's countdown: right column, under the chips ------ */
-    if (state.contest) this.drawContestPill(state.contest.endsAt, chipY);
+    const boardShown = !!(acct && w >= 560 && state.board !== false && w - 8 - boardLx >= 116);
+    if (state.contest) this.drawContestPill(state.contest.endsAt, chipY, boardShown ? boardLx : -1);
 
     this.text('WASD DRIVE   SPACE DRIFT   SHIFT POWER   Q E LOOK   R RESET   N MUTE', cx, h - 26, {
       size: 8, color: HINT, align: 'center',
@@ -1783,7 +1784,6 @@ export class PixelUI {
     if (state.contestCard && !state.powerInfo && !state.settings && !state.fullBoard) {
       /* the board column owns the top-right corner; the card is centered in
          what remains, so the announcement never covers a single rank row */
-      const boardShown = !!(acct && w >= 560 && state.board !== false && w - 8 - boardLx >= 116);
       this.drawContestCard(time, hot, boardShown ? boardLx - 8 : w + 1);
     } else {
       this.contestAt = -1;
@@ -1912,9 +1912,11 @@ export class PixelUI {
 
   /** the competition's countdown: a red box on the title's right side, under
    *  the board chips, ticking in plain hours — up whether or not the card is
-   *  on screen, for as long as the competition is live (temporary: deletes
-   *  with the contest card). */
-  private drawContestPill(endsAt: number, chipY: number) {
+   *  on screen, for as long as the competition is live. When the leaderboard
+   *  is up, the box is exactly the panel's width, so its left edge lines up
+   *  with the panel's; without the board it falls back to right-aligned.
+   *  (temporary: deletes with the contest card). */
+  private drawContestPill(endsAt: number, chipY: number, colLeft: number) {
     const c = this.ctx;
     const label = 'TIME UNTIL MONDAY';
     const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
@@ -1923,9 +1925,9 @@ export class PixelUI {
       + `${String(left % 60).padStart(2, '0')}`;
     const labelW = this.measure(label, 8, 700, 1);
     const countW = this.measure(count, 8, 700);
-    const pw = labelW + countW + 22;
+    const pw = colLeft >= 0 ? this.w - 8 - colLeft : labelW + countW + 22;
+    const x = colLeft >= 0 ? colLeft : this.w - pw - 8;
     const ph = 13;
-    const x = this.w - pw - 8;
     const y = chipY + 19;
     pxRect(c, x + 2, y + 2, pw, ph, SHADOW);
     pxRect(c, x, y, pw, ph, ACCENT);
