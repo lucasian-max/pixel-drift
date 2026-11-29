@@ -34,9 +34,9 @@ export const REQUEST_TEXT_MAX = 80;
 
 /** The owner's vote system, F1-style: a vote weighs the sum of the points
  *  your ranks earn — rank 1 on a map is 4, rank 2 is 3, rank 3 is 2, every
- *  other rank with a posted time is 1 — added across every circuit. The cap
- *  is the all-gold five-map 20: a rule, not an observation — a sixth circuit
- *  some day must not hand out more than the boards promised. */
+ *  other top-10 rank is 1 — added across every circuit. The cap is the
+ *  all-gold five-map 20: a rule, not an observation — a sixth circuit some
+ *  day must not hand out more than the boards promised. */
 export const VOTE_WEIGHT_CAP = 20;
 
 /* ---- the feature competition (temporary: delete this block at submission) -
@@ -611,9 +611,9 @@ export class Store {
 
   /** This player's F1 rank points, read straight off the leaderboards at
       the moment someone asks: rank 1 on a map is 4, rank 2 is 3, rank 3 is
-      2, and any other rank with a posted time is still 1, summed across
-      every circuit they have driven. A rank lost later re-prices the next
-      vote; it never rewrites one already cast. */
+      2, any other top-10 rank is 1, and beyond the gate a map pays nothing
+      at all — summed across every circuit they have driven. A rank lost
+      later re-prices the next vote; it never rewrites one already cast. */
   rankPoints(userId) {
     const best = new Map(); // map -> this user's best time on it
     for (const t of this.db.times) {
@@ -624,7 +624,7 @@ export class Store {
     let points = 0;
     for (const t of best.values()) {
       const rank = this.db.times.filter((o) => o.map === t.map && o.ms < t.ms).length + 1;
-      points += rank === 1 ? 4 : rank === 2 ? 3 : rank === 3 ? 2 : 1;
+      points += rank === 1 ? 4 : rank === 2 ? 3 : rank === 3 ? 2 : rank <= VOTE_RANK_GATE ? 1 : 0;
     }
     return points;
   }

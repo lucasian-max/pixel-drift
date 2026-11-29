@@ -376,9 +376,11 @@ test('the rank gate: rank 10 on a map can vote, rank 11 cannot, rank 11 can stil
   assert.equal(store.voteEligible(tenth.id), true);
   assert.equal(store.voteEligible(eleventh.id), false);
   const req = store.addRequest(bob, 'a wish to vote on');
-  // rank 10 votes — and a top-10 that owns nothing weighs 1
+  // rank 10 votes — a top-10 rank outside the podium pays exactly its 1 point
   assert.deepEqual(store.voteRequest(tenth, req.id), { id: req.id, votes: 1, voted: true });
   assert.equal(store.voteWeight(tenth.id), 1);
+  // rank 11 pays nothing: beyond the gate a map adds 0, and voting is refused
+  assert.equal(store.rankPoints(eleventh.id), 0);
   // rank 11 is told the rule instead of being surprised by it
   assert.throws(
     () => store.voteRequest(eleventh, req.id),
