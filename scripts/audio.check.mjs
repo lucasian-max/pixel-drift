@@ -36,9 +36,9 @@ registerHooks({
 const audio = await import('../src/audio.ts');
 const {
   ENGINE_VOICES, LIMITER_FRAC,
-  STINGERS, burbleEvents, crankHz, cueLength, engineCutoff, engineLevel, engineVoice, gearOf,
-  impactEvents, liftEvents, revsOf, sampleRateOf, squealCentre, squealQ, stingerFor,
-  voiceCutoff, voiceHissCentre, voiceSampleGains, voiceSquealCentre, voiceSquealQ,
+  STINGERS, burbleEvents, crankHz, cueLength, engineCutoff, engineLevel, engineVoice, firingHz, gearOf,
+  impactEvents, liftEvents, revsOf, squealCentre, squealQ, stingerFor,
+  voiceCutoff, voiceHissCentre, voiceSquealCentre, voiceSquealQ,
 } = audio;
 
 /* --------------------------------------------------------------- pure numbers */
@@ -77,29 +77,25 @@ test('every gearband pulls from idle to redline and the shift drops the note', a
   assert.ok(hz(beforeShift) - hz(afterShift) > 60, 'the note must drop on the shift');
 });
 
-test('each car has its own engine: distinct ladders, pearl revs highest, dune lowest', async () => {
+test('each car has its own engine: distinct stacks, pearl revs highest, dune lowest', async () => {
   assert.equal(ENGINE_VOICES.length, 3);
   const [pearl, groupb, dune] = ENGINE_VOICES;
   assert.ok(pearl.redline > groupb.redline && groupb.redline > dune.redline, 'the stop is the character');
   assert.ok(dune.idle < groupb.idle && groupb.idle < pearl.idle, 'the lope idles lower');
-  // distinct recordings: no two cars share a loop, and each is a real ladder
+  assert.ok(pearl.fire > groupb.fire && groupb.fire > dune.fire, 'the firing note sits where the engine sits');
+  // distinct voices: a real stack of climbing partials, no two cars the same
   for (const v of ENGINE_VOICES) {
-    assert.ok(v.samples.length >= 3, 'a ladder, not a single loop');
-    const urls = new Set();
-    for (const s of v.samples) {
-      assert.ok(s.url.startsWith('/engines/') && s.url.endsWith('.ogg'), `${s.url} is not an engine loop`);
-      assert.ok(!urls.has(s.url), `a loop is used twice: ${s.url}`);
-      urls.add(s.url);
+    assert.ok(v.stack.length >= 3, 'a stack, not a single partial');
+    for (let i = 1; i < v.stack.length; i++) {
+      assert.ok(v.stack[i].order > v.stack[i - 1].order, 'the partials climb');
     }
-    for (let i = 1; i < v.samples.length; i++) {
-      assert.ok(v.samples[i].revs > v.samples[i - 1].revs, 'the ladder climbs');
-    }
-    assert.ok(v.samples[0].revs >= v.idle, 'the bottom anchor is not above idle');
-    assert.ok(v.samples[v.samples.length - 1].revs <= v.redline, 'the top anchor is not past the stop');
+    const loudest = v.stack.reduce((a, b) => (b.gain > a.gain ? b : a));
+    assert.ok(loudest.order <= 2, 'the body sits low: the loudest partial is the note, not a shimmer');
+    assert.ok(v.stack.every((q) => q.gain > 0 && q.gain <= 0.6), 'every gain is inside the mix');
   }
-  const urlsOf = (v) => v.samples.map((s) => s.url.split('/')[2].split('-')[0]).join(',');
-  assert.notEqual(urlsOf(pearl), urlsOf(groupb), 'pearl and group B share a recording');
-  assert.notEqual(urlsOf(groupb), urlsOf(dune), 'group B and dune share a recording');
+  const wavsOf = (v) => v.stack.map((p) => p.type).join(',');
+  assert.notEqual(wavsOf(pearl), wavsOf(groupb), 'pearl and group B share a stack');
+  assert.notEqual(wavsOf(groupb), wavsOf(dune), 'group B and dune share a stack');
   // an out-of-range variant clamps to the ends of the roster, never explodes
   assert.equal(engineVoice(99).redline, dune.redline);
   assert.equal(engineVoice(-5).redline, pearl.redline);
@@ -109,9 +105,8 @@ test('the three cars are three identities, not one engine with three tunings', a
   const [pearl, groupb, dune] = ENGINE_VOICES;
   const p = pearl.character, g = groupb.character, d = dune.character;
 
-  // the pearl: air and shimmer, nothing off the throttle, and a limiter that sings
+  // the pearl: smooth and airy, nothing off the throttle, and a limiter that sings
   assert.equal(p.turbo, null, 'the pearl has no turbo');
-  assert.ok(p.high && p.high.from > 0.7, 'its shimmer only exists near the redline');
   assert.equal(p.lift, 0, 'a clean engine has nothing to burble');
   assert.equal(p.limiter.wave, 'sine', "the pearl's limiter sings rather than barks");
   assert.ok(p.limiter.depth < g.limiter.depth, 'and it is the gentlest chop of the three');
@@ -122,15 +117,13 @@ test('the three cars are three identities, not one engine with three tunings', a
   assert.ok(g.turbo.to > g.turbo.from * 1.5, 'it spools up a long way');
   assert.ok(g.turbo.spool >= 0.3, 'and needs sustained throttle to get there');
   assert.ok(g.turbo.bleed < g.turbo.spool, 'losing boost is quicker than building it');
-  assert.equal(g.high, null, 'no extra top end: the whistle is the top end');
-  assert.equal(g.lift, 1, 'the loudest overrun of the three');
   assert.equal(g.limiter.wave, 'square', 'group B does not sing its limiter');
+  assert.equal(g.lift, 1, 'the loudest overrun of the three');
   assert.ok(g.scrub.level >= 1, 'rally tyres scrub hardest');
 
-  // the Dune: the knock, a mechanical whine, and the darkest filter
-  assert.ok(d.knock > g.knock && g.knock > p.knock, 'the truck knocks hardest');
-  assert.ok(d.high && d.high.from < p.high.from, 'its whine arrives earlier in the band');
-  assert.ok(d.high.order % 1 !== 0, 'a mesh order, not a valve order');
+  // the Dune: the heavy lope, the darkest filter, the deepest slam
+  const lope = (v) => v.stack.find((q) => q.order === 0.5)?.gain ?? 0;
+  assert.ok(lope(dune) > lope(groupb) && lope(groupb) > lope(pearl), 'the truck lope is heaviest, the pearl has none');
   assert.ok(d.lift > 0 && d.lift < g.lift, 'a heavy chuff, not a rally bark');
   assert.ok(d.thud.hz < p.thud.hz && d.thud.level > p.thud.level, 'a deeper, heavier slam');
   assert.ok(d.scrub.hz < p.scrub.hz, 'and a fatter scrub');
@@ -144,26 +137,14 @@ test('the three cars are three identities, not one engine with three tunings', a
       assert.ok(voiceCutoff(dune, frac, load) >= 200, 'never a closed filter');
     }
   }
-  // and every car's crossfade is a partition: something always plays, nothing
-  // doubles up, and idle and redline are owned, not silent
+  // the midrange discipline, as data: the highest partial at the redline
+  // stays under 1.6 kHz for every car — the character is the waveform mix,
+  // never brightness — and the idle note is still a note, not a rumble below
+  // the speakers
   for (const v of ENGINE_VOICES) {
-    for (let r = v.idle; r <= v.redline; r += (v.redline - v.idle) / 60) {
-      const g = voiceSampleGains(v, r);
-      assert.ok(g.every((x) => x >= 0 && x <= 1), `gain out of range at ${r} rpm`);
-      const power = g.reduce((a, x) => a + x * x, 0);
-      assert.ok(power > 0.55 && power < 1.45, `power sum ${power} at ${r} rpm`);
-      assert.ok(g.some((x) => x > 0), `silent at ${r} rpm`);
-      assert.ok(g[0] > 0 || r > v.samples[0].revs, 'idle is owned from the bottom');
-    }
-    assert.ok(voiceSampleGains(v, v.idle)[0] === 1, 'the idle layer owns idle');
-    assert.ok(voiceSampleGains(v, v.redline).at(-1) === 1, 'the top layer owns the stop');
-    // and the rate stays an honest hand: never more than an octave from home
-    for (const s of v.samples) {
-      for (const r of [v.idle, (v.idle + v.redline) / 2, v.redline]) {
-        const rate = sampleRateOf(s, r);
-        assert.ok(rate >= 0.5 && rate <= 2, `rate ${rate} for ${s.url} at ${r}`);
-      }
-    }
+    const top = Math.max(...v.stack.map((q) => firingHz(v.redline, v) * q.order));
+    assert.ok(top <= 1600, `the stop peaks at ${Math.round(top)} Hz`);
+    assert.ok(firingHz(v.idle, v) >= 20, `the idle note sits at ${Math.round(firingHz(v.idle, v))} Hz`);
   }
 });
 
@@ -188,30 +169,31 @@ test('the overrun is a texture, never a cue: pearl silent, group B dry and short
   assert.ok(liftEvents(2).every((e) => e.k === 'noise'), 'the truck chuffs, it does not crackle');
 });
 
-test('the firing note sits where a four-stroke puts it, for every car', async () => {
-  // rpm over sixty is hertz of crank; the samples span idle to the stop
+test('the firing note sits where an engine puts it, for every car', async () => {
+  // rpm over sixty is hertz of crank; the voice spans idle to the stop
   for (const v of ENGINE_VOICES) {
     assert.ok(Math.abs(crankHz(revsOf(0, v)) - v.idle / 60) < 0.01);
     assert.ok(Math.abs(crankHz(revsOf(1, v)) - v.redline / 60) < 0.01);
-    // the ladder is rooted at idle and covers the voice: the top rung sits
-    // within a doubling of the stop, so the rate carries the needle to the
-    // redline instead of freezing on the clamp
-    const anchors = v.samples.map((s) => s.revs);
-    assert.equal(anchors[0], v.idle, 'the bottom rung is the idle');
-    for (let i = 1; i < anchors.length; i++) {
-      assert.ok(anchors[i] > anchors[i - 1], 'the ladder climbs');
+    // the firing note is the crank times the car's own event rate, and the
+    // partials are honest multiples of it — low, because the voice is
+    // characterised by its waveforms, not by brightness
+    assert.ok(Math.abs(firingHz(revsOf(0, v), v) - (v.idle / 60) * v.fire) < 0.01);
+    for (const q of v.stack) {
+      assert.ok(q.order > 0 && q.order < 5, `order ${q.order} is not a low partial`);
+      assert.ok(q.gain > 0 && q.gain <= 0.6, `gain ${q.gain} is out of the mix`);
     }
-    assert.ok(anchors[anchors.length - 1] <= v.redline, 'no rung past the stop');
-    assert.ok(v.redline / anchors[anchors.length - 1] <= 2, 'the top rung reaches the stop inside the clamp');
   }
 });
 
 test('load opens the filter; a closed throttle dulls the note', async () => {
   assert.ok(engineCutoff(1, 1) > engineCutoff(1, 0) + 500, 'throttle opens the top end');
-  assert.ok(engineCutoff(1, 0) > engineCutoff(0, 0) + 1500, 'revs open it too');
-  // the floor must pass a recording's body: a muffling filter buried the
-  // sampled loops, so it starts at 700 Hz, not 240
-  assert.ok(engineCutoff(0, 0) >= 600 && engineCutoff(1, 1) <= 4500, 'stays musical');
+  // retuned for the synth stack: the top is capped in the midrange on
+  // purpose, so revs open it by a third — the recordings needed 2.6 kHz of
+  // headroom, the saws must never get it
+  assert.ok(engineCutoff(1, 0) > engineCutoff(0, 0) + 400, 'revs open it too');
+  // and the floor passes the stack's idle body; the old recording floor is
+  // gone with the recordings
+  assert.ok(engineCutoff(0, 0) >= 400 && engineCutoff(1, 1) <= 4500, 'stays musical');
   assert.ok(engineLevel(100, 1) > engineLevel(100, 0), 'more throttle, more sound');
   assert.ok(engineLevel(120, 1) > engineLevel(10, 1), 'more speed, more sound');
   assert.ok(engineLevel(200, 1) <= 0.14, 'conservative: the engine never dominates');
@@ -388,16 +370,11 @@ const { CAR_POWERS } = await import('../src/powers.ts');
 
 const IDLE = { speed: 0, slip: 0, onRoad: true, onKerb: false, variant: 0 };
 
-/** the engine's loops, as the fake web serves them: small, decodable, instant */
-const ogg = () => ({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(16_000) });
-
 async function boot({ muted = null } = {}) {
   const a = fakeAudio();
   const store = installGlobals({ AudioContext: function FakeAudioContext() { return a.ctx; }, muted });
-  const sound = new Sound({ fetchImpl: async () => ogg() });
+  const sound = new Sound();
   sound.start();
-  // let the sample loads land before the first frame, the way a real page does
-  await new Promise((resolve) => setTimeout(resolve, 0));
   return { sound, audio: a, store };
 }
 
@@ -417,14 +394,12 @@ function drive(sound, audio, state, frames = 60, dt = 1 / 120, throttle = 0.8, p
 
 /* ---------------------------------------------------------------- the graph */
 
-test('start builds the car once: the limiter, its shimmer, the loops, a compressor', async () => {
+test('start builds the car once: the limiter, the stack, a compressor', async () => {
   const { sound, audio } = await boot();
-  // the pearl keeps two oscillators: the limiter's lfo and its top-end shimmer
-  // (the turbo belongs to group B) — the note itself is the looping ladder
-  assert.equal(audio.log.osc.length, 2, 'the limiter lfo and the pearl shimmer, and nothing else');
-  const layers = audio.log.sources.filter((s) => s.buffer?.kind === 'decoded');
-  assert.equal(layers.length, ENGINE_VOICES[0].samples.length, 'one looping source per rung');
-  assert.ok(layers.every((s) => s.loop === true), 'every layer loops');
+  // the pearl keeps: the limiter's lfo plus its stack's partials, and nothing
+  // else — there is nothing to fetch any more
+  assert.equal(audio.log.osc.length, 1 + ENGINE_VOICES[0].stack.length, 'the limiter lfo and the pearl stack, and nothing else');
+  assert.equal(audio.log.sources.length, 1, 'one shared noise source, no samples to decode');
   assert.equal(audio.log.comp, 1, 'one compressor on the master');
   assert.equal(sound.levels.master, 0.55);
   // a second start (a new run on the same page) must not add a second car
@@ -435,37 +410,29 @@ test('start builds the car once: the limiter, its shimmer, the loops, a compress
 
 test('the note climbs through a gear and drops on the shift', async () => {
   const { sound, audio } = await boot();
-  const bases = [];
   drive(sound, audio, (i) => ({ speed: i * 0.05, slip: 0 }), 720);   // 0 → 30 u/s
-  const marks = [];
-  for (let i = 0; i < 720; i++) marks.push(i);
-  // sample the crank frequency the engine was told to play, frame by frame
-  for (let i = 1; i <= 720; i++) bases.push(crankHz(revsOf(gearOf(i * 0.05).frac, ENGINE_VOICES[0])));
+  const bases = [];
+  for (let i = 1; i <= 720; i++) bases.push(firingHz(revsOf(gearOf(i * 0.05).frac, ENGINE_VOICES[0]), ENGINE_VOICES[0]));
   let drops = 0;
-  for (let i = 1; i < bases.length; i++) if (bases[i] < bases[i - 1] - 20) drops++;
+  for (let i = 1; i < bases.length; i++) if (bases[i] < bases[i - 1] - 5) drops++;
   assert.ok(drops >= 3, `the shifts must be heard (${drops} drops)`);
-  assert.ok(bases[bases.length - 1] > 0);
   assert.ok(sound.engineState.gear >= 3, 'a 30 u/s drive is well up the box');
-  // and the layers were actually told: every layer's rate history rises and
-  // falls with the same drops, because it follows the same needle
-  const layers = audio.log.sources.filter((s) => s.buffer?.kind === 'decoded' && !s.stopped);
-  assert.equal(layers.length, ENGINE_VOICES[0].samples.length);
-  for (const L of layers) {
-    assert.ok(L.playbackRate.history.length > 500, 'the rate was driven every frame');
+  // and the stack was actually told: every partial's frequency history rises
+  // and falls with the same drops, because it follows the same needle
+  const stackOscs = audio.log.osc.slice(1, 1 + ENGINE_VOICES[0].stack.length);
+  assert.equal(stackOscs.length, ENGINE_VOICES[0].stack.length);
+  for (const o of stackOscs) {
+    assert.ok(o.frequency.history.length > 500, 'the pitch was driven every frame');
     let sawDrop = false;
-    for (let i = 1; i < L.playbackRate.history.length; i++) {
-      if (L.playbackRate.history[i] < L.playbackRate.history[i - 1] - 0.05) sawDrop = true;
+    for (let i = 1; i < o.frequency.history.length; i++) {
+      if (o.frequency.history[i] < o.frequency.history[i - 1] - 1) sawDrop = true;
     }
-    assert.ok(sawDrop, 'a shift drop was scheduled on this layer');
+    assert.ok(sawDrop, 'a shift drop was scheduled on this partial');
   }
-  // flat out, the top rung owns the note and its rate has climbed past its
-  // anchor toward the stop — the ladder reaches, the rate carries it
-  const flat = revsOf(gearOf(720 * 0.05).frac, ENGINE_VOICES[0]);
-  const gains = voiceSampleGains(ENGINE_VOICES[0], flat);
-  const topIdx = gains.indexOf(Math.max(...gains));
-  assert.equal(topIdx, ENGINE_VOICES[0].samples.length - 1, 'the top rung owns the flat-out note');
-  const topRate = layers[topIdx].playbackRate.value;
-  assert.ok(topRate > 1 && topRate <= 2, `flat-out climbs past the anchor, inside the clamp (${topRate})`);
+  // flat out, the whole voice has climbed past the idle note — the stack
+  // reaches, and the filter has opened with it
+  const flat = firingHz(revsOf(gearOf(720 * 0.05).frac, ENGINE_VOICES[0]), ENGINE_VOICES[0]);
+  assert.ok(flat > firingHz(ENGINE_VOICES[0].idle, ENGINE_VOICES[0]), 'flat-out climbs past the idle note');
 });
 
 test('engine pitch stays inside the speakers at every speed', async () => {
@@ -473,14 +440,7 @@ test('engine pitch stays inside the speakers at every speed', async () => {
   drive(sound, audio, (i) => ({ speed: -6 + i * 0.06 }), 720);
   for (const o of audio.log.osc) {
     assert.ok(Number.isFinite(o.frequency.value));
-    assert.ok(o.frequency.value >= 10 && o.frequency.value <= 12000, `${o.frequency.value} Hz`);
-  }
-  // the loops are slowed and hurried, never torn: every rate stays within an
-  // octave of the recording it plays
-  for (const s of audio.log.sources) {
-    for (const r of s.playbackRate.history) {
-      assert.ok(r >= 0.5 && r <= 2, `playback rate ${r} is not a recording any more`);
-    }
+    assert.ok(o.frequency.value >= 10 && o.frequency.value <= 2000, `${o.frequency.value} Hz`);
   }
   const s = sound.engineState;
   assert.ok(s.base >= 12 && s.base <= 140, `crank at ${s.base} Hz`);
@@ -544,30 +504,27 @@ test('mute silences the cue and the car, and is remembered', async () => {
   assert.ok(audio.log.osc.length > osc, 'unmuted, a power is heard');
 });
 
-test('switching cars swaps the engine: new loops, a lower stop', async () => {
+test('switching cars swaps the engine: a new stack, a lower stop', async () => {
   const { sound, audio } = await boot();
   drive(sound, audio, { speed: 20, variant: 0 }, 30, 1 / 120, 1);
   const pearlBase = sound.engineState.base;
-  const pearlLayers = audio.log.sources.filter((s) => s.buffer?.kind === 'decoded');
+  const pearlOscs = audio.log.osc.length;
   drive(sound, audio, { speed: 20, variant: 1 }, 30, 1 / 120, 1);
-  await new Promise((resolve) => setTimeout(resolve, 0));   // let the new ladder land
+  // group B's voice replaced pearl's: its own stack plus its turbo whistle
   const groupbBase = sound.engineState.base;
-  // group B's loops replaced pearl's: the old ladder is stopped, a whole new
-  // one is running, and nothing of pearl's is still playing
   assert.ok(groupbBase < pearlBase, `group B ${groupbBase.toFixed(1)} vs pearl ${pearlBase.toFixed(1)} Hz`);
-  assert.ok(pearlLayers.every((s) => s.stopped), 'the old loops were stopped, not left running');
-  const groupbLayers = audio.log.sources.filter((s) => s.buffer?.kind === 'decoded' && !s.stopped);
-  assert.equal(groupbLayers.length, ENGINE_VOICES[1].samples.length, 'a whole new ladder, not a retune');
+  assert.equal(
+    audio.log.osc.length - pearlOscs,
+    ENGINE_VOICES[1].stack.length + 1,
+    'a whole new stack and the turbo, not a retune',
+  );
   drive(sound, audio, { speed: 20, variant: 2 }, 30, 1 / 120, 1);
-  await new Promise((resolve) => setTimeout(resolve, 0));
   assert.ok(sound.engineState.base < groupbBase, 'the truck stops lowest of all');
-  const duneLayers = audio.log.sources.filter((s) => s.buffer?.kind === 'decoded' && !s.stopped);
-  assert.equal(duneLayers.length, ENGINE_VOICES[2].samples.length);
-  // and a switch back reuses the decode: no second fetch for the same car
-  const decoded = audio.log.decoded;
-  drive(sound, audio, { speed: 20, variant: 0 }, 30, 1 / 120, 1);
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(audio.log.decoded, decoded, 'the pearl decode was cached, not refetched');
+  assert.equal(
+    audio.log.osc.length - pearlOscs,
+    ENGINE_VOICES[1].stack.length + 1 + ENGINE_VOICES[2].stack.length,
+    'the truck built its own stack too',
+  );
 });
 
 test('the turbo spools on held throttle and barks when it shuts', async () => {
@@ -592,19 +549,6 @@ test('the pearl has no turbo and nothing to say off the throttle', async () => {
   const sources = audio.log.sourceCount;
   drive(sound, audio, { speed: 20, slip: 0, variant: 0 }, 120, 1 / 120, 0);
   assert.equal(audio.log.sourceCount, sources, 'no burble and no flutter: it is simply quiet');
-});
-
-test('the top-end partial opens where its car says, and only there', async () => {
-  const { sound, audio } = await boot();
-  drive(sound, audio, { speed: 0.5, slip: 0, variant: 0 }, 20, 1 / 120, 1);
-  assert.equal(sound.engineState.high, 0, 'no shimmer at the bottom of a band');
-  drive(sound, audio, { speed: 5.9, slip: 0, variant: 0 }, 20, 1 / 120, 1);
-  assert.ok(sound.engineState.high > 0.015, 'it blooms near the redline');
-  drive(sound, audio, { speed: 4.5, slip: 0, variant: 2 }, 20, 1 / 120, 1);
-  const mid = sound.engineState.high;
-  assert.ok(mid > 0, 'the truck whines from halfway up');
-  drive(sound, audio, { speed: 5.9, slip: 0, variant: 2 }, 20, 1 / 120, 1);
-  assert.ok(sound.engineState.high > mid, 'and keeps climbing with the note');
 });
 
 test('the limiter takes the shape of the car that owns it', async () => {
@@ -725,26 +669,6 @@ test('the credits file names every track, artist and licence', async () => {
     assert.ok(credits.includes(t.sourceUrl), `${t.id}'s source is not listed`);
   }
   // CC BY needs the adaptation marked, not just the credit
-  assert.match(credits, /Changes made/i);
-});
-
-test('the engine loops ship: every layer is a real ogg, credited to its source', async () => {
-  const credits = fs.readFileSync(new URL('../public/engines/CREDITS.md', import.meta.url), 'utf8');
-  for (const v of ENGINE_VOICES) {
-    for (const s of v.samples) {
-      const bytes = fs.readFileSync(new URL(`../public${s.url}`, import.meta.url));
-      assert.equal(bytes.subarray(0, 4).toString('latin1'), 'OggS', `${s.url} is not an ogg`);
-      // a free-rev blip only holds steady for half a second, so its loop can
-      // be small — the floor guards a truncated download, not loop length
-      assert.ok(bytes.length > 5_000, `${s.url} is only ${bytes.length} bytes`);
-      assert.ok(bytes.length < 200_000, `${s.url} is too heavy for a game loop`);
-      assert.ok(credits.includes(s.url.replace('/engines/', '')), `${s.url} is not in the engine credits`);
-    }
-  }
-  // the credits name the libraries the recordings came from, and the licence
-  // that lets them ship in a public game
-  assert.match(credits, /Sonniss/i);
-  assert.match(credits, /royalty-free/i);
   assert.match(credits, /Changes made/i);
 });
 
