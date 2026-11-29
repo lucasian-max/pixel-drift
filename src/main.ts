@@ -2011,7 +2011,9 @@ async function boot() {
       const s = sampleGhost(g.trace, lapTime * 1000, ghostTangent);
       ghostModel.visible = s !== null;
       if (s) {
-        ghostModel.position.set(s.x, 0, s.z);
+        /* the ghost rides the same ground the car does — on the overpass the
+           record climbed, it climbs too, instead of driving under the bridge */
+        ghostModel.position.set(s.x, world.groundAt ? world.groundAt(s.x, s.z, s.heading) : 0, s.z);
         ghostModel.rotation.y = s.heading;
       }
       // the record's powers replay on the ghost body itself: the clock inside
