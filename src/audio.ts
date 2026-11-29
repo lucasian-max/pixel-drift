@@ -240,12 +240,12 @@ export const voiceHissCentre = (v: EngineVoice, frac: number, load: number) =>
  *  events per crank turn, as the ear hears them */
 export const firingHz = (revs: number, v: EngineVoice) => crankHz(revs) * v.fire;
 
-/** engine level 0..1 of the master: idle is quiet, flat out and loaded is not.
- *  A real recording at a whisper is just noise, so this sits high enough to
- *  be an engine — but still under the power stingers, which stay the loudest
- *  thing in the game. */
+/** engine level 0..1 of the master: the music is the company now, so the
+ *  engine sits a good third under where it used to — idle is a murmur,
+ *  flat out is a voice in the mix, and the powers stay the loudest thing
+ *  in the game */
 export const engineLevel = (kmh: number, throttle: number) =>
-  0.05 + Math.abs(throttle) * 0.045 + Math.min(1, kmh / 130) * 0.025;
+  0.032 + Math.abs(throttle) * 0.030 + Math.min(1, kmh / 130) * 0.016;
 
 /** the hiss layer's own level, as a share of the engine's: a fifth of it at
  *  most, so the stack stays the voice and the band stays underneath */
