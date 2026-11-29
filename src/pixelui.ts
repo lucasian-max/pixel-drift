@@ -62,20 +62,6 @@ export interface AccountView {
   features?: Features | null;
 }
 
-/** Will the ghost car actually race this map? The title board sells the ghost,
-    so the promise has to agree with the two gates src/main.ts applies: the
-    server making the feature public (or an admin session), and the player's own
-    SETTINGS switch, which is stored rather than passed. `?ghost=0` is the
-    owner's kill switch and outranks both. */
-function ghostRaceable(acct: AccountView): boolean {
-  if (!acct.ghost) return false;
-  if (acct.features?.ghost !== true && acct.user?.role !== 'admin') return false;
-  try {
-    if (localStorage.getItem('sprite-drift:ghost') === '0') return false;
-  } catch { /* private mode: the toggle reads as on */ }
-  return new URLSearchParams(location.search).get('ghost') !== '0';
-}
-
 export interface UiState {
   car: Car;
   lapTime: number;
@@ -2289,11 +2275,7 @@ export class PixelUI {
     const rh = 14;
     const n = acct.offline ? 0 : Math.min(10, acct.times.length);
     const labelH = n === 0 ? 0 : 13;
-    /* the ghost line sits under the rows and only when there is a car to race:
-       the panel sells the feature instead of leaving it to the README */
-    const ghostUp = n > 0 && ghostRaceable(acct);
-    const ghostH = ghostUp ? 24 : 0;
-    const bh = n === 0 ? hh + 32 : hh + labelH + n * rh + 5 + ghostH;
+    const bh = n === 0 ? hh + 32 : hh + labelH + n * rh + 5;
     pxRect(c, lx, py, pw, bh, SLAB);
     pxRect(c, lx, py, pw, hh, INK);
     pxBorder(c, lx, py, pw, bh, 'rgba(242,238,225,0.45)');
@@ -2377,14 +2359,6 @@ export class PixelUI {
         if (lead) this.crown(nameX + nameW + 4, ty + 2, CREAM);
         this.text(fmtMs(row.ms), right, ty, { size: 8, weight: 700, color: CREAM, align: 'right' });
       }
-    }
-
-    if (ghostUp) {
-      const gy = py + bh - 22;
-      c.fillStyle = LINE;
-      c.fillRect(lx + 6, gy, pw - 12, 1);
-      this.text('GHOST ON', lx + 12, gy + 5, { size: 8, weight: 700, color: CREAM, spacing: 1 });
-      this.text('THE #1 LINE RACES YOU', lx + 12, gy + 14, { size: 8, color: DIM });
     }
     return bh;
   }
