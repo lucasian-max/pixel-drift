@@ -971,7 +971,9 @@ async function boot() {
   const music = new Music({ context: () => sound.context, destination: () => sound.musicBus });
   const wakeAudio = () => {
     sound.wake();
-    if (!music.playing) void music.play();
+    /* chibi-ninja is the house track: the one the loop trim was cut for, and
+       a bright chiptune that suits the title as much as the race */
+    if (!music.playing) void music.play('chibi-ninja');
   };
   window.addEventListener('pointerdown', wakeAudio);
   window.addEventListener('keydown', wakeAudio);
@@ -1287,6 +1289,8 @@ async function boot() {
       wishlist.open();
     } },
     { key: 'setting-sound', run: () => sound.toggleMute() },
+    // the music's own switch, beside the sound's: same row pattern, same bus
+    { key: 'setting-music', run: () => music.toggle() },
     { key: 'setting-ghost', run: () => {
       playerGhost = !playerGhost;
       ghostEventsSeen = 0;
@@ -2063,6 +2067,7 @@ async function boot() {
       settings,
       settingsRows: [
         { name: 'sound', label: 'SOUND', on: !sound.muted },
+        { name: 'music', label: 'MUSIC', on: music.enabled },
         { name: 'ghost', label: 'GHOST CAR', on: ghostAllowed() },
         { name: 'board', label: 'LEADERBOARD', on: boardOn },
         { name: 'car', label: 'DEFAULT CAR', on: true, value: CAR_NAMES[defaultCar] ?? 'PEARL GT' },
