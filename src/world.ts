@@ -2401,10 +2401,15 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
          butte that cannot shed clear sheds nothing */
       {
         const ca = Math.cos(m.rot), sa = Math.sin(m.rot);
+        /* world → the piece's local frame: the inverse of the group's own
+           Y-rotation (x' = x·cosθ + z·sinθ, z' = −x·sinθ + z·cosθ forward, so
+           lx = dx·cosθ − dz·sinθ, lz = dx·sinθ + dz·cosθ back). The sign of the
+           sine is the whole check: flipped, it verifies the mirrored piece
+           while the drawn one goes onto the road */
         const clear = (ox: number, oz: number, hx: number, hz: number) => track.every((p) => {
           const dx = p.x - m.x, dz = p.z - m.z;
-          const lx = dx * ca + dz * sa;
-          const lz = -dx * sa + dz * ca;
+          const lx = dx * ca - dz * sa;
+          const lz = dx * sa + dz * ca;
           const qx = Math.max(Math.abs(lx - ox) - hx, 0);
           const qz = Math.max(Math.abs(lz - oz) - hz, 0);
           return Math.hypot(qx, qz) >= ROAD_HALF + 0.7;
