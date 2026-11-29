@@ -1891,9 +1891,29 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const nx = v1z / l1, nz = -v1x / l1;
     const side = curv > 0 ? 1 : -1;
     for (let k = -2; k <= 2; k++) {
-      const bx = b.x + nx * side * (ROAD_HALF + 1.1) + (v1x / l1) * k * 1.5;
-      const bz = b.z + nz * side * (ROAD_HALF + 1.1) + (v1z / l1) * k * 1.5;
-      if (nearbyRoad(bx, bz, ROAD_HALF + 0.5)) continue;
+      let bx = b.x + nx * side * (ROAD_HALF + 1.1) + (v1x / l1) * k * 1.5;
+      let bz = b.z + nz * side * (ROAD_HALF + 1.1) + (v1z / l1) * k * 1.5;
+      /* a bend leans toward its own marker, so the flat offset alone does not
+         keep the stack off the racing surface: the whole footprint — slice,
+         shadow and collider ring — must clear the road band. The stack steps
+         back along the normal until it clears, and a corner too tight to hold
+         it simply goes unmarked rather than putting a tyre on the kerb */
+      const need = ROAD_HALF + 0.15 + 0.95;
+      const shortBy = (x: number, z: number) => {
+        let md = Infinity;
+        for (const p of track) {
+          const dd = (p.x - x) ** 2 + (p.z - z) ** 2;
+          if (dd < md) md = dd;
+        }
+        return need - Math.sqrt(md);
+      };
+      let deficit = shortBy(bx, bz);
+      if (deficit > 0) {
+        bx += nx * side * deficit;
+        bz += nz * side * deficit;
+        deficit = shortBy(bx, bz);
+      }
+      if (deficit > 0) continue;
       tyres.push({ x: bx, z: bz, rot: rnd() * 6.28, scale: 0.95 + rnd() * 0.15 });
       colliders.push({ x: bx, z: bz, r: 0.62 });
       shadows.push({ x: bx, z: bz, rot: 0, scale: 0.9 });
@@ -2372,17 +2392,23 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       }
       addBox(g, m.r * 2 * 0.72, 0.5, m.r * 1.55 * 0.72, 0xd8a877, 0, m.h + 0.25, 0);
       /* talus: the scree apron the rock has shed, with a few slabs come loose.
-         The racing surface is sacred ground: every stone piece is checked
-         against the road in world space (corners and edge midpoints, through
-         the butte's own rotation), a piece that would touch the kerb is not
-         shed at all, and the apron itself shrinks until it clears — a butte
-         that cannot shed clear sheds nothing */
+         The racing surface is sacred ground, and the road band is the union of
+         discs around the centreline samples — so a piece is clear exactly when
+         every sample stands far enough off the piece's rectangle: true
+         point-to-rect distance in the butte's own frame, not boundary samples
+         (a curved road slips between samples). A piece that would touch the
+         kerb is not shed at all, and the apron shrinks until it clears — a
+         butte that cannot shed clear sheds nothing */
       {
         const ca = Math.cos(m.rot), sa = Math.sin(m.rot);
-        const clear = (ox: number, oz: number, hx: number, hz: number) =>
-          [[ox + hx, oz + hz], [ox + hx, oz - hz], [ox - hx, oz + hz], [ox - hx, oz - hz],
-           [ox + hx, oz], [ox - hx, oz], [ox, oz + hz], [ox, oz - hz]]
-            .every(([px, pz]) => !nearbyRoad(m.x + px * ca - pz * sa, m.z + px * sa + pz * ca, ROAD_HALF + 0.7));
+        const clear = (ox: number, oz: number, hx: number, hz: number) => track.every((p) => {
+          const dx = p.x - m.x, dz = p.z - m.z;
+          const lx = dx * ca + dz * sa;
+          const lz = -dx * sa + dz * ca;
+          const qx = Math.max(Math.abs(lx - ox) - hx, 0);
+          const qz = Math.max(Math.abs(lz - oz) - hz, 0);
+          return Math.hypot(qx, qz) >= ROAD_HALF + 0.7;
+        });
         let ax = m.r * 1.25, az = m.r;
         while (ax > m.r * 0.5 && !clear(0, 0, ax, az)) { ax *= 0.85; az *= 0.85; }
         if (clear(0, 0, ax, az)) addBox(g, ax * 2, 0.5, az * 2, 0xb08a63, 0, 0.25, 0);
