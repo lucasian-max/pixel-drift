@@ -2371,10 +2371,26 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
           (i % 2 ? -0.05 : 0.06) * m.r, band * (i + 0.5), (i % 2 ? 0.05 : -0.06) * m.r);
       }
       addBox(g, m.r * 2 * 0.72, 0.5, m.r * 1.55 * 0.72, 0xd8a877, 0, m.h + 0.25, 0);
-      // talus: the scree apron the rock has shed, with a few slabs come loose
-      addBox(g, m.r * 2.5, 0.5, m.r * 2.0, 0xb08a63, 0, 0.25, 0);
-      addBox(g, m.r * 0.9, 0.8, m.r * 0.7, 0xa07a52, -m.r * 0.9, 0.4, m.r * 0.6);
-      addBox(g, m.r * 0.6, 0.55, m.r * 0.5, 0xb08a63, m.r * 1.05, 0.28, -m.r * 0.5);
+      /* talus: the scree apron the rock has shed, with a few slabs come loose.
+         The racing surface is sacred ground: every stone piece is checked
+         against the road in world space (corners and edge midpoints, through
+         the butte's own rotation), a piece that would touch the kerb is not
+         shed at all, and the apron itself shrinks until it clears — a butte
+         that cannot shed clear sheds nothing */
+      {
+        const ca = Math.cos(m.rot), sa = Math.sin(m.rot);
+        const clear = (ox: number, oz: number, hx: number, hz: number) =>
+          [[ox + hx, oz + hz], [ox + hx, oz - hz], [ox - hx, oz + hz], [ox - hx, oz - hz],
+           [ox + hx, oz], [ox - hx, oz], [ox, oz + hz], [ox, oz - hz]]
+            .every(([px, pz]) => !nearbyRoad(m.x + px * ca - pz * sa, m.z + px * sa + pz * ca, ROAD_HALF + 0.7));
+        let ax = m.r * 1.25, az = m.r;
+        while (ax > m.r * 0.5 && !clear(0, 0, ax, az)) { ax *= 0.85; az *= 0.85; }
+        if (clear(0, 0, ax, az)) addBox(g, ax * 2, 0.5, az * 2, 0xb08a63, 0, 0.25, 0);
+        if (clear(-m.r * 0.9, m.r * 0.6, m.r * 0.45, m.r * 0.35))
+          addBox(g, m.r * 0.9, 0.8, m.r * 0.7, 0xa07a52, -m.r * 0.9, 0.4, m.r * 0.6);
+        if (clear(m.r * 1.05, -m.r * 0.5, m.r * 0.3, m.r * 0.25))
+          addBox(g, m.r * 0.6, 0.55, m.r * 0.5, 0xb08a63, m.r * 1.05, 0.28, -m.r * 0.5);
+      }
       group.add(g);
       // the footprint is solid: the car must not drive into the rock face
       for (let a = 0; a < 6; a++) {
