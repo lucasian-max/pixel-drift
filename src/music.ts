@@ -98,9 +98,9 @@ export const TRACKS: readonly Track[] = [
     map: 'coast',
   },
   {
-    id: 'super-power-cool-dude',
-    url: '/music/super-power-cool-dude.mp3',
-    title: 'Super Power Cool Dude',
+    id: 'loopster',
+    url: '/music/loopster.mp3',
+    title: 'Loopster',
     artist: 'Kevin MacLeod',
     license: LICENSE,
     sourceUrl: 'https://incompetech.com/music/royalty-free/',
