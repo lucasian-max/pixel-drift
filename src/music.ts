@@ -125,9 +125,9 @@ export const TRACKS: readonly Track[] = [
     map: 'mesa',
   },
   {
-    id: 'latin-industries',
-    url: '/music/latin-industries.mp3',
-    title: 'Latin Industries',
+    id: 'firebrand',
+    url: '/music/firebrand.mp3',
+    title: 'Firebrand',
     artist: 'Kevin MacLeod',
     license: LICENSE,
     sourceUrl: 'https://incompetech.com/music/royalty-free/',

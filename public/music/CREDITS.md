@@ -20,7 +20,7 @@ at `/music/CREDITS.md`, and is the source for the itch.io page credits.
 | Loopster (Frostbite Pass) | Kevin MacLeod | CC BY 4.0 | 2:22 | `loopster.mp3` |
 | Ave Marimba (Sakura Circuit) | Kevin MacLeod | CC BY 4.0 | 1:39 | `ave-marimba.mp3` |
 | Cyborg Ninja (Mirage Mesa) | Kevin MacLeod | CC BY 4.0 | 2:00 | `cyborg-ninja.mp3` |
-| Latin Industries (Interlagos) | Kevin MacLeod | CC BY 4.0 | 1:03 | `latin-industries.mp3` |
+| Firebrand (Interlagos) | Kevin MacLeod | CC BY 4.0 | 1:12 | `firebrand.mp3` |
 
 ## Full attribution
 
@@ -64,10 +64,10 @@ Licensed under Creative Commons: By Attribution 4.0
 Source: <https://incompetech.com/music/royalty-free/>
 File: `cyborg-ninja.mp3`
 
-**"Latin Industries"** — Kevin MacLeod (incompetech.com)
+**"Firebrand"** — Kevin MacLeod (incompetech.com)
 Licensed under Creative Commons: By Attribution 4.0
 Source: <https://incompetech.com/music/royalty-free/>
-File: `latin-industries.mp3`
+File: `firebrand.mp3`
 
 ## Changes made to the originals
 
@@ -77,7 +77,7 @@ nothing else:
 - **Trimmed.** Each track is cut to a loop point — the point where the music
   repeats its own opening — so the game can loop it without a seam. The menu
   cuts land at 1:48.0 / 1:51.5 / 1:59.9 / 1:54.9 respectively; the map cuts
-  at 1:30.4 / 2:22.2 / 1:39.4 / 2:00.0 / 1:03.0. No musical content was
+  at 1:30.4 / 2:22.2 / 1:39.4 / 2:00.0 / 1:12.3. No musical content was
   rearranged, edited inside a phrase, or removed from the middle.
 - **Loudness matched.** All nine are normalised to -16 LUFS — the menu tracks
   at a -2 dBTP ceiling, the map tracks at -1.5 dBTP — so switching tracks in
