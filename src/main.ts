@@ -279,7 +279,19 @@ const wishlist = (() => {
   font-size: 0.8em; padding: 0.6em; cursor: pointer; color: #f2eee1; background: #14161a;
   border: 2px solid rgba(242,238,225,0.55); }
 #wish-signin:hover, #wish-signin:focus-visible { border-color: #f2eee1; }
-#wish-status { min-height: 1.2em; margin: 0.6em 0 0; font-size: 0.75em; color: #e0513f; }
+/* the state line and the way back share one row: the words when the read
+   failed, the chip that asks again. No reserved height — an empty line is
+   no line at all */
+#wish-foot { display: flex; align-items: center; gap: 0.5em; }
+#wish-status { margin: 0.6em 0 0; flex: 1; font-size: 0.75em; color: #e0513f; }
+#wish-status:empty { margin: 0; }
+#wish-retry { flex: 0 0 auto; margin-top: 0.6em; font: inherit; font-size: 0.72em;
+  padding: 0.4em 0.7em; cursor: pointer; color: #f2eee1; background: #1c2026;
+  border: 2px solid rgba(242,238,225,0.55); }
+#wish-retry:hover, #wish-retry:focus-visible { border-color: #f2eee1; }
+/* the pre-data line breathes, so "waiting" cannot be read as "empty" */
+.wish-note.loading { animation: wish-pulse 1.1s steps(2, jump-none) infinite; }
+@keyframes wish-pulse { from { opacity: 0.35; } to { opacity: 1; } }
 /* the board's own rows carry flex/block display, so hidden has to be said
    out loud — scoped here, never globally */
 #wish-board > [hidden] { display: none !important; }`;
@@ -293,20 +305,23 @@ const wishlist = (() => {
   overlay.innerHTML = `
     <div id="wish-board">
       <div id="wish-head">
-        <h2 id="wish-title">WISHLIST</h2>
+        <h2 id="wish-title">REQUESTS</h2>
         <span id="wish-weight" hidden></span>
         <button type="button" id="wish-close">CLOSE</button>
       </div>
-      <p id="wish-hint">RANK 1 ON A MAP DOUBLES YOUR VOTE</p>
+      <p id="wish-hint">TOP&nbsp;10 ON A MAP EARNS A VOTE</p>
       <ul id="wish-list"></ul>
-      <p id="wish-empty" class="wish-note">NO WISHES YET — WRITE THE FIRST ONE</p>
+      <p id="wish-empty" class="wish-note">NO REQUESTS YET</p>
       <form id="wish-form" novalidate>
         <input id="wish-input" maxlength="80" autocomplete="off" spellcheck="false"
           placeholder="WHAT SHOULD WE BUILD?" aria-label="your feature request" />
-        <button type="submit" id="wish-send">SUBMIT</button>
+        <button type="submit" id="wish-send">POST</button>
       </form>
       <button type="button" id="wish-signin" hidden>SIGN IN TO POST</button>
-      <p id="wish-status" aria-live="polite"></p>
+      <div id="wish-foot">
+        <p id="wish-status" aria-live="polite"></p>
+        <button type="button" id="wish-retry" hidden>RETRY</button>
+      </div>
     </div>`;
   document.body.appendChild(overlay);
 
@@ -320,9 +335,23 @@ const wishlist = (() => {
   const signinEl = overlay.querySelector<HTMLButtonElement>('#wish-signin')!;
   const statusEl = overlay.querySelector<HTMLElement>('#wish-status')!;
   const closeEl = overlay.querySelector<HTMLButtonElement>('#wish-close')!;
+  const retryEl = overlay.querySelector<HTMLButtonElement>('#wish-retry')!;
 
   const isOpen = () => overlay.classList.contains('open');
   const say = (text: string) => { statusEl.textContent = text.toUpperCase(); };
+
+  /* The board's one-line state, in the board's own words. Waiting is its own
+     state — the read is out, so the panel says so instead of an empty copy it
+     is about to contradict — and a guest is never told to write the first
+     request: the form is not theirs until they sign in, and SIGN IN TO POST
+     is the only honest ask. */
+  const LOADING = 'LOADING…';
+  function sayEmpty(state: 'loading' | 'empty' | 'none', signedIn: boolean) {
+    emptyEl.hidden = state === 'none';
+    emptyEl.classList.toggle('loading', state === 'loading');
+    emptyEl.textContent = state === 'loading' ? LOADING
+      : signedIn ? 'NO REQUESTS YET — WRITE THE FIRST ONE' : 'NO REQUESTS YET';
+  }
 
   /* the competition's numbers as the last payload stated them (temporary:
      delete at submission together with the title card). `canVote` is the
@@ -410,34 +439,46 @@ const wishlist = (() => {
     listEl.replaceChildren(...board.requests.map((r) => row(r, signedIn)));
     syncVotes();
     const posting = signedIn && board.enabled;
-    emptyEl.hidden = board.requests.length > 0 || !board.enabled;
+    sayEmpty(board.requests.length > 0 || !board.enabled ? 'none' : 'empty', signedIn);
+    retryEl.hidden = true;
     formEl.hidden = !posting;
     signinEl.hidden = signedIn || !board.enabled;
     sendEl.disabled = ended;              // the server would refuse it anyway
     // the rules, said out loud: the deadline state, the top-10 gate, or the
-    // owner's rank system for the ones the leaderboard already doubled
+    // owner's rank system for the ones the leaderboard already doubled. The
+    // numerals ride a non-breaking space so a line never ends on "· RANK" and
+    // opens with a bare "1"
     hintEl.hidden = !board.enabled;
     hintEl.textContent = ended
       ? 'THE COMPETITION HAS ENDED — THE BOARD IS READ-ONLY'
       : signedIn && !canVote
-        ? 'TOP 10 ON ANY MAP TO VOTE'
-        : 'ONE REQUEST EACH · VOTE FOR UP TO THREE · RANK 1 DOUBLES YOUR VOTE';
+        ? 'TOP\u00A010 ON ANY MAP TO VOTE'
+        : 'ONE REQUEST EACH · VOTE FOR UP TO THREE · RANK\u00A01 DOUBLES YOUR VOTE';
     const mult = board.weight ?? 1;
     weightEl.hidden = !(signedIn && board.enabled && mult > 1);
     weightEl.textContent = `YOUR VOTE: ${mult}X`;
     weightEl.style.color = mapAccent(account.map);
     if (!board.enabled) {
-      say('the wishlist is closed');
+      say('the requests board is closed');
       listEl.replaceChildren();
-      emptyEl.hidden = true;
+      sayEmpty('none', signedIn);
     }
   }
 
   async function load() {
     const signedIn = !!account.user;
+    sayEmpty('loading', signedIn);         // waiting is a state of its own
+    retryEl.hidden = true;
+    listEl.replaceChildren();
     const board = await account.fetchRequests();
     if (!isOpen()) return;                 // closed while the answer was out
-    if (!board) { say('cannot reach the server'); return; }
+    if (!board) {
+      /* no dead end: the words and, beside them, the chip that asks again */
+      say('cannot reach the server');
+      retryEl.hidden = false;
+      sayEmpty('none', signedIn);
+      return;
+    }
     if (!statusEl.textContent || statusEl.textContent === 'CANNOT REACH THE SERVER') say('');
     render(board, !!account.user);
   }
@@ -489,6 +530,7 @@ const wishlist = (() => {
   formEl.addEventListener('submit', (e) => { e.preventDefault(); void submit(); });
   signinEl.addEventListener('click', () => { close(); loginForm.open(); });
   closeEl.addEventListener('click', close);
+  retryEl.addEventListener('click', () => { void load(); });
 
   /* the game listens on window — keep the board's keys and clicks to itself,
      exactly like the sign-in form, so typing a wish never drives the car */
@@ -514,7 +556,7 @@ const wishlist = (() => {
     const signedIn = !!account.user;
     formEl.hidden = !signedIn;
     signinEl.hidden = signedIn;
-    emptyEl.hidden = true;
+    sayEmpty('loading', signedIn);
     listEl.replaceChildren();              // no stale rows: the server is the board
     void load().then(() => {
       if (!isOpen()) return;
