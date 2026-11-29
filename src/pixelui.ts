@@ -44,6 +44,9 @@ export interface AccountView {
   times: TimeEntry[];
   offline: boolean;
   busy: boolean;
+  /** the board's first answer is still on the wire: the panel shows the
+      loading dots, never a "NO TIMES YET" it is about to contradict */
+  loading?: boolean;
   /** public availability of the gated features; `requests` switches the
       temporary wishlist chip in and out of the corner menu */
   features?: Features | null;
@@ -95,6 +98,7 @@ export interface UiState {
     page: number;            // which map is on show (index into maps)
     scroll: number;          // rows scrolled past, clamped by the caller
     offline: boolean;
+    loading?: boolean;      // the hierarchy is still on the wire
     me: string;             // uppercase own username, '' when signed out
   };
   /** the title leaderboard panel is a choice now: false hides it */
@@ -174,6 +178,7 @@ export type HitId = 'prev-car' | 'next-car' | 'solo' | 'login' | 'logout'
   | 'admin' | 'admin-close' | 'admin-clear' | 'admin-dashboard' | 'admin-upload' | `admin-del-${number}`
   | 'settings' | `setting-${string}` | 'requests'
   | 'contest-write' | 'contest-close'
+  | 'retry'
   | 'board-all' | 'fullboard-close' | `fb-map-${string}` | `pick-map-${string}`;
 
 interface Button { id: HitId; x: number; y: number; w: number; h: number; label: string }
@@ -210,9 +215,15 @@ export class PixelUI {
   private bAdminUpload: Button = { id: 'admin-upload', x: 0, y: 0, w: 120, h: 16, label: 'UPLOAD RUNS' };
   private bAdminClose: Button = { id: 'admin-close', x: 0, y: 0, w: 58, h: 16, label: 'CLOSE' };
   private buttons: Button[] = [];
+  /** the panels' one way out of OFFLINE — the same chip on the title panel
+      and in the full board, so the way back is the same gesture everywhere */
+  private bRetry: Button = { id: 'retry', x: 0, y: 0, w: 50, h: 14, label: 'RETRY' };
 
   private lastBest = -1;
   private bestUntil = -1;
+  /** the tenth of the circuit the PB chip last sampled, and the gap it read */
+  private paceMark = -1;
+  private paceDelta: number | null = null;
 
   /** when the title's entrance timeline started, and the last clock seen */
   private titleAt = -1;
@@ -361,6 +372,49 @@ export class PixelUI {
     c.textBaseline = o.baseline ?? 'top';
     c.fillText(s, x, y);
     c.letterSpacing = '0px';
+  }
+
+  /** The one truncation policy: a string that does not fit loses its tail and
+      wears an ellipsis. The title's fifth card used to read INTERLAGO and a
+      long name IMSOAWESOMECO — the first looks like a typo, the second like a
+      second player. A cut string says it was cut, everywhere. */
+  private fit(s: string, maxW: number, size: number, weight = 400, spacing = 0) {
+    if (this.measure(s, size, weight, spacing) <= maxW) return s;
+    let cut = s;
+    while (cut.length > 1 && this.measure(`${cut}…`, size, weight, spacing) > maxW) {
+      cut = cut.slice(0, -1);
+    }
+    return `${cut}…`;
+  }
+
+  /** the pre-data state: three dots lighting in turn, so a panel that is still
+      waiting says so instead of announcing an empty board it will contradict a
+      breath later. Purely visual, like every other cue here. */
+  private skeleton(cx: number, y: number) {
+    const c = this.ctx;
+    const phase = Math.floor((this.now * 2.4) % 3);
+    for (let i = 0; i < 3; i++) {
+      c.fillStyle = i === phase ? 'rgba(242,238,225,0.6)' : 'rgba(242,238,225,0.16)';
+      c.fillRect(Math.round(cx) - 10 + i * 8, Math.round(y), 3, 3);
+    }
+  }
+
+  /** the way out of OFFLINE: a small chip, centred on the column it belongs
+      to. The panels used to sit there until the tab was focused again. */
+  private retryChip(cx: number, y: number) {
+    const c = this.ctx;
+    const b = this.bRetry;
+    b.w = this.measure('RETRY', 8, 700) + 18;
+    b.h = 14;
+    b.x = Math.round(cx - b.w / 2);
+    b.y = Math.round(y);
+    const hot = this.hoverId === b.id;
+    pxRect(c, b.x, b.y, b.w, b.h, hot ? 'rgba(242,238,225,0.18)' : SLAB);
+    pxBorder(c, b.x, b.y, b.w, b.h, hot ? CREAM : 'rgba(242,238,225,0.55)');
+    this.text(b.label, b.x + b.w / 2, b.y + 3, {
+      size: 8, weight: 700, color: CREAM, align: 'center',
+    });
+    this.buttons.push({ ...b });
   }
 
   /** the id under a client-space point, against the rects the last frame drew */
@@ -2004,14 +2058,26 @@ export class PixelUI {
     const nameMax = right - timeW - 8 - nameX;
 
     if (n === 0) {
-      /* offline is a normal way to play this (the itch build has no server):
-         the empty panel points at the boards instead of crying error */
-      this.text(acct.offline ? 'OFFLINE' : 'NO TIMES YET', lx + pw / 2, py + hh + 11, {
-        size: 8, weight: 700, color: acct.offline ? ACCENT : CREAM,
-        align: 'center', spacing: 2,
-      });
-      this.text(acct.offline ? 'DRIFT.LUCASIAN.TECH' : 'BE THE FIRST', lx + pw / 2, py + hh + 22,
-        { size: 8, color: DIM, align: 'center' });
+      /* three states, told apart: offline (a normal way to play — the itch
+         build has no server — with the way back under it), still waiting (dots,
+         never an empty state it will contradict), and a board that really is
+         empty */
+      const ecx = lx + pw / 2;
+      if (acct.offline) {
+        this.text('OFFLINE', ecx, py + hh + 6, {
+          size: 8, weight: 700, color: ACCENT, align: 'center', spacing: 2,
+        });
+        this.retryChip(ecx, py + hh + 16);
+      } else if (acct.loading) {
+        this.skeleton(ecx, py + hh + 14);
+      } else {
+        this.text('NO TIMES YET', ecx, py + hh + 11, {
+          size: 8, weight: 700, color: CREAM, align: 'center', spacing: 2,
+        });
+        this.text('BE THE FIRST', ecx, py + hh + 22, {
+          size: 8, color: DIM, align: 'center',
+        });
+      }
     } else {
       this.text('RK', rankX, py + hh + 2, { size: 8, color: DIM, align: 'right' });
       this.text('PLAYER', nameX, py + hh + 2, { size: 8, color: DIM });
@@ -2377,8 +2443,11 @@ export class PixelUI {
     const right = x + w - 16;
     if (m.rows.length === 0) {
       /* offline is named once, in the header: this strip is where the way out
-         lives, never a second copy of the state */
-      if (!fb.offline) {
+         lives — and while the hierarchy is still on the wire it shows the dots
+         instead of claiming the circuit has never been driven */
+      if (fb.offline) this.retryChip(x + w / 2, listTop + 3);
+      else if (fb.loading) this.skeleton(x + w / 2, listTop + 12);
+      else {
         this.text('NO TIMES YET', x + w / 2, listTop + 10, {
           size: 8, weight: 700, color: CREAM, align: 'center', spacing: 2,
         });

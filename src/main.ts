@@ -855,11 +855,21 @@ async function boot() {
   };
   /* the full-board modal: one circuit per page so names never truncate, with
      tabs (or A/D) flipping pages and the wheel scrolling the page's rows.
-     Data is fetched fresh on open; a stale copy is fine until it lands. */
+     Data is fetched fresh on open; a stale copy is fine until it lands, and
+     while the first answer is out the modal shows the loading dots. */
   let fullBoardOpen = false;
   let fullBoardData: Record<string, { rank: number; username: string; ms: number }[]> | null = null;
+  let fullBoardLoading = false;
   let fullScroll = 0;
   let fullPage = 0;
+  const loadFullBoard = () => {
+    fullBoardData = null;
+    fullBoardLoading = true;
+    void account.fetchAllBoards().then((b) => {
+      fullBoardLoading = false;
+      if (b) fullBoardData = b;     // null is the offline state, not empty data
+    });
+  };
   const openFullBoard = () => {
     if (fullBoardOpen) { fullBoardOpen = false; return; }
     if (settings) settings = false;
@@ -867,7 +877,7 @@ async function boot() {
     fullBoardOpen = true;
     fullScroll = 0;
     fullPage = 0;
-    void account.fetchAllBoards().then((b) => { if (b && fullBoardOpen) fullBoardData = b; });
+    loadFullBoard();
   };
   /* the player's ghost preference: on until they switch it off in SETTINGS,
      remembered for the next visit. The ?ghost URL param outranks it. */
@@ -1053,6 +1063,12 @@ async function boot() {
     { key: 'power-info', run: () => { powerInfo = !powerInfo; if (powerInfo) fullBoardOpen = false; } },
     { key: 'board-all', run: () => openFullBoard() },
     { key: 'fullboard-close', run: () => { fullBoardOpen = false; } },
+    // the panels' way out of OFFLINE: forget the sticky verdict, ask again
+    { key: 'retry', run: () => {
+      account.rearm();
+      void account.refresh(mapId);
+      if (fullBoardOpen) loadFullBoard();
+    } },
     { key: 'fb-map-', prefix: true, run: (id) => {
       fullPage = Math.min(MAPS.length - 1, Math.max(0, Number(id.slice(7)) || 0));
       fullScroll = 0;
@@ -1861,6 +1877,7 @@ async function boot() {
         scroll: fullScroll,
         page: fullPage,
         offline: account.offline,
+        loading: fullBoardLoading,
         me: (account.user?.username ?? '').toUpperCase(),
       } : undefined,
       powerInfo,

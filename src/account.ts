@@ -196,6 +196,15 @@ export const account = {
       account has never seen it. Arrival-only furniture on the title */
   requestNudge: false,
 
+  /** The board's first answer for this map is still out: the title panel draws
+      the loading dots instead of an empty state it is about to contradict. */
+  get loading(): boolean { return this.busy && this.times.length === 0; },
+
+  /** A retry the player asked for: forget the sticky "this host has no API"
+      verdict so the next read really goes out. The panels' RETRY chip is the
+      only caller — without it a static mirror stayed offline for the session. */
+  rearm(): void { noApi = false; },
+
   /** Load session + the leaderboard for one map. A 401 just means signed
       out; only a network/5xx failure flips `offline`. */
   async refresh(map?: string): Promise<void> {
