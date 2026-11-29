@@ -4,12 +4,8 @@ import { CAR_POWERS, powerColour } from './powers';
 /* the map cards draw every circuit's shape, not just the one you are on: the
    control polygons are the only thing this needs, and they are already loaded */
 import { MAPS } from './world';
-/* each circuit's medal targets and what has been earned on it: local records,
-   so the cards stamp and the toast fires without asking the server anything */
-import { MEDAL_COLOUR, MEDALS, earnedMedal, liveMedalToast } from './medals';
-import type { Medal } from './medals';
-/* the live drift combo's worth in clock: the time panel shows what the slide
-   is currently shaving off the lap */
+/* the live drift combo's worth in clock: the drift box shows what the slide
+   is currently worth off the lap */
 import { driftBonusMs } from './drift';
 
 const CREAM = '#f2eee1';
@@ -667,7 +663,6 @@ export class PixelUI {
     } else if (state.notice) {
       this.drawNotice(state.notice, 78);
     }
-    this.drawMedalToast(state);
 
     if (time < this.bestUntil) {
       const bbw = 118, bbh = 22;
@@ -1437,34 +1432,6 @@ export class PixelUI {
     this.text(value, x + 10 + lw + 8, y + 4, { size: 8, weight: 700, color: ink });
   }
 
-  /* a fresh medal, in the game's toast shape with the metal in the border and
-     the lettering: the lap bar owns the bottom, NEW BEST the top centre, so the
-     medal takes the row under the notice. Purely visual, like every other cue
-     here. */
-  private drawMedalToast(state: UiState) {
-    const t = liveMedalToast();
-    if (!t) return;
-    const c = this.ctx;
-    const col = MEDAL_COLOUR[t.medal];
-    const w = this.measure(t.text, 8, 700) + 22;
-    const x = Math.round((this.w - w) / 2);
-    const y = 96;
-    pxRect(c, x, y, w, 15, INK);
-    pxBorder(c, x, y, w, 15, col);
-    c.fillStyle = col;
-    c.fillRect(x + 1, y + 3, 3, 9);
-    this.text(t.text, this.w / 2, y + 4, { size: 8, weight: 700, color: col, align: 'center' });
-  }
-
-  /* a circuit's earned medal as one to three pips in the metal: the count says
-     which one, so the grade survives a player who cannot separate the colours */
-  private medalPips(x: number, y: number, medal: Medal) {
-    const c = this.ctx;
-    const n = MEDALS.indexOf(medal) + 1;
-    c.fillStyle = MEDAL_COLOUR[medal];
-    for (let i = 0; i < n; i++) c.fillRect(x + i * 3, y, 2, 4);
-  }
-
   /* the marker the signed-in player's own row wears: a small solid arrow in the
      left gutter, legible on the leader's accent fill and on the slab alike */
   private selfMark(x: number, y: number, col: string) {
@@ -1751,11 +1718,6 @@ export class PixelUI {
     this.text(o.digit, x + 4, y + 2, {
       size: 8, color: o.on ? 'rgba(20,22,26,0.55)' : 'rgba(242,238,225,0.35)',
     });
-    /* the medal this circuit has already paid out, opposite the index: one to
-       three pips in the metal, so the grid reads as a ladder of targets and the
-       grade survives a player who cannot tell the three colours apart */
-    const medal = o.id ? earnedMedal(o.id) : null;
-    if (medal) this.medalPips(x + cw - 4 - (MEDALS.indexOf(medal) * 3 + 2), y + 4, medal);
     /* the name and the player's best share the foot row, the best right-aligned
        like a table's number: a time there is a call to play, and the dash when
        there is none is the same dim "not yet" the settings modal prints. The

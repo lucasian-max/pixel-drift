@@ -23,9 +23,6 @@ import { GhostFx } from './ghostFx';
 import { traceDriftCombo, driftBonusMs } from './drift';
 import { Recorder } from './recorder';
 import { installDevKit } from './devkit';
-/* the circuits' medal targets: a completed lap is graded here, stored locally
-   beside the bests keys, and the HUD draws the win */
-import { awardMedal } from './medals';
 
 const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
 const uiCanvas = document.getElementById('ui') as HTMLCanvasElement;
@@ -1908,10 +1905,6 @@ async function boot() {
         driftMs: bonusMs,
       };
       lapBarUntil = performance.now() / 1000 + 4;
-      /* the circuit's medal, graded off the LOCAL clock like the lap bar, so it
-         lands offline and for guests; only a climb arms the toast */
-      const medal = awardMedal(mapId, MAPS[mapIndex]?.name ?? mapId, lapSec);
-      if (medal) console.log(`medal ${medal} on ${mapId} ${lapSec.toFixed(2)}s`);
       if (bestTime === 0 || lapSec < bestTime) {
         bestTime = lapSec;
         try { localStorage.setItem(bestKey, String(bestTime)); } catch { /* private mode */ }
