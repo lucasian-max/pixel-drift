@@ -181,21 +181,21 @@ const PEARL_ENGINE: EngineVoice = {
   ],
 };
 
-/* GROUP B — the rally grumble: a Toyota Corolla rally car outside, idling
-   and free-revving on its own exhaust — the close, dry bark a stage car
-   makes between stages, not the distant seat-of-the-pants take. The whole
-   ladder sits an octave below the recording's own series: the car is a race
-   engine that idles at 1500 rpm, and at face value the game was playing
-   "7000 rpm" at half throttle. The turbo is the identity on top: a narrow
-   whistle that needs half a second of throttle to spool, a wastegate bark
-   when it shuts, and a few dry anti-lag ticks behind it. The limiter here is
-   a hard cut, because a Group B car is not polite about it. */
+/* GROUP B — the rally bark: a Toyota Corolla rally car outside, idling and
+   free-revving on its own exhaust, the whole ladder an octave below the
+   recording's series (the car is a race engine that idles at 1500 rpm — at
+   face value the game played "7000 rpm" at half throttle) and the upper rungs
+   tone-shaped so the top of the box barks instead of rasping. A Group B car
+   is midrange and menace: the turbo is a low breathy whoosh, not a whistle,
+   the wastegate barks when the throttle shuts, and a few dry anti-lag ticks
+   sit behind it. The limiter is a hard cut, because a Group B car is not
+   polite about it. */
 const GROUPB_ENGINE: EngineVoice = {
   idle: 850, redline: 6600,
   character: {
-    intake: 0.86, intakeHz: -70, cutoffHz: 0, knock: 0.5,
+    intake: 0.86, intakeHz: -200, cutoffHz: 0, knock: 0.5,
     limiter: { wave: 'square', hz: 34, depth: 0.5 },
-    turbo: { from: 1750, to: 4600, q: 7, gain: 0.075, spool: 0.55, bleed: 0.35, flutter: 1150, crackle: 0.09 },
+    turbo: { from: 1150, to: 2100, q: 7, gain: 0.055, spool: 0.55, bleed: 0.35, flutter: 800, crackle: 0.09 },
     high: null,
     lift: 1,
     scrub: { hz: -25, q: -0.15, level: 1.15 },
@@ -207,6 +207,7 @@ const GROUPB_ENGINE: EngineVoice = {
     { url: '/engines/groupb-1635.ogg', revs: 1635 },
     { url: '/engines/groupb-2419.ogg', revs: 2419 },
     { url: '/engines/groupb-3662.ogg', revs: 3662 },
+    { url: '/engines/groupb-4838.ogg', revs: 4838 },
   ],
 };
 

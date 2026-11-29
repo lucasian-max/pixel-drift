@@ -13,7 +13,7 @@ for use in commercial and non-commercial projects. The recordings used here:
 | Loops | Source recording | Library | Bundle |
 | --- | --- | --- | --- |
 | `pearl-1000.ogg`, `pearl-1032.ogg`, `pearl-1452.ogg`, `pearl-2226.ogg`, `pearl-3935.ogg` | Porsche 911 SC 1981, onboard driving at constant rpms, exhaust mics | Pole Position Production — Porsche 911 SC 1981 | GDC bundle archive |
-| `groupb-850.ogg`, `groupb-981.ogg`, `groupb-1635.ogg`, `groupb-2419.ogg`, `groupb-3662.ogg` | Toyota Corolla 1998 rally car, exterior: start, idle, free-rev blips | Pole Position — Toyota Corolla 1998 Rally car | GDC 2020 |
+| `groupb-850.ogg`, `groupb-981.ogg`, `groupb-1635.ogg`, `groupb-2419.ogg`, `groupb-3662.ogg`, `groupb-4838.ogg` | Toyota Corolla 1998 rally car, exterior: start, idle, free-rev blips | Pole Position — Toyota Corolla 1998 Rally car | GDC 2020 |
 | `dune-750.ogg`, `dune-1159.ogg`, `dune-2523.ogg`, `dune-2830.ogg`, `dune-4261.ogg` | Plymouth Hemi Cuda 1971, onboard engine: startup, idle blips, steady rpms, constant rpms | Pole Position Production — Plymouth Hemi Cuda 1971 | GDC bundle archive |
 
 Credit is given here although the licence does not require it, because the
@@ -29,10 +29,13 @@ game ships publicly and the work deserves its name.
   anchor derived from the same series, so crossfades blend one engine rather
   than beating two unrelated pitches together. Where a recording holds no
   steady high-rpm plateau, the loudest steady take was pitched up to make the
-  top rungs (the pearl's two top loops and each car's top loop), and the
+  top rungs (the pearl's two top loops and each car's top loops), and the
   rally ladder sits an octave below its recording's own series — the Corolla
   is a race engine that idles at 1500 rpm, and at face value the game played
   "7000 rpm" at half throttle.
+- **Tone-shaped.** The rally ladder's upper rungs are lowpassed so the free-rev
+  blips bark in the midrange instead of rasping above it — a Group B car is
+  midrange and menace, not a sewing machine.
 - **Looped.** Each cut is a whole number of firing periods, and its head is
   blended with the recording's own continuation past the cut, so the loop
   wraps without a seam.
