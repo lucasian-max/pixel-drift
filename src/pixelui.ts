@@ -255,8 +255,8 @@ export class PixelUI {
       drawn, hoverable and inert for exactly that reason. A player-facing build
       never installs the test and pays a null check per frame. */
   private actionTest: ((id: string) => boolean) | null = null;
-  /** ids that drew with no handler, recorded so a probe can read the verdict
-      even though the throw stops the frame */
+  /** ids that drew with no handler: recorded so the verdict is readable from a
+      probe or the console long after the frame went by */
   private deadIds = new Set<string>();
   setActionTest(test: (id: string) => boolean) { this.actionTest = test; }
   get deadButtons(): string[] { return [...this.deadIds]; }
@@ -266,7 +266,12 @@ export class PixelUI {
     for (const b of this.buttons) {
       if (test(b.id) || this.deadIds.has(b.id)) continue;
       this.deadIds.add(b.id);
-      throw new Error(`ui: "${b.id}" is drawn but no handler answers to it (see ACTIONS in src/main.ts)`);
+      /* Thrown out of band: the frame finishes, the game stays on screen, and
+         the error still lands in the console uncaught. A throw from inside the
+         frame would come up through boot()'s catch and replace the whole title
+         with a stack trace — loud, but it hides the chip it is reporting. */
+      const msg = `ui: "${b.id}" is drawn but no handler answers to it (see ACTIONS in src/main.ts)`;
+      setTimeout(() => { throw new Error(msg); }, 0);
     }
   }
 
