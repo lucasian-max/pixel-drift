@@ -1918,23 +1918,36 @@ export class PixelUI {
    *  (temporary: deletes with the contest card). */
   private drawContestPill(endsAt: number, chipY: number, colLeft: number) {
     const c = this.ctx;
-    const label = 'TIME UNTIL MONDAY';
     const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
     /* hours and minutes only — the box is the board panel's width, and the
        seconds ran it off the right edge */
     const count = `${String(Math.floor(left / 3600)).padStart(2, '0')}:`
       + `${String(Math.floor(left / 60) % 60).padStart(2, '0')}`;
-    const labelW = this.measure(label, 8, 700, 1);
     const countW = this.measure(count, 8, 700);
-    const pw = colLeft >= 0 ? this.w - 8 - colLeft : labelW + countW + 22;
+    const pad = 8, gap = 6;
+    const pw = colLeft >= 0 ? this.w - 8 - colLeft
+      : this.measure('TIME UNTIL MONDAY', 8, 700, 1) + countW + pad * 2 + gap;
     const x = colLeft >= 0 ? colLeft : this.w - pw - 8;
     const ph = 13;
     const y = chipY + 19;
     pxRect(c, x + 2, y + 2, pw, ph, SHADOW);
     pxRect(c, x, y, pw, ph, ACCENT);
     pxBorder(c, x, y, pw, ph, CREAM);
-    this.text(label, x + 8, y + 2.5, { size: 8, weight: 700, color: CREAM, spacing: 1 });
-    this.text(count, x + 8 + labelW + 6, y + 2.5, { size: 8, weight: 700, color: CREAM });
+    /* the count anchors to the box's right pad, so it can never touch the
+       border at any width; the label earns what is left — full wording
+       letter-spaced, then plain, then shortened, then it gives way entirely */
+    let txt = 'TIME UNTIL MONDAY';
+    let sp = 1;
+    const budget = pw - pad * 2 - gap - countW;
+    if (this.measure(txt, 8, 700, sp) > budget) {
+      sp = 0;
+      txt = '';
+      for (const t of ['TIME UNTIL MONDAY', 'UNTIL MONDAY', 'TO MONDAY']) {
+        if (this.measure(t, 8, 700, 0) <= budget) { txt = t; break; }
+      }
+    }
+    if (txt) this.text(txt, x + pad, y + 2.5, { size: 8, weight: 700, color: CREAM, spacing: sp });
+    this.text(count, x + pw - pad, y + 2.5, { size: 8, weight: 700, color: CREAM, align: 'right' });
   }
 
   /** the leaderboard panel: an ink header naming the panel over the circuit it
