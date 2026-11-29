@@ -58,12 +58,13 @@ export const revsOf = (frac: number, v: EngineVoice) =>
 export const crankHz = (revs: number) => revs / 60;
 
 /**
- * One recorded layer of an engine. Each car carries a ladder of these —
- * idle, low, mid, high — cut from a steady-RPM plateau of a real onboard
- * recording (see public/engines/CREDITS.md for where they came from). The
- * layers crossfade over the rev range: the one whose `revs` the needle sits
- * on plays at rate 1, its neighbours hand over at the midpoints, and the
- * playback rate inside a layer's band carries the pitch between anchors.
+ * One recorded layer of an engine. Each car carries a ladder of these, cut
+ * from a real onboard recording (see public/engines/CREDITS.md for where they
+ * came from) and pitch-normalised so every layer's fundamental sits on the
+ * same series rooted at the voice idle: at any needle position all audible
+ * layers produce the same firing frequency, so a crossfade blends one engine
+ * instead of beating two against each other. The top rungs are the loudest
+ * steady take pitched up where the recording holds no real high-rpm plateau.
  */
 export interface SampleSpec {
   /** served from public/engines; a loop cut at a whole number of firing periods */
@@ -153,11 +154,13 @@ export interface EngineVoice {
   readonly character: VoiceCharacter;
 }
 
-/* PEARL GT — the smooth screamer: an Alfa Romeo 4C's own engine, a 1750 turbo
-   four that sings at the top of the box. Its air is bright, its limiter is a
-   sung warble rather than a cut, and the last fifth of every band blooms into
-   a high shimmer over the recording. Nothing happens off the throttle: a
-   clean engine has nothing to burble. */
+/* PEARL GT — the smooth screamer: a Porsche 911 SC's own exhaust, an air-cooled
+   flat six that chugs at idle and hardens as it climbs. The two top rungs are
+   the loudest steady pull pitched up, because no road take holds a real
+   high-rpm plateau. Its air is bright, its limiter is a sung warble rather
+   than a cut, and the last fifth of every band blooms into a high shimmer
+   over the recording. Nothing happens off the throttle: a clean engine has
+   nothing to burble. */
 const PEARL_ENGINE: EngineVoice = {
   idle: 1000, redline: 7800,
   character: {
@@ -170,19 +173,22 @@ const PEARL_ENGINE: EngineVoice = {
     thud: { hz: 1.0, level: 1.0 },
   },
   samples: [
-    { url: '/engines/pearl-idle.ogg', revs: 1100 },
-    { url: '/engines/pearl-low.ogg', revs: 2600 },
-    { url: '/engines/pearl-mid.ogg', revs: 4400 },
-    { url: '/engines/pearl-high.ogg', revs: 6600 },
+    { url: '/engines/pearl-1000.ogg', revs: 1000 },
+    { url: '/engines/pearl-1032.ogg', revs: 1032 },
+    { url: '/engines/pearl-1452.ogg', revs: 1452 },
+    { url: '/engines/pearl-2226.ogg', revs: 2226 },
+    { url: '/engines/pearl-3935.ogg', revs: 3935 },
   ],
 };
 
 /* GROUP B — the rally grumble: a Toyota Corolla rally car's exhaust, recorded
    from the seat of a real stage car, and it stops early because a Group B
-   engine is all midrange. The turbo is the identity on top: a narrow whistle
-   that needs half a second of throttle to spool, a wastegate bark when it
-   shuts, and a few dry anti-lag ticks behind it. The limiter here is a hard
-   cut, because a Group B car is not polite about it. */
+   engine is all midrange. The top rung is the mid pull pitched up: the take
+   is a live stage, and nobody holds a steady scream. The turbo is the
+   identity on top: a narrow whistle that needs half a second of throttle to
+   spool, a wastegate bark when it shuts, and a few dry anti-lag ticks behind
+   it. The limiter here is a hard cut, because a Group B car is not polite
+   about it. */
 const GROUPB_ENGINE: EngineVoice = {
   idle: 850, redline: 6600,
   character: {
@@ -195,18 +201,20 @@ const GROUPB_ENGINE: EngineVoice = {
     thud: { hz: 0.90, level: 1.05 },
   },
   samples: [
-    { url: '/engines/groupb-idle.ogg', revs: 950 },
-    { url: '/engines/groupb-low.ogg', revs: 2200 },
-    { url: '/engines/groupb-mid.ogg', revs: 4000 },
-    { url: '/engines/groupb-high.ogg', revs: 6000 },
+    { url: '/engines/groupb-850.ogg', revs: 850 },
+    { url: '/engines/groupb-1062.ogg', revs: 1062 },
+    { url: '/engines/groupb-3442.ogg', revs: 3442 },
+    { url: '/engines/groupb-4632.ogg', revs: 4632 },
   ],
 };
 
 /* DUNE RUNNER — the torque truck: a 1971 Hemi Cuda's V8, an engine that
    never met a torque band it didn't like, and it stops lowest of the three.
-   The knock is its voice — the lope swells hardest under load — with a
-   mechanical whine at a high mesh order over it and the darkest filter of
-   the three, so it feels like torque rather than revs. */
+   The top rung is the big mid plateau pitched up half an octave, because the
+   take's own top is all blips. The knock is its voice — the lope swells
+   hardest under load — with a mechanical whine at a high mesh order over it
+   and the darkest filter of the three, so it feels like torque rather than
+   revs. */
 const DUNE_ENGINE: EngineVoice = {
   idle: 750, redline: 5800,
   character: {
@@ -219,10 +227,11 @@ const DUNE_ENGINE: EngineVoice = {
     thud: { hz: 0.72, level: 1.22 },
   },
   samples: [
-    { url: '/engines/dune-idle.ogg', revs: 850 },
-    { url: '/engines/dune-low.ogg', revs: 2200 },
-    { url: '/engines/dune-mid.ogg', revs: 3600 },
-    { url: '/engines/dune-high.ogg', revs: 5200 },
+    { url: '/engines/dune-750.ogg', revs: 750 },
+    { url: '/engines/dune-1159.ogg', revs: 1159 },
+    { url: '/engines/dune-2523.ogg', revs: 2523 },
+    { url: '/engines/dune-2830.ogg', revs: 2830 },
+    { url: '/engines/dune-4261.ogg', revs: 4261 },
   ],
 };
 
@@ -236,11 +245,13 @@ export function engineVoice(variant: number): EngineVoice {
 
 /**
  * Where the lowpass sits. Off the throttle the note is a dull rumble; on it,
- * the filter opens and the bright partials above come through — the on-load /
- * off-load split that engine audio lives on.
+ * the filter opens and the top end comes through — the on-load / off-load
+ * split that engine audio lives on. The floor is high enough to pass a
+ * recording's body (a loop is already the real thing; muffling it below 700 Hz
+ * just buries it), and the top stays under the hiss band.
  */
 export const engineCutoff = (frac: number, load: number) =>
-  240 + Math.max(0, Math.min(1, frac)) * 1900 + Math.max(0, Math.min(1, load)) * 700;
+  700 + Math.max(0, Math.min(1, frac)) * 2600 + Math.max(0, Math.min(1, load)) * 800;
 
 /** the same curve, moved by the car: the pearl opens up, the truck stays dark */
 export const voiceCutoff = (v: EngineVoice, frac: number, load: number) =>
@@ -285,10 +296,11 @@ export function voiceSampleGains(v: EngineVoice, revs: number): number[] {
 }
 
 /** engine level 0..1 of the master: idle is quiet, flat out and loaded is not.
- *  Held low on purpose: the mix is a quiet engine under the power stingers,
- *  and the car should never drown the game out. */
+ *  A real recording at a whisper is just noise, so this sits high enough to
+ *  be an engine — but still under the power stingers, which stay the loudest
+ *  thing in the game. */
 export const engineLevel = (kmh: number, throttle: number) =>
-  0.034 + Math.abs(throttle) * 0.030 + Math.min(1, kmh / 130) * 0.014;
+  0.05 + Math.abs(throttle) * 0.045 + Math.min(1, kmh / 130) * 0.025;
 
 /** the hiss layer's own level, as a share of the engine's */
 export const hissLevel = (load: number) => 0.28 + Math.max(0, Math.min(1, load)) * 0.34;

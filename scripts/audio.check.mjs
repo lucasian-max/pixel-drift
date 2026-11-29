@@ -193,21 +193,25 @@ test('the firing note sits where a four-stroke puts it, for every car', async ()
   for (const v of ENGINE_VOICES) {
     assert.ok(Math.abs(crankHz(revsOf(0, v)) - v.idle / 60) < 0.01);
     assert.ok(Math.abs(crankHz(revsOf(1, v)) - v.redline / 60) < 0.01);
-    // the ladder spans the voice: the bottom layer is near idle, the top near
-    // the stop, and the gaps between anchors are steps a driver can hear
+    // the ladder is rooted at idle and covers the voice: the top rung sits
+    // within a doubling of the stop, so the rate carries the needle to the
+    // redline instead of freezing on the clamp
     const anchors = v.samples.map((s) => s.revs);
-    assert.ok(anchors[0] - v.idle < (v.redline - v.idle) * 0.2, 'the bottom anchor is near idle');
-    assert.ok(v.redline - anchors[anchors.length - 1] < (v.redline - v.idle) * 0.2, 'the top anchor is near the stop');
+    assert.equal(anchors[0], v.idle, 'the bottom rung is the idle');
     for (let i = 1; i < anchors.length; i++) {
-      assert.ok(anchors[i] - anchors[i - 1] > (v.redline - v.idle) * 0.1, 'the ladder has real steps');
+      assert.ok(anchors[i] > anchors[i - 1], 'the ladder climbs');
     }
+    assert.ok(anchors[anchors.length - 1] <= v.redline, 'no rung past the stop');
+    assert.ok(v.redline / anchors[anchors.length - 1] <= 2, 'the top rung reaches the stop inside the clamp');
   }
 });
 
 test('load opens the filter; a closed throttle dulls the note', async () => {
   assert.ok(engineCutoff(1, 1) > engineCutoff(1, 0) + 500, 'throttle opens the top end');
-  assert.ok(engineCutoff(1, 0) > engineCutoff(0, 0), 'revs open it too');
-  assert.ok(engineCutoff(0, 0) >= 200 && engineCutoff(1, 1) <= 3000, 'stays musical');
+  assert.ok(engineCutoff(1, 0) > engineCutoff(0, 0) + 1500, 'revs open it too');
+  // the floor must pass a recording's body: a muffling filter buried the
+  // sampled loops, so it starts at 700 Hz, not 240
+  assert.ok(engineCutoff(0, 0) >= 600 && engineCutoff(1, 1) <= 4500, 'stays musical');
   assert.ok(engineLevel(100, 1) > engineLevel(100, 0), 'more throttle, more sound');
   assert.ok(engineLevel(120, 1) > engineLevel(10, 1), 'more speed, more sound');
   assert.ok(engineLevel(200, 1) <= 0.14, 'conservative: the engine never dominates');
@@ -413,13 +417,13 @@ function drive(sound, audio, state, frames = 60, dt = 1 / 120, throttle = 0.8, p
 
 /* ---------------------------------------------------------------- the graph */
 
-test('start builds the car once: the limiter, its shimmer, four loops, a compressor', async () => {
+test('start builds the car once: the limiter, its shimmer, the loops, a compressor', async () => {
   const { sound, audio } = await boot();
   // the pearl keeps two oscillators: the limiter's lfo and its top-end shimmer
-  // (the turbo belongs to group B) — the note itself is four looping sources
+  // (the turbo belongs to group B) — the note itself is the looping ladder
   assert.equal(audio.log.osc.length, 2, 'the limiter lfo and the pearl shimmer, and nothing else');
   const layers = audio.log.sources.filter((s) => s.buffer?.kind === 'decoded');
-  assert.equal(layers.length, 4, 'four looping layers for the pearl');
+  assert.equal(layers.length, ENGINE_VOICES[0].samples.length, 'one looping source per rung');
   assert.ok(layers.every((s) => s.loop === true), 'every layer loops');
   assert.equal(audio.log.comp, 1, 'one compressor on the master');
   assert.equal(sound.levels.master, 0.55);
@@ -445,7 +449,7 @@ test('the note climbs through a gear and drops on the shift', async () => {
   // and the layers were actually told: every layer's rate history rises and
   // falls with the same drops, because it follows the same needle
   const layers = audio.log.sources.filter((s) => s.buffer?.kind === 'decoded' && !s.stopped);
-  assert.equal(layers.length, 4);
+  assert.equal(layers.length, ENGINE_VOICES[0].samples.length);
   for (const L of layers) {
     assert.ok(L.playbackRate.history.length > 500, 'the rate was driven every frame');
     let sawDrop = false;
@@ -454,14 +458,14 @@ test('the note climbs through a gear and drops on the shift', async () => {
     }
     assert.ok(sawDrop, 'a shift drop was scheduled on this layer');
   }
-  // flat out, the layer that is audible sits near its anchor — the others may
-  // be clamped far from home, but they are silent and it does not matter
+  // flat out, the top rung owns the note and its rate has climbed past its
+  // anchor toward the stop — the ladder reaches, the rate carries it
   const flat = revsOf(gearOf(720 * 0.05).frac, ENGINE_VOICES[0]);
   const gains = voiceSampleGains(ENGINE_VOICES[0], flat);
-  const audible = layers[gains.indexOf(Math.max(...gains))];
-  assert.ok(Math.max(...gains) === 1, 'one layer owns the note at the top of the box');
-  assert.ok(audible.playbackRate.value > 0.9 && audible.playbackRate.value < 1.1,
-    `flat-out sits near an anchor, not an octave away (${audible.playbackRate.value})`);
+  const topIdx = gains.indexOf(Math.max(...gains));
+  assert.equal(topIdx, ENGINE_VOICES[0].samples.length - 1, 'the top rung owns the flat-out note');
+  const topRate = layers[topIdx].playbackRate.value;
+  assert.ok(topRate > 1 && topRate <= 2, `flat-out climbs past the anchor, inside the clamp (${topRate})`);
 });
 
 test('engine pitch stays inside the speakers at every speed', async () => {
@@ -548,17 +552,17 @@ test('switching cars swaps the engine: new loops, a lower stop', async () => {
   drive(sound, audio, { speed: 20, variant: 1 }, 30, 1 / 120, 1);
   await new Promise((resolve) => setTimeout(resolve, 0));   // let the new ladder land
   const groupbBase = sound.engineState.base;
-  // group B's loops replaced pearl's: the old four are stopped, four new ones
-  // are running, and nothing of pearl's is still playing
+  // group B's loops replaced pearl's: the old ladder is stopped, a whole new
+  // one is running, and nothing of pearl's is still playing
   assert.ok(groupbBase < pearlBase, `group B ${groupbBase.toFixed(1)} vs pearl ${pearlBase.toFixed(1)} Hz`);
   assert.ok(pearlLayers.every((s) => s.stopped), 'the old loops were stopped, not left running');
   const groupbLayers = audio.log.sources.filter((s) => s.buffer?.kind === 'decoded' && !s.stopped);
-  assert.equal(groupbLayers.length, 4, 'a whole new ladder, not a retune');
+  assert.equal(groupbLayers.length, ENGINE_VOICES[1].samples.length, 'a whole new ladder, not a retune');
   drive(sound, audio, { speed: 20, variant: 2 }, 30, 1 / 120, 1);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.ok(sound.engineState.base < groupbBase, 'the truck stops lowest of all');
   const duneLayers = audio.log.sources.filter((s) => s.buffer?.kind === 'decoded' && !s.stopped);
-  assert.equal(duneLayers.length, 4);
+  assert.equal(duneLayers.length, ENGINE_VOICES[2].samples.length);
   // and a switch back reuses the decode: no second fetch for the same car
   const decoded = audio.log.decoded;
   drive(sound, audio, { speed: 20, variant: 0 }, 30, 1 / 120, 1);
