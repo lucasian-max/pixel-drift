@@ -844,6 +844,9 @@ export class PixelUI {
     this.text(`${(state.powerDuration ?? 0).toFixed(1)}s ACTIVE   ${state.powerCooldown ?? 0}s COOLDOWN`,
       x + w / 2, y + 106, { size: 8, color: DIM, align: 'center' });
     this.bInfo.label = 'CLOSE';
+    // reset the width: the corner menu last used this button at row width,
+    // and the CLOSE chip here is the 70-wide original again
+    this.bInfo.w = 70;
     this.bInfo.x = Math.round(x + w / 2 - 35);
     this.bInfo.y = y + h - 22;
     pxRect(c, this.bInfo.x, this.bInfo.y, this.bInfo.w, this.bInfo.h, SLAB);
@@ -1771,7 +1774,10 @@ export class PixelUI {
        stay live (Space still starts), and it steps aside for the title's own
        modals and the race itself. */
     if (state.contest && !state.powerInfo && !state.settings && !state.fullBoard) {
-      this.drawContestCard(state.contest.endsAt, time, hot);
+      /* the board column owns the top-right corner; the card is centered in
+         what remains, so the announcement never covers a single rank row */
+      const boardShown = !!(acct && w >= 560 && state.board !== false && w - 8 - boardLx >= 116);
+      this.drawContestCard(state.contest.endsAt, time, hot, boardShown ? boardLx - 8 : w + 1);
     } else {
       this.contestAt = -1;
     }
@@ -1784,7 +1790,7 @@ export class PixelUI {
    *  whole method at submission) A centered ink card: title + X, the three
    *  rules, the guidelines, one affordance into the wishlist board; the red
    *  pill above its top-right corner ticks to the server's one deadline. */
-  private drawContestCard(endsAt: number, time: number, hot: string | null) {
+  private drawContestCard(endsAt: number, time: number, hot: string | null, clearRight: number) {
     const c = this.ctx;
     const { w, h } = this;
     if (this.contestAt < 0) this.contestAt = time;
@@ -1833,7 +1839,7 @@ export class PixelUI {
     const headH = 26;
     const cardH = headH + 13 + ruleLines.length * lh + 3 + 1 + 7
       + 13 + guideLines.length * lh + 12 + 16 + 12;
-    const x0 = Math.round((w - cardW) / 2);
+    const x0 = Math.max(10, Math.min(Math.round((w - cardW) / 2), Math.round(clearRight - cardW)));
     const y0 = Math.max(18, Math.round((h - cardH) / 2) - 6) + dy;
 
     /* the red pill first, so the card's border sits over its bottom edge */

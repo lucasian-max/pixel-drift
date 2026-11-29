@@ -48,6 +48,14 @@ export class Sound {
     try { return localStorage.getItem('sprite-drift:muted') === '1'; } catch { return false; }
   })();
 
+  /** An autostarted race (?skip, ?demo) builds the context with no user
+   *  gesture, so it lands suspended and nothing later resumes it. main.ts
+   *  calls this on the session's first key press and click; once the context
+   *  is running it is a no-op. */
+  wake() {
+    if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
+  }
+
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;

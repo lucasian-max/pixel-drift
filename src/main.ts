@@ -777,6 +777,11 @@ async function boot() {
      finished world */
   if (covered) { PixelUI.checkerField(uiCanvas); ui.startCovered(); window.clearTimeout(curtainTimer); }
   const sound = new Sound();   // two voices: the engine and the powers
+  /* an autostarted race (?skip, ?demo) has no user gesture, so its audio
+     context sits suspended until the player's first key or click wakes it */
+  const wakeAudio = () => sound.wake();
+  window.addEventListener('pointerdown', wakeAudio);
+  window.addEventListener('keydown', wakeAudio);
   car.onImpact = (s: number) => {
     sound.impact(s);
     recorder.noteEvent('impact', { strength: s, x: car.x, z: car.z });
@@ -1046,6 +1051,10 @@ async function boot() {
       settings = false;
       fullBoardOpen = false;
       wishlist.open();
+    }
+    else if (a === 'contest-close') {
+      // the card's own X: dismiss for this visit
+      closeContest();
     }
     else if (a === 'contest-write') {
       // the competition card's way in: straight to the board, pen in hand
