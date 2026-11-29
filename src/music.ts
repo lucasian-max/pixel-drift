@@ -1,9 +1,11 @@
-/* Pixel Drift's music: four licensed tracks, one loop at a time.
+/* Pixel Drift's music: licensed tracks, one loop at a time — and each map
+ * brings its own.
  *
- * Self-contained on purpose. This module knows nothing about the game — it owns
- * its track table, its own gain chain, and its own persisted settings, and it
- * exposes a five-call API for main.ts to wire in when it is ready: load, play,
- * stop, setVolume, setEnabled, plus duck/unduck for the pause panel.
+ * Self-contained on purpose. This module knows nothing about the game — it
+ * owns its track table, its own gain chain, and its own persisted settings,
+ * and it exposes a five-call API for main.ts to wire in when it is ready:
+ * load, play, stop, setVolume, setEnabled, plus duck/unduck for the pause
+ * panel.
  *
  * Licensing is not negotiable: every track here is CC BY 4.0, which means the
  * attribution in public/music/CREDITS.md ships with the game and goes on the
@@ -23,6 +25,8 @@ export interface Track {
   readonly artist: string;
   readonly license: string;
   readonly sourceUrl: string;
+  /** the map this track belongs to; unset means it belongs to the menu */
+  readonly map?: string;
 }
 
 /** the licence every candidate here was cleared under */
@@ -41,9 +45,15 @@ export const DEFAULT_VOLUME = 0.35;
 export const DUCKED = 0.3;
 
 /**
- * The four tracks, trimmed to loop points found by correlating each track's
- * head against its own body, loudness-matched to -16 LUFS, and re-encoded to
+ * The tracks, trimmed to loop points found by correlating each track's head
+ * against its own body, loudness-matched to -16 LUFS, and re-encoded to
  * 128 kbps stereo. See public/music/CREDITS.md for the attribution.
+ *
+ * The first four are the menu's: the house track and its stablemates. The
+ * rest are the maps' own — each one picked for the place it plays in: surf
+ * for the coast, ice arpeggios for the pass, eastern drums for the
+ * blossoms, a glitch western for the desert, and a hard Latin pound for the
+ * grand prix circuit.
  */
 export const TRACKS: readonly Track[] = [
   {
@@ -78,7 +88,57 @@ export const TRACKS: readonly Track[] = [
     license: LICENSE,
     sourceUrl: 'https://ericskiff.com/music/',
   },
+  {
+    id: 'surf-shimmy',
+    url: '/music/surf-shimmy.mp3',
+    title: 'Surf Shimmy',
+    artist: 'Kevin MacLeod',
+    license: LICENSE,
+    sourceUrl: 'https://incompetech.com/music/royalty-free/',
+    map: 'coast',
+  },
+  {
+    id: 'super-power-cool-dude',
+    url: '/music/super-power-cool-dude.mp3',
+    title: 'Super Power Cool Dude',
+    artist: 'Kevin MacLeod',
+    license: LICENSE,
+    sourceUrl: 'https://incompetech.com/music/royalty-free/',
+    map: 'alpine',
+  },
+  {
+    id: 'mountain-emperor',
+    url: '/music/mountain-emperor.mp3',
+    title: 'Mountain Emperor',
+    artist: 'Kevin MacLeod',
+    license: LICENSE,
+    sourceUrl: 'https://incompetech.com/music/royalty-free/',
+    map: 'sakura',
+  },
+  {
+    id: 'cyborg-ninja',
+    url: '/music/cyborg-ninja.mp3',
+    title: 'Cyborg Ninja',
+    artist: 'Kevin MacLeod',
+    license: LICENSE,
+    sourceUrl: 'https://incompetech.com/music/royalty-free/',
+    map: 'mesa',
+  },
+  {
+    id: 'latin-industries',
+    url: '/music/latin-industries.mp3',
+    title: 'Latin Industries',
+    artist: 'Kevin MacLeod',
+    license: LICENSE,
+    sourceUrl: 'https://incompetech.com/music/royalty-free/',
+    map: 'interlagos',
+  },
 ];
+
+/** the track a map brings its own music in on; the menu keeps the house track */
+export function trackForMap(mapId: string): Track | null {
+  return TRACKS.find((t) => t.map === mapId) ?? null;
+}
 
 /** the track table entry for an id (or the url from the table) */
 export function trackOf(idOrUrl: string): Track | null {

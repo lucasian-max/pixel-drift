@@ -7,7 +7,7 @@ if (location.protocol === 'http:' && location.hostname !== 'localhost' && locati
 
 import { buildWorld, MAPS } from './world';
 import { createWormAimRing } from './wormFx';
-import { Music } from './music';
+import { Music, trackForMap } from './music';
 import { Car } from './car';
 import { CAR_NAMES } from './carModel';
 import { carStatRows } from './carStats';
@@ -969,11 +969,12 @@ async function boot() {
   /* the music rides the sound's own bus (the mute key covers it) and shares
      the same gesture unlock: nothing plays until the first key or click */
   const music = new Music({ context: () => sound.context, destination: () => sound.musicBus });
+  /* every map brings its own music — the vibe of the place it is — and the
+     menu's house track covers a map that names none */
+  const mapTrack = trackForMap(mapId)?.id ?? 'chibi-ninja';
   const wakeAudio = () => {
     sound.wake();
-    /* chibi-ninja is the house track: the one the loop trim was cut for, and
-       a bright chiptune that suits the title as much as the race */
-    if (!music.playing) void music.play('chibi-ninja');
+    if (!music.playing) void music.play(mapTrack);
   };
   window.addEventListener('pointerdown', wakeAudio);
   window.addEventListener('keydown', wakeAudio);
@@ -2148,7 +2149,7 @@ async function boot() {
   });
 
   (window as unknown as { game: unknown }).game = {
-    car, world, camera, renderer, scene, account, recorder, ui, sound,
+    car, world, camera, renderer, scene, account, recorder, ui, sound, music,
     get laps() { return laps; },
     get lapTime() { return lapTime; },
     get started() { return started; },

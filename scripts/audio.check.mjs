@@ -624,7 +624,7 @@ test('paused is silence, not a torn-out graph', async () => {
 
 /* ------------------------------------------------------------------- music */
 
-const { Music, TRACKS, MUSIC_KEY, MUSIC_VOLUME_KEY, DEFAULT_VOLUME, DUCKED, trackOf } =
+const { Music, TRACKS, MUSIC_KEY, MUSIC_VOLUME_KEY, DEFAULT_VOLUME, DUCKED, trackOf, trackForMap } =
   await import('../src/music.ts');
 
 const strip = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8')
@@ -644,9 +644,10 @@ test('the cue ban survives the music: no lap chimes, no UI clicks, no medals', a
   assert.match(strip('../src/music.ts'), /CC BY 4\.0/, 'the licence is declared in the module');
 });
 
-test('the track table is four licensed tracks, and every file ships', async () => {
-  assert.equal(TRACKS.length, 4);
+test('the track table is nine licensed tracks, every file ships, and every map has its own', async () => {
+  assert.equal(TRACKS.length, 9);
   const ids = new Set();
+  const maps = new Set();
   for (const t of TRACKS) {
     assert.ok(t.id && !ids.has(t.id), `duplicate or empty id: ${t.id}`);
     ids.add(t.id);
@@ -660,8 +661,19 @@ test('the track table is four licensed tracks, and every file ships', async () =
     assert.ok(bytes.length > 200_000, `${t.id} is only ${bytes.length} bytes`);
     assert.equal(bytes.subarray(0, 3).toString('latin1'), 'ID3', `${t.id} is not an mp3`);
     assert.equal(trackOf(t.url)?.id, t.id, 'a url resolves back to its track');
+    if (t.map) {
+      assert.ok(!maps.has(t.map), `two tracks claim map ${t.map}`);
+      maps.add(t.map);
+    }
   }
   assert.equal(trackOf('not-a-track'), null);
+  // the five maps the game ships each bring exactly one track of their own
+  const GAME_MAPS = ['coast', 'alpine', 'sakura', 'mesa', 'interlagos'];
+  for (const m of GAME_MAPS) {
+    assert.ok(trackForMap(m), `${m} has no track`);
+    assert.equal(trackForMap(m).map, m, `${m}'s track is bound to it`);
+  }
+  assert.equal(trackForMap('not-a-map'), null, 'an unknown map falls back to the house track');
 });
 
 test('the credits file names every track, artist and licence', async () => {
