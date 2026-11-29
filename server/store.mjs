@@ -32,11 +32,12 @@ export const FEATURES_DEFAULT_OFF = ['botguard', 'requests'];
 export const REQUEST_TEXT_MIN = 2;
 export const REQUEST_TEXT_MAX = 80;
 
-/** The owner's vote system, F1-style: a vote weighs 1 plus podium points —
- *  rank 1 on a map is 4, rank 2 is 3, rank 3 is 2 — summed across every
- *  circuit. The cap is the all-gold five-map 21: a rule, not an observation —
- *  a sixth circuit some day must not hand out more than the boards promised. */
-export const VOTE_WEIGHT_CAP = 21;
+/** The owner's vote system, F1-style: a vote weighs the sum of the points
+ *  your ranks earn — rank 1 on a map is 4, rank 2 is 3, rank 3 is 2, every
+ *  other rank with a posted time is 1 — added across every circuit. The cap
+ *  is the all-gold five-map 20: a rule, not an observation — a sixth circuit
+ *  some day must not hand out more than the boards promised. */
+export const VOTE_WEIGHT_CAP = 20;
 
 /* ---- the feature competition (temporary: delete this block at submission) -
    The owner's announcement, enforced here rather than trusted from clients:
@@ -608,11 +609,12 @@ export class Store {
     return n;
   }
 
-  /** This player's F1 podium points, read straight off the leaderboards at
+  /** This player's F1 rank points, read straight off the leaderboards at
       the moment someone asks: rank 1 on a map is 4, rank 2 is 3, rank 3 is
-      2, summed across every circuit. A rank lost later re-prices the next
+      2, and any other rank with a posted time is still 1, summed across
+      every circuit they have driven. A rank lost later re-prices the next
       vote; it never rewrites one already cast. */
-  podiumPoints(userId) {
+  rankPoints(userId) {
     const best = new Map(); // map -> this user's best time on it
     for (const t of this.db.times) {
       if (t.userId !== userId) continue;
@@ -622,19 +624,18 @@ export class Store {
     let points = 0;
     for (const t of best.values()) {
       const rank = this.db.times.filter((o) => o.map === t.map && o.ms < t.ms).length + 1;
-      if (rank === 1) points += 4;
-      else if (rank === 2) points += 3;
-      else if (rank === 3) points += 2;
+      points += rank === 1 ? 4 : rank === 2 ? 3 : rank === 3 ? 2 : 1;
     }
     return points;
   }
 
-  /** This account's vote weight: one vote for anyone the gate lets in, plus
-      the podium points earned on the boards, capped at VOTE_WEIGHT_CAP. No
-      podiums — or an unknown account — is 1, exactly the vote the board
-      always counted. */
+  /** This account's vote weight: the sum of its rank points, capped at
+      VOTE_WEIGHT_CAP. The competition's gate is a top-10 time on some map,
+      so every voter carries at least the one point that map pays; an
+      account with no posted time at all weighs 0 and never passes the
+      gate anyway. */
   voteWeight(userId) {
-    return Math.min(VOTE_WEIGHT_CAP, 1 + this.podiumPoints(userId));
+    return Math.min(VOTE_WEIGHT_CAP, this.rankPoints(userId));
   }
 
   /** The board in display order: most votes first, newest first inside a tie.
