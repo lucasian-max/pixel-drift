@@ -23,7 +23,8 @@ import type { EngineVoice, Event, StackSpec } from './audio';
  * filter curve and the noise buffer. Master sits low and a compressor
  * catches the frames where a stinger and an impact land together. Music is
  * not built here: it arrives as its own module and plugs into musicBus,
- * which is under the master, so the mute key silences it too.
+ * which lands past the master on the pump — muting the sounds (the master)
+ * leaves the music playing, and the music's own switch is the music's.
  */
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -43,7 +44,8 @@ export class Sound {
   private nextFlutter = 0;
   private nextBurble = 0;
 
-  // music plugs in here: under the master, so N mutes it with everything else
+  // music plugs in here: past the master, so the sound's mute is not the
+  // music's mute — two switches, two buses, one compressor
   private musicGain: GainNode | null = null;
 
   // surfaces
@@ -66,7 +68,8 @@ export class Sound {
    *  share the same unlock, so a first keypress starts both */
   get context() { return this.ctx; }
 
-  /** where music lands: under the master, so it mutes and mixes with the game */
+  /** where music lands: past the master, so the sound's mute is not the
+   *  music's mute — the two toggles are genuinely two things */
   get musicBus() { return this.musicGain; }
 
   /** An autostarted race (?skip, ?demo) builds the context with no user
@@ -95,11 +98,14 @@ export class Sound {
     this.pump.release.value = 0.18;
     this.master.connect(this.pump).connect(ctx.destination);
 
-    // music bus: the game's music module connects here, so it rides under the
-    // master's mute and level without the music code knowing about either
+    // music bus: the game's music module connects here. It lands on the
+    // pump, NOT the master — the master is the sound effects' own mute, and
+    // the owner's word is that sound off and music off are two different
+    // switches: muting the car leaves the songs playing. The 0.55 keeps the
+    // music at the level it had when it rode the master's volume.
     this.musicGain = ctx.createGain();
-    this.musicGain.gain.value = 1;
-    this.musicGain.connect(this.master);
+    this.musicGain.gain.value = 0.55;
+    this.musicGain.connect(this.pump);
 
     /* ---- engine ----------------------------------------------------------
        Each order is its own oscillator, tuned to a multiple of the firing

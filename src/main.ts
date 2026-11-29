@@ -966,8 +966,9 @@ async function boot() {
      finished world */
   if (covered) { PixelUI.checkerField(uiCanvas); ui.startCovered(); window.clearTimeout(curtainTimer); }
   const sound = new Sound();   // two voices: the engine and the powers
-  /* the music rides the sound's own bus (the mute key covers it) and shares
-     the same gesture unlock: nothing plays until the first key or click */
+  /* the music rides its own bus, past the master: SOUND off leaves the songs
+     playing, MUSIC off leaves the car talking, and it shares the same gesture
+     unlock — nothing plays until the first key or click */
   const music = new Music({ context: () => sound.context, destination: () => sound.musicBus });
   /* every map brings its own music — the vibe of the place it is — and the
      menu's house track covers a map that names none */
@@ -1290,7 +1291,7 @@ async function boot() {
       wishlist.open();
     } },
     { key: 'setting-sound', run: () => sound.toggleMute() },
-    // the music's own switch, beside the sound's: same row pattern, same bus
+    // the music's own switch, beside the sound's: same row pattern, two buses
     { key: 'setting-music', run: () => music.toggle() },
     { key: 'setting-ghost', run: () => {
       playerGhost = !playerGhost;

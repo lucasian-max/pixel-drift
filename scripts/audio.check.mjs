@@ -493,6 +493,12 @@ test('mute silences the cue and the car, and is remembered', async () => {
   const { sound, audio, store } = await boot({ muted: '1' });
   assert.equal(sound.muted, true);
   assert.equal(sound.levels.master, 0);
+  // the sound's mute is not the music's mute: the music bus lands past the
+  // master, so switching the sounds off leaves the songs their own switch
+  assert.ok(sound.musicBus, 'the music bus exists beside the muted master');
+  assert.equal(sound.musicBus.gain.value, 0.55, 'and keeps its level through a sound mute');
+  assert.equal(audio.log.connected.filter((c) => c.to === 'comp').length, 2,
+    'the master and the music feed the compressor separately — two switches');
   const osc = audio.log.osc.length;
   const src = audio.log.sourceCount;
   sound.power('THUNDERCLAP');
