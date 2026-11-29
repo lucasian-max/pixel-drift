@@ -466,7 +466,7 @@ export class PixelUI {
       this.text(pw.name, pwX + 6, pwY + 4, {
         size: 8, weight: 700, color: active ? (darkText ? INK : CREAM) : CREAM,
       });
-      /* while the aim disc is open the power is mid-use: "READY / PRESS F" would be
+      /* while the aim disc is open the power is mid-use: "READY / PRESS SHIFT" would be
          telling the player to fire the thing they are already placing */
       const status = state.aiming ? 'AIMING'
         : active ? 'ACTIVE' : pw.ready ? 'READY' : `${Math.ceil(pw.cd)}s`;
@@ -488,7 +488,7 @@ export class PixelUI {
         ? 'CLICK TO PLACE'
         : active
           ? (pw.charge !== undefined ? 'SLIDE TO CHARGE' : 'F')
-          : 'PRESS F';
+          : 'PRESS SHIFT';
       this.text(hint, pwX + 6, pwY + 16, { size: 8, color: active ? (darkText ? INK : CREAM) : DIM });
     }
 
@@ -600,7 +600,7 @@ export class PixelUI {
       /* the strip has to clear the minimap on one side and the speedo on the
          other; at 4:3 the full line ran under the speedo, so drop keys from the
          end until it fits between them */
-      const parts = ['WASD DRIVE', 'SPACE/SHIFT DRIFT', 'F POWER', 'R RESET'];
+      const parts = ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT POWER', 'R RESET'];
       this.font(8);
       let msg = parts.join('   ');
       while (parts.length > 1 && Math.ceil(c.measureText(msg).width) + 16 > this.w - 286) {
@@ -842,7 +842,7 @@ export class PixelUI {
         size: 8, weight: 700, color: ACCENT, align: 'center', spacing: 1,
       });
     }
-    this.text('PRESS F TO ACTIVATE', x + w / 2, y + 92, {
+    this.text('PRESS SHIFT TO ACTIVATE', x + w / 2, y + 92, {
       size: 8, weight: 700, color: CREAM, align: 'center', spacing: 1,
     });
     this.text(`${(state.powerDuration ?? 0).toFixed(1)}s ACTIVE   ${state.powerCooldown ?? 0}s COOLDOWN`,
@@ -1313,7 +1313,7 @@ export class PixelUI {
        │      view car
        │    [  P L A Y  ]
        │      or press space
-       └ WASD DRIVE  SPACE/SHIFT DRIFT  F POWER  Q E LOOK  R RESET  N MUTE ┘
+       └ WASD DRIVE  SPACE DRIFT  SHIFT POWER  Q E LOOK  R RESET  N MUTE ┘
 
      The old title stacked nine things in that column and ran out of width at
      five maps: the tab row measured ~430px and broke at eight. The grid is
@@ -1765,7 +1765,7 @@ export class PixelUI {
     /* ---- the competition's countdown: right column, under the chips ------ */
     if (state.contest) this.drawContestPill(state.contest.endsAt, chipY);
 
-    this.text('WASD DRIVE   SPACE/SHIFT DRIFT   F POWER   Q E LOOK   R RESET   N MUTE', cx, h - 26, {
+    this.text('WASD DRIVE   SPACE DRIFT   SHIFT POWER   Q E LOOK   R RESET   N MUTE', cx, h - 26, {
       size: 8, color: HINT, align: 'center',
     });
 
@@ -1922,16 +1922,16 @@ export class PixelUI {
       + `${String(Math.floor(left / 60) % 60).padStart(2, '0')}:`
       + `${String(left % 60).padStart(2, '0')}`;
     const labelW = this.measure(label, 8, 700, 1);
-    const countW = this.measure(count, 12, 700);
-    const pw = labelW + countW + 28;
-    const ph = 18;
+    const countW = this.measure(count, 8, 700);
+    const pw = labelW + countW + 22;
+    const ph = 13;
     const x = this.w - pw - 8;
     const y = chipY + 19;
     pxRect(c, x + 2, y + 2, pw, ph, SHADOW);
     pxRect(c, x, y, pw, ph, ACCENT);
     pxBorder(c, x, y, pw, ph, CREAM);
-    this.text(label, x + 10, y + 5, { size: 8, weight: 700, color: CREAM, spacing: 1 });
-    this.text(count, x + 10 + labelW + 8, y + 3, { size: 12, weight: 700, color: CREAM });
+    this.text(label, x + 8, y + 2.5, { size: 8, weight: 700, color: CREAM, spacing: 1 });
+    this.text(count, x + 8 + labelW + 6, y + 2.5, { size: 8, weight: 700, color: CREAM });
   }
 
   /** the leaderboard panel: an ink header naming the panel over the circuit it
