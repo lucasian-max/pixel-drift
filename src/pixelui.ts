@@ -2001,13 +2001,21 @@ export class PixelUI {
     const acct = state.account;
     const boardW = 188;
     const boardLx = Math.max(w - boardW, gridRight + 10);
+    const boardGutter = w - 8 - boardLx;
+    /* A 4:3 board is 512 or 400 wide and the column eats most of it, so the
+       panel used to vanish and leave a monitor with no board and no hint that
+       one existed. It narrows instead: the full table while it fits, then a
+       three-row strip in whatever gutter is left, and the chip names the board
+       out loud when even that will not fit. Silence is worse than a smaller
+       board. */
+    const boardOn = !!acct && state.board !== false;
+    const boardFull = boardOn && w >= 560 && boardGutter >= 116;
+    const boardMini = boardOn && !boardFull && boardGutter >= 96;
     let chipY = 20;
-    if (acct && w >= 560 && state.board !== false && w - 8 - boardLx >= 116) {
-      const bh = this.drawBoardPanel(state, boardLx, 20, w - 8 - boardLx);
-      chipY = 20 + bh + 6;
-    }
+    if (boardFull) chipY = 20 + this.drawBoardPanel(state, boardLx, 20, boardGutter) + 6;
+    else if (boardMini) chipY = 20 + this.drawBoardMini(state, boardLx, 20, boardGutter) + 6;
     {
-      const label = 'ALL MAPS · L';
+      const label = boardFull || boardMini ? 'ALL MAPS · L' : 'BOARDS · L';
       const aw = this.measure(label, 8, 700) + 18;
       const ax = w - aw - 8;
       pxRect(c, ax, chipY, aw, 13, hot === 'board-all' ? 'rgba(242,238,225,0.18)' : SLAB);
@@ -2036,8 +2044,11 @@ export class PixelUI {
     if (this.menuOpen) this.drawMenuPanel(state, time, hot);
 
     /* ---- the competition's countdown: right column, under the chips ------ */
-    const boardShown = !!(acct && w >= 560 && state.board !== false && w - 8 - boardLx >= 116);
-    if (state.contest) this.drawContestPill(state.contest.endsAt, chipY, boardShown ? boardLx : -1);
+    const boardShown = boardFull || boardMini;
+    /* the pill takes the panel's width only when the panel is the full table:
+       a three-row strip is too narrow to carry TIME UNTIL MONDAY, so the pill
+       keeps its own width instead of running off the board */
+    if (state.contest) this.drawContestPill(state.contest.endsAt, chipY, boardFull ? boardLx : -1);
 
     this.text('WASD DRIVE   SPACE DRIFT   SHIFT POWER   Q E LOOK   R RESET   N MUTE', cx, h - 26, {
       size: 8, color: HINT, align: 'center',
@@ -2320,6 +2331,59 @@ export class PixelUI {
     return bh;
   }
 
+  /** The board when the board has no room: a three-row strip in the gutter the
+      title column leaves. No header names, no ghost line, ranks and times still
+      real — at 4:3 this is the difference between "there is a leaderboard" and
+      a page that looks like it never had one. Returns the height it took. */
+  private drawBoardMini(state: UiState, lx: number, py: number, pw: number) {
+    const c = this.ctx;
+    const acct = state.account!;
+    const pad = 6;
+    const right = lx + pw - pad;
+    const hh = 13;
+    const rh = 12;
+    const n = acct.offline ? 0 : Math.min(3, acct.times.length);
+    const bh = hh + (n === 0 ? 22 : n * rh) + 4;
+    pxRect(c, lx, py, pw, bh, SLAB);
+    pxBorder(c, lx, py, pw, bh, 'rgba(242,238,225,0.45)');
+    const accent = mapAccent(state.maps?.[state.mapIndex ?? 0]?.id);
+    c.fillStyle = accent;
+    c.fillRect(lx + 4, py + 3, 2, 7);
+    this.text('TOP TIMES', lx + 10, py + 2.5, { size: 8, weight: 700, color: CREAM, spacing: 1 });
+
+    const nameX = lx + pad + 12;
+    this.font(8, 700);
+    const timeW = Math.ceil(c.measureText('00:00.00').width);
+    const nameMax = right - timeW - 4 - nameX;
+
+    if (n === 0) {
+      this.text(acct.offline ? 'OFFLINE' : 'NO TIMES YET', lx + pw / 2, py + hh + 5, {
+        size: 8, weight: 700, color: acct.offline ? ACCENT : CREAM, align: 'center', spacing: 1,
+      });
+    } else {
+      const me = (acct.user?.username ?? '').toUpperCase();
+      for (let i = 0; i < n; i++) {
+        const row = acct.times[i];
+        const ry = py + hh + i * rh;
+        const lead = row.rank === 1;
+        const mine = me !== '' && row.username.toUpperCase() === me;
+        if (lead) pxRect(c, lx + 3, ry, pw - 6, rh, accent);
+        else if (mine) {
+          c.fillStyle = 'rgba(242,238,225,0.1)';
+          c.fillRect(lx + 3, ry, pw - 6, rh);
+        }
+        this.text(String(row.rank).padStart(2, '0'), lx + pad + 6, ry + 3, {
+          size: 8, weight: lead ? 700 : 400, color: lead ? CREAM : DIM, align: 'right',
+        });
+        let name = row.username.toUpperCase();
+        this.font(8, lead || mine ? 700 : 400);
+        while (name.length > 1 && c.measureText(name).width > nameMax) name = name.slice(0, -1);
+        this.text(name, nameX, ry + 3, { size: 8, weight: lead || mine ? 700 : 400, color: CREAM });
+        this.text(fmtMs(row.ms), right, ry + 3, { size: 8, weight: 700, color: CREAM, align: 'right' });
+      }
+    }
+    return bh;
+  }
 
   /** MENU: the account tag rides the button, so who you are is still one
       glance away — and the nine things that used to sit in the centre column
