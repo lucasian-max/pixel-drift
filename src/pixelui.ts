@@ -4,6 +4,10 @@ import { CAR_POWERS, powerColour } from './powers';
 /* the map cards draw every circuit's shape, not just the one you are on: the
    control polygons are the only thing this needs, and they are already loaded */
 import { MAPS } from './world';
+/* each circuit's medal targets and what has been earned on it: local records,
+   so the cards stamp and the toast fires without asking the server anything */
+import { MEDAL_COLOUR, MEDALS, earnedMedal, liveMedalToast } from './medals';
+import type { Medal } from './medals';
 
 const CREAM = '#f2eee1';
 const INK = '#14161a';
@@ -38,6 +42,9 @@ const RULE = 'rgba(20,22,26,0.18)';
 const SHADOW = 'rgba(8,10,12,0.8)';
 const HINT = 'rgba(242,238,225,0.58)';
 const ASPHALT = '#2b2b33';
+/* the other half of the state coding the game already speaks: red is behind or
+   against you, this teal — the coast accent's own hue — is ahead of your best */
+const AHEAD = '#3fc7a8';
 
 export interface AccountView {
   user: User | null;
@@ -47,9 +54,26 @@ export interface AccountView {
   /** the board's first answer is still on the wire: the panel shows the
       loading dots, never a "NO TIMES YET" it is about to contradict */
   loading?: boolean;
+  /** the map's rank-1 lap, when the server sent one: the title board only
+      promises a ghost that actually exists to race */
+  ghost?: { username: string } | null;
   /** public availability of the gated features; `requests` switches the
       temporary wishlist chip in and out of the corner menu */
   features?: Features | null;
+}
+
+/** Will the ghost car actually race this map? The title board sells the ghost,
+    so the promise has to agree with the two gates src/main.ts applies: the
+    server making the feature public (or an admin session), and the player's own
+    SETTINGS switch, which is stored rather than passed. `?ghost=0` is the
+    owner's kill switch and outranks both. */
+function ghostRaceable(acct: AccountView): boolean {
+  if (!acct.ghost) return false;
+  if (acct.features?.ghost !== true && acct.user?.role !== 'admin') return false;
+  try {
+    if (localStorage.getItem('sprite-drift:ghost') === '0') return false;
+  } catch { /* private mode: the toggle reads as on */ }
+  return new URLSearchParams(location.search).get('ghost') !== '0';
 }
 
 export interface UiState {
@@ -126,6 +150,13 @@ export interface UiState {
   /** the lap just completed, in a small bar at the bottom: ms is the lap
       time, pb a new personal best, delta the gap to the old best */
   lapBar?: { ms: number; pb: boolean; delta: number | null; a: number };
+  /** how far round the circuit the live lap is, 0..1: the PB chip samples the
+      clock against the stored best's pace once per tenth */
+  lapProgress?: number;
+  /** the settled gap to the best on the lap that just ended, ms, positive
+      behind: the PB chip's reading at the line, whether or not the lap bar's
+      own gate is on */
+  lapDelta?: number | null;
   offTrack?: boolean;
   /** the ghost car is inside one of the record's power windows: the power's
       name, shown in a chip so the burst on the ghost reads as an event */
@@ -158,6 +189,12 @@ const fmtMs = (ms: number) => {
   const s = Math.floor((ms % 60000) / 1000);
   const cs = Math.floor((ms % 1000) / 10);
   return `${m}:${s.toString().padStart(2, '0')}.${cs.toString().padStart(2, '0')}`;
+};
+
+/** a gap in seconds, always signed: +1.24 behind, -0.38 ahead, +0.00 level */
+const signed = (sec: number) => {
+  const r = Math.round(sec * 100) / 100;
+  return `${r >= 0 ? '+' : ''}${r.toFixed(2)}`;
 };
 
 function pxRect(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string) {
@@ -521,6 +558,7 @@ export class PixelUI {
     c.fillRect(tx + 8, ty + 27, tw - 14, 1);
     this.text('BEST', tx + 10, ty + 31, { size: 8, color: INKD });
     this.text(fmt(state.bestTime), tx + tw - 8, ty + 31, { size: 8, color: INK, align: 'right' });
+    this.drawPaceChip(state);
 
     const dw = 88, dh = 38, dx = this.w - dw - 8, dy = 34;
     const drifting = car.drifting;
@@ -629,6 +667,7 @@ export class PixelUI {
       this.drawNotice(state.notice, 78);
     }
     if (state.ghostPower) this.drawGhostChip(time, state.ghostPower);
+    this.drawMedalToast(state);
 
     if (time < this.bestUntil) {
       const bbw = 118, bbh = 22;
@@ -728,17 +767,7 @@ export class PixelUI {
       c.globalAlpha = 1;
     }
 
-    if (state.paused) {
-      c.fillStyle = 'rgba(10,12,16,0.68)';
-      c.fillRect(0, 0, this.w, this.h);
-      const cells = 5, cell = 4, strip = cells * cell;
-      for (let i = 0; i < cells; i++) {
-        c.fillStyle = i % 2 === 0 ? CREAM : 'rgba(242,238,225,0.3)';
-        c.fillRect(this.w / 2 - strip / 2 + i * cell, this.h / 2 - 24, cell, cell);
-      }
-      this.text('PAUSED', this.w / 2, this.h / 2 - 12, { size: 24, weight: 700, align: 'center' });
-      this.text('ESC OR P TO RESUME', this.w / 2, this.h / 2 + 18, { size: 8, color: DIM, align: 'center' });
-    }
+    if (state.paused) this.drawPause(state);
 
     this.drawWipe(time);
   }
@@ -1331,6 +1360,146 @@ export class PixelUI {
     this.text(label, x + 10, y + 4, { size: 8, weight: 700, color: CREAM });
   }
 
+  /* LIVE PB: the lap clock against the stored best's pace, one chip in the left
+     column under the lap block. Sampled once per tenth of the circuit rather
+     than every frame — per frame the number jitters by whatever the frame did —
+     and it settles to the lap's own final gap when the line is crossed. The
+     teal/red pair is the game's existing ahead/behind language. */
+  private drawPaceChip(state: UiState) {
+    const c = this.ctx;
+    const best = state.bestTime;
+    const p = Math.max(0, Math.min(1, state.lapProgress ?? 0));
+    /* the tenth we are in: the sample is taken as each milestone is passed, so
+       the reading is this lap's clock there against the best's own time there */
+    const mark = Math.floor(p * 10 + 1e-6);
+    if (mark !== this.paceMark) {
+      this.paceMark = mark;
+      this.paceDelta = best > 0 && mark > 0 ? state.lapTime - (best * mark) / 10 : null;
+    }
+
+    const settled = state.lapDelta != null && !state.lapBar;
+    const label = settled ? 'FINAL' : 'PB';
+    const value = best <= 0 && !settled
+      ? 'NEW'
+      : settled
+        ? signed(state.lapDelta! / 1000)
+        : this.paceDelta == null ? '–' : signed(this.paceDelta);
+    const ahead = settled ? state.lapDelta! <= 0 : (this.paceDelta ?? 1) <= 0;
+    const ink = best <= 0 && !settled ? CREAM
+      : settled || this.paceDelta != null ? (ahead ? AHEAD : ACCENT) : DIM;
+
+    const lw = this.measure(label, 8, 700);
+    const vw = this.measure(value, 8, 700);
+    const x = 8, y = 66, h = 15;
+    const w = 22 + lw + 8 + vw;
+    pxRect(c, x, y, w, h, SLAB);
+    pxBorder(c, x, y, w, h, LINE);
+    c.fillStyle = ink;
+    c.fillRect(x + 1, y + 3, 3, h - 6);
+    this.text(label, x + 10, y + 4, { size: 8, weight: 700, color: DIM });
+    this.text(value, x + 10 + lw + 8, y + 4, { size: 8, weight: 700, color: ink });
+  }
+
+  /* a fresh medal, in the game's toast shape with the metal in the border and
+     the lettering: the lap bar owns the bottom, NEW BEST the top centre, so the
+     medal takes the row under the notice — and steps below the GHOST chip when
+     the record is mid-power. Purely visual, like every other cue here. */
+  private drawMedalToast(state: UiState) {
+    const t = liveMedalToast();
+    if (!t) return;
+    const c = this.ctx;
+    const col = MEDAL_COLOUR[t.medal];
+    const w = this.measure(t.text, 8, 700) + 22;
+    const x = Math.round((this.w - w) / 2);
+    const y = state.ghostPower ? 124 : 96;
+    pxRect(c, x, y, w, 15, INK);
+    pxBorder(c, x, y, w, 15, col);
+    c.fillStyle = col;
+    c.fillRect(x + 1, y + 3, 3, 9);
+    this.text(t.text, this.w / 2, y + 4, { size: 8, weight: 700, color: col, align: 'center' });
+  }
+
+  /* a circuit's earned medal as one to three pips in the metal: the count says
+     which one, so the grade survives a player who cannot separate the colours */
+  private medalPips(x: number, y: number, medal: Medal) {
+    const c = this.ctx;
+    const n = MEDALS.indexOf(medal) + 1;
+    c.fillStyle = MEDAL_COLOUR[medal];
+    for (let i = 0; i < n; i++) c.fillRect(x + i * 3, y, 2, 4);
+  }
+
+  /* the rank-1 row's crown, struck at 8x5: three fat points on a band, because
+     the font's own glyphs go soft at this size and a crown drawn out of thin
+     strokes reads as a squiggle */
+  private crown(x: number, y: number, col: string) {
+    const c = this.ctx;
+    c.fillStyle = col;
+    c.fillRect(x, y, 2, 2);          // the three points
+    c.fillRect(x + 3, y, 2, 2);
+    c.fillRect(x + 6, y, 2, 2);
+    c.fillRect(x, y + 2, 8, 2);      // the band under them
+    c.fillRect(x + 1, y + 4, 6, 1);  // and its base
+  }
+
+  /* the marker the signed-in player's own row wears: a small solid arrow in the
+     left gutter, legible on the leader's accent fill and on the slab alike */
+  private selfMark(x: number, y: number, col: string) {
+    const c = this.ctx;
+    c.fillStyle = col;
+    for (let i = 0; i < 3; i++) c.fillRect(x + i, y + i, 1, 5 - i * 2);
+  }
+
+  /* PAUSED: the race stops and a real panel takes the middle — the circuit, its
+     current best, and the three things you can do about it. Every row names the
+     key that fires it and none of them is a chip: this is a keyboard surface, so
+     it cannot draw a button that does nothing when it is clicked. */
+  private drawPause(state: UiState) {
+    const c = this.ctx;
+    c.fillStyle = 'rgba(10,12,16,0.68)';
+    c.fillRect(0, 0, this.w, this.h);
+
+    const rows: [string, string][] = [
+      ['RESUME', 'ESC / P'],
+      ['RESTART', 'R'],
+      ['EXIT TO TITLE', 'M'],
+    ];
+    const w = 180, pad = 12;
+    const rowsY = 50, rowH = 15;
+    const h = rowsY + rows.length * rowH + 8;
+    const x = Math.round((this.w - w) / 2), y = Math.round((this.h - h) / 2);
+    pxRect(c, x + 3, y + 3, w, h, SHADOW);
+    pxRect(c, x, y, w, h, SLAB);
+    pxBorder(c, x, y, w, h, 'rgba(242,238,225,0.78)');
+    c.fillStyle = INK;
+    c.fillRect(x + 1, y + 1, w - 2, 14);
+    c.fillStyle = ACCENT;
+    c.fillRect(x + 5, y + 4, 2, 8);
+    this.text('PAUSED', x + 12, y + 3, { size: 8, weight: 700, color: CREAM, spacing: 2 });
+
+    /* the circuit you are about to resume, and what it owes you: the same best
+       the settings modal's YOUR BESTS block reads (the server's when signed in,
+       the local record otherwise) */
+    const mid = state.maps?.[state.mapIndex ?? 0]?.id ?? '';
+    let track = (state.mapName ?? 'THIS CIRCUIT').toUpperCase();
+    this.font(8, 700);
+    while (track.length > 1 && c.measureText(track).width > w - pad * 2) track = track.slice(0, -1);
+    this.text(track, x + pad, y + 19, { size: 8, weight: 700, color: mapAccent(mid), spacing: 1 });
+    const best = state.stats?.maps.find((m) => m.map === mid.toUpperCase())?.best ?? state.bestTime;
+    const has = best > 0;
+    this.text('CURRENT BEST', x + pad, y + 31, { size: 8, color: DIM });
+    this.text(has ? fmtMs(best * 1000) : '—', x + w - pad, y + 31, {
+      size: 8, weight: has ? 700 : 400, color: has ? CREAM : DIM, align: 'right',
+    });
+    c.fillStyle = LINE;
+    c.fillRect(x + pad, y + 43, w - pad * 2, 1);
+
+    for (let i = 0; i < rows.length; i++) {
+      const ry = y + rowsY + i * rowH;
+      this.text(rows[i][0], x + pad, ry, { size: 8, weight: 700, color: CREAM });
+      this.text(rows[i][1], x + w - pad, ry, { size: 8, weight: 700, color: ACCENT, align: 'right' });
+    }
+  }
+
   /** the route stroked in the map's own accent, so the panel belongs to the
       circuit it names; the player's wedge stays the game's red on top of it */
   private drawMap(car: Car, x: number, y: number, size: number, accent: string) {
@@ -1558,6 +1727,11 @@ export class PixelUI {
     this.text(o.digit, x + 4, y + 2, {
       size: 8, color: o.on ? 'rgba(20,22,26,0.55)' : 'rgba(242,238,225,0.35)',
     });
+    /* the medal this circuit has already paid out, opposite the index: one to
+       three pips in the metal, so the grid reads as a ladder of targets and the
+       grade survives a player who cannot tell the three colours apart */
+    const medal = o.id ? earnedMedal(o.id) : null;
+    if (medal) this.medalPips(x + cw - 4 - (MEDALS.indexOf(medal) * 3 + 2), y + 4, medal);
     /* the name and the player's best share the foot row, the best right-aligned
        like a table's number: a time there is a call to play, and the dash when
        there is none is the same dim "not yet" the settings modal prints. The
@@ -2046,7 +2220,11 @@ export class PixelUI {
     const rh = 14;
     const n = acct.offline ? 0 : Math.min(10, acct.times.length);
     const labelH = n === 0 ? 0 : 13;
-    const bh = n === 0 ? hh + 32 : hh + labelH + n * rh + 5;
+    /* the ghost line sits under the rows and only when there is a car to race:
+       the panel sells the feature instead of leaving it to the README */
+    const ghostUp = n > 0 && ghostRaceable(acct);
+    const ghostH = ghostUp ? 24 : 0;
+    const bh = n === 0 ? hh + 32 : hh + labelH + n * rh + 5 + ghostH;
     pxRect(c, lx, py, pw, bh, SLAB);
     pxRect(c, lx, py, pw, hh, INK);
     pxBorder(c, lx, py, pw, bh, 'rgba(242,238,225,0.45)');
@@ -2112,23 +2290,36 @@ export class PixelUI {
           c.fillRect(lx + 3, ry, pw - 6, rh);
         }
         if (mine) {
-          c.fillStyle = 'rgba(242,238,225,0.75)';
-          c.fillRect(lx + 3, ry + 2, 2, rh - 4);
+          /* you, at a glance: an arrow in the gutter rather than a tint alone,
+             so the row is findable down a column of strangers */
+          this.selfMark(lx + 4, ry + 5, CREAM);
         }
         const ty = ry + 4;
         this.text(String(row.rank).padStart(2, '0'), rankX, ty, {
           size: 8, weight: lead ? 700 : 400, color: lead ? CREAM : DIM, align: 'right',
         });
-        let name = row.username.toUpperCase();
         const weight = lead || mine ? 700 : 400;
-        this.font(8, weight);
-        while (name.length > 1 && c.measureText(name).width > nameMax) name = name.slice(0, -1);
+        /* the leader's crown rides beside its name, so the truncation budget
+           leaves it room instead of clipping it off the row */
+        const room = nameMax - (lead ? 12 : 0);
+        const name = this.fit(row.username.toUpperCase(), room, 8, weight);
+        const nameW = this.measure(name, 8, weight);
         this.text(name, nameX, ty, { size: 8, weight, color: CREAM });
+        if (lead) this.crown(nameX + nameW + 4, ty + 2, CREAM);
         this.text(fmtMs(row.ms), right, ty, { size: 8, weight: 700, color: CREAM, align: 'right' });
       }
     }
+
+    if (ghostUp) {
+      const gy = py + bh - 22;
+      c.fillStyle = LINE;
+      c.fillRect(lx + 6, gy, pw - 12, 1);
+      this.text('GHOST ON', lx + 12, gy + 5, { size: 8, weight: 700, color: CREAM, spacing: 1 });
+      this.text('THE #1 LINE RACES YOU', lx + 12, gy + 14, { size: 8, color: DIM });
+    }
     return bh;
   }
+
 
   /** MENU: the account tag rides the button, so who you are is still one
       glance away — and the nine things that used to sit in the centre column
@@ -2474,16 +2665,25 @@ export class PixelUI {
           c.fillRect(left, ry, right - left, rh);
         }
         if (mine) {
-          c.fillStyle = 'rgba(242,238,225,0.75)';
-          c.fillRect(left, ry + 2, 2, rh - 4);
+          /* the same gutter arrow the corner panel wears: on a board of
+             strangers your own line has to be findable without reading it */
+          this.selfMark(left + 3, ry + 4, CREAM);
         }
         const ty = ry + 2.5;
-        this.text(String(t.rank).padStart(2, '0'), left + 14, ty, {
+        this.text(String(t.rank).padStart(2, '0'), left + 19, ty, {
           size: 8, weight: lead ? 700 : 400, color: lead ? CREAM : DIM, align: 'right',
         });
-        this.text(t.username.toUpperCase(), left + 20, ty, {
+        const name = t.username.toUpperCase();
+        this.font(8, lead || mine ? 700 : 400);
+        const nameW = Math.ceil(c.measureText(name).width);
+        this.text(name, left + 25, ty, {
           size: 8, weight: lead || mine ? 700 : 400, color: CREAM,
         });
+        /* the leader's crown, on the row that already wears the accent: it is
+           the one line everybody reads first, so it is the one that gets a mark */
+        if (lead && left + 25 + nameW + 12 <= right - this.measure('00:00.00', 8, 700) - 6) {
+          this.crown(left + 25 + nameW + 4, ty + 2, CREAM);
+        }
         this.text(fmtMs(t.ms), right, ty, { size: 8, weight: 700, color: CREAM, align: 'right' });
       }
     }

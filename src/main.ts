@@ -21,6 +21,9 @@ import { buildGhostModel, sampleGhost, ghostEvents } from './ghost';
 import { GhostFx } from './ghostFx';
 import { Recorder } from './recorder';
 import { installDevKit } from './devkit';
+/* the circuits' medal targets: a completed lap is graded here, stored locally
+   beside the bests keys, and the HUD draws the win */
+import { awardMedal } from './medals';
 
 const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
 const uiCanvas = document.getElementById('ui') as HTMLCanvasElement;
@@ -1398,6 +1401,15 @@ async function boot() {
       if (e.code === 'Escape' && car.aiming && !input.paused) { car.cancelAim(); return; }
       if (running || input.paused) { input.paused = !input.paused; return; }
     }
+    /* the pause panel's own two keys: R re-arms the run on the start line and M
+       leaves it, the same paths the race keys already use. Nothing else reaches
+       the race while it is held — a paused game that still answers keys is not
+       paused */
+    if (input.paused) {
+      if (fresh && e.code === 'KeyR') { restartRun(); return; }
+      if (fresh && e.code === 'KeyM') { backToTitle(); return; }
+      return;
+    }
     if (car.aiming && fresh) {
       if (e.code === 'Enter') { placeWormhole(); return; }
       return;   // while the wrap is open, other session keys wait
@@ -1596,6 +1608,20 @@ async function boot() {
     }
     cycleCar(1);
     if (running && !started) recorder.beginLap({ ...lapInfo(), launch: true });
+  };
+
+  /* R on the pause panel: the reset the race key runs, then straight back to the
+     lights — the car goes to the start line, the lap clock and the lap count
+     zero, and the pause lifts, because restarting is a thing you do to drive */
+  const restartRun = () => {
+    recorder.noteEvent('reset');
+    recorder.endLap(0, false);
+    resetRaceLocal();
+    recorder.beginLap({ ...lapInfo(), launch: true });
+    input.consumeReset();   // the key that fired this must not fire again
+    input.forget('ShiftLeft', 'ShiftRight', 'KeyR');
+    input.paused = false;
+    acc = 0;
   };
 
   /* M at any time: abandon the run mid-lap or not and go back to the title. */
@@ -1856,6 +1882,10 @@ async function boot() {
         delta: prevBest > 0 ? Math.round((lapTime - prevBest) * 1000) : null,
       };
       lapBarUntil = performance.now() / 1000 + 4;
+      /* the circuit's medal, graded off the LOCAL clock like the lap bar, so it
+         lands offline and for guests; only a climb arms the toast */
+      const medal = awardMedal(mapId, MAPS[mapIndex]?.name ?? mapId, lapTime);
+      if (medal) console.log(`medal ${medal} on ${mapId} ${lapTime.toFixed(2)}s`);
       if (bestTime === 0 || lapTime < bestTime) {
         bestTime = lapTime;
         try { localStorage.setItem(bestKey, String(bestTime)); } catch { /* private mode */ }
@@ -2003,6 +2033,11 @@ async function boot() {
       lapBar: devOn('lapbar') && lapBar && now < lapBarUntil && started
         ? { ...lapBar, a: Math.max(0, Math.min(1, (lapBarUntil - now) / 0.5)) }
         : undefined,
+      /* the live PB chip's two numbers: how far round the lap the car is, and —
+         for the beat after the line — the gap the lap bar carries, so the chip
+         can settle on the final number whether or not that bar's gate is on */
+      lapProgress: started ? progress : 0,
+      lapDelta: lapBar && now < lapBarUntil ? lapBar.delta : undefined,
       offTrack: started && trackDist > world.roadHalf + 1.2,
       ghostPower: ghostPowerName,
       mapIndex,
