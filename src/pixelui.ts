@@ -118,10 +118,6 @@ export interface UiState {
   adminUpload?: string;
   warning?: string;
   notice?: string;
-  /** the coach's one line, when it has one: a quiet chip above the lap bar,
-      never drawn on the title or in the aim mode — the coach clears itself
-      there, so presence here is the whole condition */
-  coach?: string;
   /** the lap just completed, in a small bar at the bottom: ms is the lap
       time, pb a new personal best, delta the gap to the old best, driftMs the
       clock the slide bought off (the cue that the time is drift-reduced) */
@@ -741,8 +737,6 @@ export class PixelUI {
         { size: 8, color: 'rgba(242,238,225,0.8)', align: 'center' }));
     }
 
-    if (state.coach) this.drawCoach(state.coach);
-
     if (state.lapBar && !state.aiming) {
       const lb = state.lapBar;
       const left = `LAP ${fmtMs(lb.ms)}`;
@@ -1356,20 +1350,6 @@ export class PixelUI {
     pxRect(c, x, y, w, 15, ACCENT);
     pxBorder(c, x, y, w, 15, 'rgba(242,238,225,0.85)');
     this.text(text, this.w / 2, y + 4, { size: 8, weight: 700, color: CREAM, align: 'center' });
-  }
-
-  /* the coach's line: same chip family as the OFF TRACK warning but quieter —
-     slab fill, no pulse, accent tick on the left — docked above the lap bar so
-     the two never fight for the bottom edge */
-  private drawCoach(text: string) {
-    const c = this.ctx;
-    const w = this.measure(text, 8, 700) + 22;
-    const x = Math.round((this.w - w) / 2), y = this.h - 34, h = 15;
-    pxRect(c, x, y, w, h, SLAB);
-    pxBorder(c, x, y, w, h, LINE);
-    c.fillStyle = ACCENT;
-    c.fillRect(x + 1, y + 3, 3, h - 6);
-    this.text(text, x + 10, y + 4, { size: 8, weight: 700, color: DIM });
   }
 
   /* OFF TRACK: a chip docked in the left HUD column under the mute chip — the
