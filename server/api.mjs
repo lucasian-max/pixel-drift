@@ -401,7 +401,10 @@ const server = http.createServer((req, res) => {
     return res.end();
   }
   res.on('finish', () => {
-    console.log(`${req.method} ${pathname} ${res.statusCode} ${Date.now() - startedAt}ms`);
+    /* the origin rides the log line: a cross-origin embed that is being
+       refused reads exactly like a healthy same-origin boot without it */
+    const origin = typeof req.headers.origin === 'string' ? ` origin=${req.headers.origin}` : '';
+    console.log(`${req.method} ${pathname} ${res.statusCode} ${Date.now() - startedAt}ms${origin}`);
   });
   handle(req, res, pathname, embed).catch((err) => {
     if (err instanceof StoreError) return send(res, err.status, { error: err.code });
