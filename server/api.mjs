@@ -96,7 +96,7 @@ function send(res, status, body) {
  * same as the static mirror. The allowlist is env-extendable (CORS_ORIGINS,
  * comma-separated) so a new host is one restart away. */
 const CORS_ORIGINS = (process.env.CORS_ORIGINS
-  ?? 'https://v6p9d9t4.ssl.hwcdn.net,https://html.itch.zone')
+  ?? 'https://html-classic.itch.zone,https://html.itch.zone,https://v6p9d9t4.ssl.hwcdn.net')
   .split(',').map((s) => s.trim()).filter(Boolean);
 function applyCors(req, res) {
   const origin = req.headers.origin;
