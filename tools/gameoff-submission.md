@@ -105,7 +105,7 @@ key. That was the design.
 **Pixel Drift was built entirely by AI coding agents over one week — over 260
 commits between 22 November and submission day 2026, while friends raced the
 live build.** The
-agents were GLM 5.3 and DeepSeek V4.1 driving the editor through Mistral Vibe;
+agents were GLM 5.3 and DeepSeek V4.1;
 the person in the loop set the direction, wrote features down as requests,
 played it, and said what was bad. No human wrote the TypeScript, the shaders,
 the sprite pipeline or the anticheat.
