@@ -4,23 +4,22 @@
    audio contract bans cue spam and the coach is not exempt — and every piece
    of copy it can say lives in COACH_LINES, the one table to edit. */
 
-/** every line the coach can say. {s} in driftPay is the slide's cut, in
-    seconds. The keys are stable identifiers, not for display. */
+/** every line the coach can say. The keys are stable identifiers, not for
+    display. */
 export const COACH_LINES = {
   /** lap 1, ~4s in, the player has never slid: the whole game is behind this */
-  drift101: 'HOLD SPACE — THE SLIDE IS THE POINT',
-  /** the power is charged and has never been fired: SHIFT is the fire key */
-  power101: 'THE POWER IS CHARGED — SHIFT FIRES IT',
+  drift101: 'HOLD SPACE TO DRIFT. IT REDUCES YOUR TIME.',
+  /** the power is charged and has never been fired: SHIFT or F is the fire key */
+  power101: 'PRESS SHIFT OR F TO SHIFT INTO YOUR POWER.',
   /** off the road for a while: the grass is where lap time goes to die */
   grass: 'BACK ON THE ROAD — THE GRASS EATS THE SPEED',
   /** parked mid-lap long enough that the fix is information, not driving */
-  stuck: 'STUCK? R STARTS THE RACE OVER',
-  /** the first finished lap with a real drift bonus: name what bought it */
-  driftPay: 'THE SLIDE CUT {s}S OFF — HOLD IT TO THE LINE',
+  stuck: 'WANT TO TRY AGAIN? R STARTS THE RACE OVER',
   /** the first personal best: where the next one comes from */
   pb: 'NEW BEST — THE NEXT ONE IS IN THE BRAKES',
-  /** three resets inside one attempt: the reset is not a driving technique */
-  resets: 'BRAKE EARLIER — THE RESET COSTS THE WHOLE LAP',
+  /** the offline build has no boards and no record to chase: the ghost of the
+      map record lives on the full site, and the coach says so once */
+  ghost: "THE RECORD'S GHOST RACES AT DRIFT.LUCASIAN.TECH",
 } as const;
 
 /** what the frame loop tells the coach each tick */
@@ -60,15 +59,15 @@ export class Coach {
   private offSince = 0;
   private stuckSince = 0;
   private saidStuck = false;
-  private saidPayoff = false;
   private saidPb = false;
-  private resetsThisLap = 0;
-  private saidResets = false;
+  private saidGhost = false;
   /* the line on screen and its bookkeeping */
   private line: string | null = null;
   private showUntil = 0;
   private quietUntil = 0;
-  private pending: string | null = null;
+  /* lap reactions queue up: a lap can be a first pb on the offline build,
+     where the ghost pointer belongs to it too — both are said, in order */
+  private pending: string[] = [];
 
   /** the frame tick: learns from the same facts it preaches on, then returns
       the line to draw (null for silence) */
@@ -93,9 +92,8 @@ export class Coach {
     /* a lap reaction queued by onLap takes the next tick — the lap bar has
        the screen's attention the moment the line is crossed, and the coach
        follows it rather than racing it */
-    if (this.pending != null && f.t >= this.quietUntil) {
-      this.say(this.pending, f.t);
-      this.pending = null;
+    if (this.pending.length > 0 && f.t >= this.quietUntil) {
+      this.say(this.pending.shift()!, f.t);
     }
     if (this.line != null) {
       if (f.t < this.showUntil) return this.line;
@@ -137,47 +135,28 @@ export class Coach {
     return null;
   }
 
-  /** the lap's own numbers, at the moment the bar gets them: the coach reacts
-      to the two things a lap can teach — what the drift bought, and a first
-      best — and only once per session each */
-  onLap(driftMs: number, pb: boolean): void {
-    /* a lap that finished is the attempt's end: the reset tally starts over,
-       and clearing it here — not in clear() — is what makes the tally span
-       the whole attempt, because every R on the way ran through clear() too */
-    this.resetsThisLap = 0;
-    if (!this.saidPayoff && driftMs >= 150) {
-      this.saidPayoff = true;
-      this.queue(COACH_LINES.driftPay.replace('{s}', (driftMs / 1000).toFixed(2)));
-    }
-    if (!this.saidPb && pb) {
+  /** the lap's own numbers, at the moment the bar gets them: the first best
+      gets its line, and the offline build — the itch zip, a static mirror,
+      any server that never answers — hears once where the record's ghost
+      runs. Online laps say nothing extra: the ghost is already there */
+  onLap(pb: boolean, offline: boolean): void {
+    if (pb && !this.saidPb) {
       this.saidPb = true;
-      this.queue(COACH_LINES.pb);
+      this.pending.push(COACH_LINES.pb);
     }
-  }
-
-  /** an R pressed with the lap clock running: three inside one attempt is a
-      driving problem, not three accidents */
-  countReset(started: boolean): void {
-    if (!started) return;
-    if (++this.resetsThisLap >= 3 && !this.saidResets) {
-      this.saidResets = true;
-      this.queue(COACH_LINES.resets);
+    if (offline && !this.saidGhost) {
+      this.saidGhost = true;
+      this.pending.push(COACH_LINES.ghost);
     }
   }
 
   /** the race went back to the line — map switch, menu, restart: whatever was
-      being said about the old attempt is no longer true. The reset tally
-      survives on purpose: every R runs through here, and the tally counts
-      across the attempt, not within one press of the key */
+      being said about the old attempt is no longer true */
   clear(): void {
     this.line = null;
-    this.pending = null;
+    this.pending.length = 0;
     this.offSince = 0;
     this.stuckSince = 0;
-  }
-
-  private queue(text: string): void {
-    this.pending = text;
   }
 
   private say(text: string, t: number): string {

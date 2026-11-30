@@ -1250,7 +1250,6 @@ async function boot() {
   const restartRun = () => {
     recorder.noteEvent('reset');
     recorder.endLap(0, false);
-    coach.countReset(started);
     resetRaceLocal();
     recorder.beginLap({ ...lapInfo(), launch: true });
     input.consumeReset();   // the key that fired this must not fire again
@@ -1461,7 +1460,6 @@ async function boot() {
         if (input.consumeReset()) {
           recorder.noteEvent('reset');
           recorder.endLap(0, false);
-          coach.countReset(started);
           resetRaceLocal();
           recorder.beginLap({ ...lapInfo(), launch: true });
         }
@@ -1533,9 +1531,9 @@ async function boot() {
         driftMs: bonusMs,
       };
       lapBarUntil = performance.now() / 1000 + 4;
-      /* the coach reads the same numbers the bar shows: what the slide bought,
-         and whether the lap is a new best */
-      coach.onLap(bonusMs, bestTime === 0 || lapSec < prevBest);
+      /* the coach reads the same numbers the bar shows: whether the lap is a
+         new best, and whether this build has a server behind it at all */
+      coach.onLap(lapBar.pb, account.offline);
       if (bestTime === 0 || lapSec < bestTime) {
         bestTime = lapSec;
         try { localStorage.setItem(bestKey, String(bestTime)); } catch { /* private mode */ }
