@@ -104,13 +104,25 @@ interface Read<T> { ok: boolean; status: number; body?: T }
    real refusal a real answer rather than a dead network. */
 let noApi = false;
 
+/* the boards and accounts sit on the game's own host: there /api is
+   same-origin and stays relative, with the session cookie riding along as it
+   always has. Anywhere else — the itch.io embed, a foreign mirror — the
+   absolute base reaches the same live API cross-origin, credentials included,
+   so a signed-in player on itch sees the real boards and posts real laps; a
+   host the API will not answer cross-origin reads as offline, exactly like
+   the static mirror always did. */
+const SAME_ORIGIN_HOSTS = ['drift.lucasian.tech', 'devdrift.lucasian.tech', 'localhost', '127.0.0.1'];
+const API_BASE = SAME_ORIGIN_HOSTS.includes(location.hostname) ? '' : 'https://drift.lucasian.tech';
+
 /** fetch wrapper: resolves for every outcome, rejects nothing. status 0 = network. */
 async function request<T>(path: string, method: 'GET' | 'POST', body?: unknown): Promise<Read<T>> {
   if (noApi) return { ok: false, status: 0 };
   try {
-    const r = await fetch(path, {
+    const r = await fetch(`${API_BASE}${path}`, {
       method,
-      credentials: 'same-origin',
+      /* cross-origin fetches only carry the session with 'include', and the
+         API answers credentials for the game's own embeds alone */
+      credentials: API_BASE ? 'include' : 'same-origin',
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });

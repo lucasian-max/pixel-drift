@@ -89,6 +89,24 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+/* CORS: the jam build runs on itch's CDN, so those two embed origins are the
+ * only foreign hosts answered cross-origin — the itch page can read a board,
+ * and a signed-in player there can carry a session and post laps. Every other
+ * foreign host gets no CORS headers, which the client reads as offline, the
+ * same as the static mirror. The allowlist is env-extendable (CORS_ORIGINS,
+ * comma-separated) so a new host is one restart away. */
+const CORS_ORIGINS = (process.env.CORS_ORIGINS
+  ?? 'https://v6p9d9t4.ssl.hwcdn.net,https://html.itch.zone')
+  .split(',').map((s) => s.trim()).filter(Boolean);
+function applyCors(req, res) {
+  const origin = req.headers.origin;
+  if (typeof origin !== 'string' || !CORS_ORIGINS.includes(origin)) return false;
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  res.setHeader('Vary', 'Origin');
+  return true;
+}
+
 function parseCookies(req) {
   const jar = {};
   const header = req.headers.cookie;
@@ -101,13 +119,18 @@ function parseCookies(req) {
   return jar;
 }
 
-function sessionCookie(token) {
+function sessionCookie(token, crossSite = false) {
   const maxAge = Math.floor(SESSION_TTL_MS / 1000); // 604800 = 7 days
-  return `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+  /* a cross-site embed's fetch only carries a cookie marked SameSite=None, and
+     None without Secure is refused outright — the tunnel is always https, so
+     it holds. The main site keeps its Lax cookie untouched */
+  const site = crossSite ? 'SameSite=None; Secure' : 'SameSite=Lax';
+  return `${SESSION_COOKIE}=${token}; HttpOnly; ${site}; Path=/; Max-Age=${maxAge}`;
 }
 
-function clearSessionCookie() {
-  return `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`;
+function clearSessionCookie(crossSite = false) {
+  const site = crossSite ? 'SameSite=None; Secure' : 'SameSite=Lax';
+  return `${SESSION_COOKIE}=; HttpOnly; ${site}; Path=/; Max-Age=0`;
 }
 
 // The server only binds to 127.0.0.1, so an X-Forwarded-For value can only be
@@ -190,7 +213,7 @@ function readJsonBody(req) {
     req.on('error', () => reject(new StoreError(400, 'read_error', 'could not read request body')));
   });
 }
-async function handle(req, res, pathname) {
+async function handle(req, res, pathname, embed = false) {
   if (!KNOWN_PATHS.has(pathname)) {
     return send(res, 404, { error: 'not_found' });
   }
@@ -326,7 +349,7 @@ async function handle(req, res, pathname) {
   if (pathname === '/api/logout') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
     store.destroySession(token);
-    res.setHeader('Set-Cookie', clearSessionCookie());
+    res.setHeader('Set-Cookie', clearSessionCookie(embed));
     return send(res, 204);
   }
 
@@ -347,14 +370,14 @@ async function handle(req, res, pathname) {
       }
     }
     const created = store.signup(body.username, body.password); // StoreError -> status/code
-    res.setHeader('Set-Cookie', sessionCookie(store.createSession(created.id)));
+    res.setHeader('Set-Cookie', sessionCookie(store.createSession(created.id), embed));
     return send(res, 200, { user: created });
   }
 
   // /api/login
   const found = store.login(body.username, body.password);
   if (!found) return send(res, 401, { error: 'invalid username or password' });
-  res.setHeader('Set-Cookie', sessionCookie(store.createSession(found.id)));
+  res.setHeader('Set-Cookie', sessionCookie(store.createSession(found.id), embed));
   return send(res, 200, { user: found });
 }
 const server = http.createServer((req, res) => {
@@ -365,10 +388,22 @@ const server = http.createServer((req, res) => {
   } catch {
     /* keep raw url */
   }
+  const embed = applyCors(req, res);
+  /* the preflight a cross-origin POST needs: answered for the allowed embeds
+     alone, and every other OPTIONS dies here as 405 */
+  if (req.method === 'OPTIONS') {
+    if (embed) {
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      return res.end();
+    }
+    res.statusCode = 405;
+    return res.end();
+  }
   res.on('finish', () => {
     console.log(`${req.method} ${pathname} ${res.statusCode} ${Date.now() - startedAt}ms`);
   });
-  handle(req, res, pathname).catch((err) => {
+  handle(req, res, pathname, embed).catch((err) => {
     if (err instanceof StoreError) return send(res, err.status, { error: err.code });
     console.error('[api] unexpected error:', err);
     if (!res.headersSent) return send(res, 500, { error: 'internal_error' });
