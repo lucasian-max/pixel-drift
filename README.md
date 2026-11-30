@@ -65,7 +65,7 @@ cool idea that I wanted to pursue.
 
 - **Cheating.** Players could cut the circuit where it folds back on itself
   and post times their car could never reach. To solve this a successful lap now has to come near
-  every stretch of the circuit, however this can cause problems with Dune Runner's ability tunnel and future teleporting powers.
+  every stretch of the circuit; tunnel placements are marked in the lap trace and checked on their own rules.
 - **Lost laps.** A lap might not send due to connection issues which the game solves by unsent laps kept in the
   browser and re-send it after the next save.
 
@@ -87,24 +87,27 @@ npm run dev        # http://127.0.0.1:5180
 # or build the production bundle
 npm run build
 
-# or run the test suite (validator fixtures + car stats)
+# or run the test suite (validator + botguard fixtures, car stats, drift economy)
 npm test
 ```
 
-The game runs without the API however you just can't save lap times.
+The game runs without the API however you just can't save lap times, see the boards or race the ghost.
 
 ### Controls
 
 | Action | Keys |
 | --- | --- |
+| Start the race | Space / Enter / Shift |
 | Drive | WASD / arrows |
-| Handbrake drift | Space / Shift |
-| Superpower | F |
+| Handbrake drift | Space |
+| Superpower | Shift / F |
+| Confirm a tunnel placement | Enter or click |
 | Look around | Q / E or drag |
-| Re-lock the chase camera | T |
+| Lock / free the chase camera | T |
 | Zoom | mouse wheel |
-| Pick car / circuit on the title | Up/Down, Left/Right |
+| Pick car / circuit on the title | Up/Down, Left/Right, or 1-5 |
 | Swap car at the start line | C |
+| Full leaderboard | L |
 | Back to the title | M |
 | Reset | R |
 | Pause | P or Esc |
