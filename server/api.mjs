@@ -17,8 +17,6 @@ import {
   SESSION_COOKIE,
   SESSION_TTL_MS,
   DEFAULT_MAP,
-  COMPETITION_END,
-  VOTE_SLOTS,
 } from './store.mjs';
 import { validateLap, mapNames } from './anticheat.mjs';
 import { readProof, checkProof } from './botguard.mjs';
@@ -64,8 +62,6 @@ async function verifyTurnstile(token) {
 const BODY_LIMIT_BYTES = 32768; // lap traces (kept for replays) need the headroom
 const AUTH_WINDOW_MS = 60_000; // 10 signup/login attempts per IP per 60s
 const AUTH_MAX = 10;
-const REQUEST_WINDOW_MS = 60 * 60 * 1000; // 5 wishes per account per hour
-const REQUEST_MAX = 5;
 const MAP_RE = /^[a-z0-9_-]{1,32}$/; // must match Store's map validation
 const KNOWN_PATHS = new Set([
   '/api/signup',
@@ -73,10 +69,6 @@ const KNOWN_PATHS = new Set([
   '/api/logout',
   '/api/me',
   '/api/times',
-  '/api/requests',
-  '/api/requests/vote',
-  '/api/requests/seen',
-  '/api/requests/delete',
   '/api/admin/delete-time',
   '/api/admin/clear-map',
   '/api/admin/feature',
@@ -140,51 +132,6 @@ function authRateLimited(req) {
     }
   }
   return hits.length > AUTH_MAX;
-}
-
-/* Wishlist spam stop: a signed-in account may write REQUEST_MAX wishes an
- * hour. In memory on purpose — a restart clearing the window costs nothing,
- * and the point is to stop a bored player, not a determined one. */
-const requestHits = new Map(); // userId -> recent wish timestamps
-
-function requestRateLimited(userId) {
-  const now = Date.now();
-  const hits = (requestHits.get(userId) ?? []).filter((t) => now - t < REQUEST_WINDOW_MS);
-  requestHits.set(userId, hits);
-  if (hits.length >= REQUEST_MAX) return true;
-  hits.push(now);
-  if (requestHits.size > 10_000) {
-    for (const [key, list] of requestHits) {
-      if (list.every((t) => now - t >= REQUEST_WINDOW_MS)) requestHits.delete(key);
-    }
-  }
-  return false;
-}
-
-/** The wishlist as one caller sees it: a weighted vote count instead of voter
- *  ids, whether this caller is one of them, and this caller's own vote
- *  weight for the board header. Off means off: an empty board and
- *  `enabled:false`. The competition's numbers ride along so the client never
- *  guesses them: the deadline string (one source: store.mjs) and whether this
- *  caller cleared the top-10 gate to vote at all. */
-function requestBoard(user) {
-  const enabled = store.features().requests === true;
-  if (!enabled) return { enabled: false, requests: [] };
-  return {
-    enabled: true,
-    // this caller's own multiplier, straight off the leaderboard: the
-    // header's YOUR VOTE chip is the server's math, not the client's guess
-    weight: user ? store.voteWeight(user.id) : 1,
-    // the competition's rules, for the card, the countdown and the graying
-    endsAt: COMPETITION_END,
-    maxVotes: VOTE_SLOTS,
-    canVote: user ? store.voteEligible(user.id) : false,
-    requests: store.listRequests().map((r) => ({
-      id: r.id, username: r.username, text: r.text, at: r.at,
-      votes: r.votes.reduce((n, v) => n + v.weight, 0),
-      voted: user ? r.votes.some((v) => v.userId === user.id) : false,
-    })),
-  };
 }
 
 function readRawBody(req, limit) {
@@ -256,8 +203,6 @@ async function handle(req, res, pathname) {
     if (!user) return send(res, 401, { error: 'unauthorized' });
     return send(res, 200, {
       user, features: store.features(), bests: store.bestsFor(user.id),
-      // the one-time requests card: signed in, board on, never seen yet
-      requestNudge: store.features().requests === true && !store.hasRequestsSeen(user.id),
     });
   }
 
@@ -347,56 +292,6 @@ async function handle(req, res, pathname) {
     const body = await readRawBody(req, RUN_UPLOAD_LIMIT);
     const meta = saveRun(user, body, req.headers['content-type']);
     return send(res, 200, { ok: true, ...meta });
-  }
-
-  if (pathname === '/api/requests') {
-    // the board is public to read: a guest sees what the room is asking for
-    if (req.method === 'GET') return send(res, 200, requestBoard(user));
-    if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
-    // off means off, and it is read per request, so the admin switch lands on
-    // the next click without a restart
-    if (store.features().requests !== true) return send(res, 403, { error: 'feature_disabled' });
-    if (!user) return send(res, 401, { error: 'unauthorized' });
-    const body = await readJsonBody(req);
-    // only a wish that would actually be stored spends a slot of the hour
-    if (requestRateLimited(user.id)) return send(res, 429, { error: 'too_many_requests' });
-    const created = store.addRequest(user, body.text); // 400 invalid_text
-    console.log(`[requests] ${user.username}: ${created.text}`);
-    return send(res, 200, { ok: true, id: created.id });
-  }
-
-  if (pathname === '/api/requests/vote') {
-    if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
-    if (store.features().requests !== true) return send(res, 403, { error: 'feature_disabled' });
-    if (!user) return send(res, 401, { error: 'unauthorized' });
-    const body = await readJsonBody(req);
-    // the weight is this server's own math off the leaderboard, computed at
-    // vote time — a client-sent weight is never read, and a rank lost since
-    // the last click lands on the next vote, not the one already cast
-    return send(res, 200, store.voteRequest(user, body.id, store.voteWeight(user.id)));
-  }
-
-  // /api/requests/seen — the one-time card's bookkeeping: this account has
-  // now met the board, so it never gets the nudge again. Not feature-gated:
-  // marking seen is idempotent and costs nothing with the board closed.
-  if (pathname === '/api/requests/seen') {
-    if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
-    if (!user) return send(res, 401, { error: 'unauthorized' });
-    store.markRequestsSeen(user.id);
-    return send(res, 200, { ok: true });
-  }
-
-  // /api/requests/delete — the owner's broom: only an admin can take a wish
-  // off the board, and it needs no flag (closing the wishlist keeps it cleanable)
-  if (pathname === '/api/requests/delete') {
-    if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
-    if (!user) return send(res, 401, { error: 'unauthorized' });
-    if (!store.isAdmin(user)) return send(res, 403, { error: 'forbidden' });
-    const body = await readJsonBody(req);
-    if (typeof body.id !== 'string' || !body.id) return send(res, 400, { error: 'invalid_id' });
-    if (!store.removeRequest(body.id)) return send(res, 404, { error: 'not_found' });
-    console.log(`[requests] ${user.username} removed wish ${body.id}`);
-    return send(res, 200, { ok: true });
   }
 
   if (pathname === '/api/admin/runs') {

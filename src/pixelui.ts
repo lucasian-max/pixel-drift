@@ -1,5 +1,5 @@
 import type { Car } from './car';
-import type { Features, TimeEntry, User } from './account';
+import type { TimeEntry, User } from './account';
 import { CAR_POWERS, powerColour } from './powers';
 /* the map cards draw every circuit's shape, not just the one you are on: the
    control polygons are the only thing this needs, and they are already loaded */
@@ -56,9 +56,6 @@ export interface AccountView {
   /** the map's rank-1 lap, when the server sent one: the title board only
       promises a ghost that actually exists to race */
   ghost?: { username: string } | null;
-  /** public availability of the gated features; `requests` switches the
-      temporary wishlist chip in and out of the corner menu */
-  features?: Features | null;
 }
 
 export interface UiState {
@@ -112,17 +109,6 @@ export interface UiState {
   };
   /** the title leaderboard panel is a choice now: false hides it */
   board?: boolean;
-  /** the feature-competition card (temporary: delete at submission): the
-      owner's announcement, first thing on the title, centered. Present means
-      show; `endsAt` is the deadline in ms off the server's one constant, and
-      drives the red countdown pill. Title-only furniture — no modal, no key
-      trapping; X, click-away, Escape or starting a run dismisses it, and it
-      is back next visit while the competition is live */
-  contest?: { endsAt: number };
-  /** the announcement card itself: raised once per browser session, not on
-   *  every map switch. The countdown box above draws on `contest` alone, so
-   *  the deadline stays on screen after the card is dismissed or skipped */
-  contestCard?: boolean;
   powerBlurb?: string;
   powerEffect?: string;
   powerDuration?: number;
@@ -196,8 +182,7 @@ function pxBorder(c: CanvasRenderingContext2D, x: number, y: number, w: number, 
 export type HitId = 'prev-car' | 'next-car' | 'solo' | 'login' | 'logout'
   | 'power-info' | 'garage' | 'garage-back' | 'menu'
   | 'admin' | 'admin-close' | 'admin-clear' | 'admin-dashboard' | 'admin-upload' | `admin-del-${number}`
-  | 'settings' | `setting-${string}` | 'requests'
-  | 'contest-write' | 'contest-close'
+  | 'settings' | `setting-${string}`
   | 'retry'
   | 'board-all' | 'fullboard-close' | `fb-map-${string}` | `pick-map-${string}`;
 
@@ -218,13 +203,6 @@ export class PixelUI {
   private bGarage: Button = { id: 'garage', x: 0, y: 0, w: 64, h: 12, label: 'VIEW CAR' };
   private bGarageBack: Button = { id: 'garage-back', x: 0, y: 0, w: 48, h: 14, label: 'BACK' };
   private bSettings: Button = { id: 'settings', x: 0, y: 0, w: 66, h: 14, label: 'SETTINGS' };
-  /** the temporary wishlist chip: canvas side is only the way in — the board
-      itself is a DOM overlay in src/main.ts */
-  private bRequests: Button = { id: 'requests', x: 0, y: 0, w: 66, h: 14, label: 'REQUESTS' };
-  /** the feature-competition card's two buttons: into the board, or away.
-   *  (temporary: delete with the card at submission) */
-  private bContestWrite: Button = { id: 'contest-write', x: 0, y: 0, w: 74, h: 16, label: 'WRITE ONE' };
-  private bContestClose: Button = { id: 'contest-close', x: 0, y: 0, w: 16, h: 14, label: 'X' };
   private bSolo: Button = { id: 'solo', x: 0, y: 0, w: 148, h: 28, label: 'SOLO' };
   private bMenu: Button = { id: 'menu', x: 0, y: 0, w: 66, h: 18, label: 'M MENU' };
   private bLogin: Button = { id: 'login', x: 0, y: 0, w: 72, h: 14, label: 'SIGN IN' };
@@ -273,9 +251,6 @@ export class PixelUI {
   private bootCover = false;
   /** each circuit's outline, normalised, built once for the map cards */
   private outlines = new Map<string, { pts: Float32Array; ext: number; dot: boolean }>();
-  /** when the feature-competition card dropped in; -1 when it is away.
-   *  (temporary: delete with the card at submission) */
-  private contestAt = -1;
 
   /** the garage's power-demo window, in canvas pixels, or null when no demo is
       on screen. src/main.ts parks the power clip over exactly this rect, so the
@@ -292,8 +267,7 @@ export class PixelUI {
   /** The handler table lives with the handlers (src/main.ts); this side only
       insists that every id it draws answers to one. A dev build installs the
       table's own test, and the first chip that draws with nothing behind it
-      throws here instead of shipping dead — the competition card's X was
-      drawn, hoverable and inert for exactly that reason. A player-facing build
+      throws here instead of shipping dead. A player-facing build
       never installs the test and pays a null check per frame. */
   private actionTest: ((id: string) => boolean) | null = null;
   /** ids that drew with no handler: recorded so the verdict is readable from a
@@ -2011,33 +1985,11 @@ export class PixelUI {
       pxBorder(c, ax, chipY, aw, 13, hot === 'board-all' ? CREAM : 'rgba(242,238,225,0.55)');
       this.text(label, ax + aw / 2, chipY + 2.5, { size: 8, weight: 700, color: CREAM, align: 'center' });
       this.buttons.push({ id: 'board-all', x: ax, y: chipY, w: aw, h: 13, label: 'ALL MAPS' });
-
-      /* the wishlist rides beside ALL MAPS on the title itself, not only in
-         the corner menu: the board is how players shape the game, so it is
-         first-screen furniture whenever the flag has it on */
-      if (acct?.features?.requests === true) {
-        const rl = 'REQUESTS';
-        const rw = this.measure(rl, 8, 700) + 18;
-        const rx = ax - rw - 6;
-        if (rx > w * 0.5) {
-          pxRect(c, rx, chipY, rw, 13, hot === 'requests' ? 'rgba(242,238,225,0.18)' : SLAB);
-          pxBorder(c, rx, chipY, rw, 13, hot === 'requests' ? CREAM : 'rgba(242,238,225,0.55)');
-          this.text(rl, rx + rw / 2, chipY + 2.5, { size: 8, weight: 700, color: CREAM, align: 'center' });
-          this.buttons.push({ id: 'requests', x: rx, y: chipY, w: rw, h: 13, label: 'REQUESTS' });
-        }
-      }
     }
 
     /* ---- ONE corner button for account, admin, settings and the power ---- */
     this.drawMenuButton(state, time, hot);
     if (this.menuOpen) this.drawMenuPanel(state, time, hot);
-
-    /* ---- the competition's countdown: right column, under the chips ------ */
-    const boardShown = boardFull || boardMini;
-    /* the pill takes the panel's width only when the panel is the full table:
-       a three-row strip is too narrow to carry TIME UNTIL MONDAY, so the pill
-       keeps its own width instead of running off the board */
-    if (state.contest) this.drawContestPill(state.contest.endsAt, chipY, boardFull ? boardLx : -1);
 
     /* the title's own key map, on one line while one line fits and on two
        after that, sitting clear of the chequer band rather than crowding it:
@@ -2057,180 +2009,7 @@ export class PixelUI {
     if (state.settings) this.drawSettings(state);
     if (state.fullBoard) this.drawFullBoard(state);
 
-    /* ---- the feature-competition card, centered over the title ---------
-       (temporary: delete this whole block at submission) The owner's
-       announcement is the first thing on the title while the competition is
-       live: rules, guidelines, one way into the board, and the red countdown
-       pill over its top-right corner. A card, not a modal: the game's keys
-       stay live (Space still starts), and it steps aside for the title's own
-       modals and the race itself. */
-    if (state.contestCard && !state.powerInfo && !state.settings && !state.fullBoard) {
-      /* the board column owns the top-right corner; the card is centered in
-         what remains, so the announcement never covers a single rank row */
-      this.drawContestCard(time, hot, boardShown ? boardLx - 8 : w + 1);
-    } else {
-      this.contestAt = -1;
-    }
-
     this.hoverId = this.hitIdAt(this.hx, this.hy);
-  }
-
-  /** the feature-competition announcement card and its countdown pill — the
-   *  owner's sketch in the game's pixel language. (temporary: delete this
-   *  whole method at submission) A centered ink card: title + X, the three
-   *  rules, the guidelines, one affordance into the wishlist board; the red
-   *  pill above its top-right corner ticks to the server's one deadline. */
-  private drawContestCard(time: number, hot: string | null, clearRight: number) {
-    const c = this.ctx;
-    const { w, h } = this;
-    if (this.contestAt < 0) this.contestAt = time;
-    const a = this.stage(time - this.contestAt, 0.02, 0.22, 4);
-    const dy = Math.round((1 - a) * 10);
-
-    /* wrap to the card's inner width at draw time, so the copy survives any
-       canvas width the title can take */
-    const wrap = (s: string, maxW: number, indent = 12): { t: string; x: number }[] => {
-      const out: { t: string; x: number }[] = [];
-      let line = '';
-      for (const word of s.split(' ')) {
-        const next = line ? `${line} ${word}` : word;
-        if (!line || this.measure(next, 8, 400) <= maxW) line = next;
-        else { out.push({ t: line, x: out.length ? indent : 0 }); line = word; }
-      }
-      if (line) out.push({ t: line, x: out.length ? indent : 0 });
-      return out;
-    };
-
-    const rules = [
-      'TOP 10 ON ANY MAP UNLOCKS YOUR VOTE. IT WEIGHS YOUR RANKS — 1ST IS 4, 2ND IS 3, 3RD IS 2, ANY OTHER TOP 10 IS 1, ALL ADDED UP.',
-      'SUBMIT ONE FEATURE REQUEST, AND VOTE FOR UP TO THREE FEATURES.',
-      'THE COMPETITION ENDS MONDAY 2PM — THE FEATURE WITH THE MOST VOTES GETS BUILT.',
-    ];
-    const guides = [
-      'NOT JUST MAPS AND CARS — THINK THE GHOST CAR, THE LOCK-ON CAMERA.',
-      'REQUESTING A CAR? STATE THE POWER, COLOUR AND TYPE.',
-      'SUGGESTING A MAP? STATE THE THEME AND THE DIFFICULTY.',
-    ];
-
-    const pad = 14;
-    const cardW = Math.min(312, w - 40);
-    const inner = cardW - pad * 2;
-    const lh = 11;
-    const ruleLines: { t: string; x: number }[] = [];
-    rules.forEach((text, i) => {
-      for (const [j, ln] of wrap(text, inner).entries()) {
-        ruleLines.push({ t: j === 0 ? `${i + 1}. ${ln.t}` : ln.t, x: ln.x });
-      }
-    });
-    const guideLines = guides.flatMap((text) => wrap(text, inner));
-
-    /* the height follows the wrapped copy, so the card is exactly as tall as
-       its words: header, two captioned sections, a divider, one button */
-    const headH = 26;
-    const cardH = headH + 13 + ruleLines.length * lh + 3 + 1 + 7
-      + 13 + guideLines.length * lh + 12 + 16 + 12;
-    const x0 = Math.max(10, Math.min(Math.round((w - cardW) / 2), Math.round(clearRight - cardW)));
-    const y0 = Math.max(18, Math.round((h - cardH) / 2) - 6) + dy;
-
-    /* the card itself */
-    pxRect(c, x0 + 3, y0 + 3, cardW, cardH, SHADOW);
-    pxRect(c, x0, y0, cardW, cardH, SLAB);
-    pxBorder(c, x0, y0, cardW, cardH, 'rgba(242,238,225,0.75)');
-    c.fillStyle = ACCENT;
-    c.fillRect(x0 + 1, y0 + 4, 3, 16);
-    this.text('FEATURE COMPETITION', x0 + 10, y0 + 5, { size: 12, weight: 700, spacing: 1 });
-
-    /* the X */
-    const xb = this.bContestClose;
-    const closeHot = hot === 'contest-close';
-    const pc = this.press('contest-close');
-    xb.x = x0 + cardW - 8 - 16;
-    xb.y = y0 + 4 + pc.dy;
-    xb.w = 16;
-    xb.h = 14 + pc.dh;
-    pxRect(c, xb.x, xb.y, xb.w, xb.h, closeHot ? 'rgba(242,238,225,0.18)' : INK);
-    pxBorder(c, xb.x, xb.y, xb.w, xb.h, closeHot ? CREAM : 'rgba(242,238,225,0.55)');
-    this.text('X', xb.x + xb.w / 2, xb.y + 3, {
-      size: 8, weight: 700, color: closeHot ? CREAM : DIM, align: 'center',
-    });
-    this.buttons.push({ ...xb });
-
-    /* the copy, section by section */
-    let ty = y0 + headH;
-    this.text('RULES', x0 + pad, ty, { size: 8, color: HINT, spacing: 2 });
-    ty += 13;
-    for (const ln of ruleLines) {
-      this.text(ln.t, x0 + pad + ln.x, ty, { size: 8, color: CREAM });
-      ty += lh;
-    }
-    ty += 3;
-    c.fillStyle = LINE;
-    c.fillRect(x0 + pad, ty, cardW - pad * 2, 1);
-    ty += 8;
-    this.text('GUIDELINES', x0 + pad, ty, { size: 8, color: HINT, spacing: 2 });
-    ty += 13;
-    for (const ln of guideLines) {
-      this.text(ln.t, x0 + pad + ln.x, ty, { size: 8, color: DIM });
-      ty += lh;
-    }
-
-    /* the one affordance: into the wishlist board */
-    const bl = 'WRITE ONE / VIEW THE FEATURES';
-    const bw = this.measure(bl, 8, 700) + 20;
-    const pw = this.press('contest-write');
-    const writeHot = hot === 'contest-write';
-    this.bContestWrite.x = Math.round(x0 + cardW / 2 - bw / 2);
-    this.bContestWrite.y = y0 + cardH - 12 - 16 + pw.dy;
-    this.bContestWrite.w = bw;
-    this.bContestWrite.h = 16 + pw.dh;
-    pxRect(c, this.bContestWrite.x + 2, this.bContestWrite.y + 2, bw, this.bContestWrite.h, SHADOW);
-    pxRect(c, this.bContestWrite.x, this.bContestWrite.y, bw, this.bContestWrite.h,
-      writeHot ? '#e6604e' : ACCENT);
-    pxBorder(c, this.bContestWrite.x, this.bContestWrite.y, bw, this.bContestWrite.h, CREAM);
-    this.text(bl, this.bContestWrite.x + bw / 2, this.bContestWrite.y + 4, {
-      size: 8, weight: 700, color: CREAM, align: 'center',
-    });
-    this.buttons.push({ ...this.bContestWrite });
-  }
-
-  /** the competition's countdown: a red box on the title's right side, under
-   *  the board chips, ticking in plain hours — up whether or not the card is
-   *  on screen, for as long as the competition is live. When the leaderboard
-   *  is up, the box is exactly the panel's width, so its left edge lines up
-   *  with the panel's; without the board it falls back to right-aligned.
-   *  (temporary: deletes with the contest card). */
-  private drawContestPill(endsAt: number, chipY: number, colLeft: number) {
-    const c = this.ctx;
-    const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
-    /* hours and minutes only — the box is the board panel's width, and the
-       seconds ran it off the right edge */
-    const count = `${String(Math.floor(left / 3600)).padStart(2, '0')}:`
-      + `${String(Math.floor(left / 60) % 60).padStart(2, '0')}`;
-    const countW = this.measure(count, 8, 700);
-    const pad = 8, gap = 6;
-    const pw = colLeft >= 0 ? this.w - 8 - colLeft
-      : this.measure('TIME UNTIL MONDAY', 8, 700, 1) + countW + pad * 2 + gap;
-    const x = colLeft >= 0 ? colLeft : this.w - pw - 8;
-    const ph = 13;
-    const y = chipY + 19;
-    pxRect(c, x + 2, y + 2, pw, ph, SHADOW);
-    pxRect(c, x, y, pw, ph, ACCENT);
-    pxBorder(c, x, y, pw, ph, CREAM);
-    /* the count anchors to the box's right pad, so it can never touch the
-       border at any width; the label earns what is left — full wording
-       letter-spaced, then plain, then shortened, then it gives way entirely */
-    let txt = 'TIME UNTIL MONDAY';
-    let sp = 1;
-    const budget = pw - pad * 2 - gap - countW;
-    if (this.measure(txt, 8, 700, sp) > budget) {
-      sp = 0;
-      txt = '';
-      for (const t of ['TIME UNTIL MONDAY', 'UNTIL MONDAY', 'TO MONDAY']) {
-        if (this.measure(t, 8, 700, 0) <= budget) { txt = t; break; }
-      }
-    }
-    if (txt) this.text(txt, x + pad, y + 2.5, { size: 8, weight: 700, color: CREAM, spacing: sp });
-    this.text(count, x + pw - pad, y + 2.5, { size: 8, weight: 700, color: CREAM, align: 'right' });
   }
 
   /** the leaderboard panel: an ink header naming the panel over the circuit it
@@ -2430,13 +2209,10 @@ export class PixelUI {
        and named, and a second MENU two pixels away titled nothing at all. */
     const pad = 10;
     const rowW = pw - pad * 2;
-    /* the wishlist chip exists only while the server keeps the board public */
-    const wishChip = acct?.features?.requests === true;
     const chips: { b: Button; label: string }[] = [
       { b: this.bSettings, label: "SETTINGS" },
       { b: this.bInfo, label: "POWER INFO" },
     ];
-    if (wishChip) chips.push({ b: this.bRequests, label: "REQUESTS" });
     /* sized by its content, so a one-line name and a long one take the same
        box and nothing is left empty at the bottom */
     const acctH = acct?.user ? 48 : 33;

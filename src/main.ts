@@ -13,11 +13,11 @@ import { CAR_NAMES } from './carModel';
 import { carStatRows } from './carStats';
 import { CAR_POWERS, powerColour } from './powers';
 import { Input } from './input';
-import { PixelUI, mapAccent } from './pixelui';
+import { PixelUI } from './pixelui';
 import { loadSheet, shadowPatch } from './stack';
 import { Sound } from './sound';
 import { account } from './account';
-import type { LapTracePoint, WishBoard, WishRequest } from './account';
+import type { LapTracePoint } from './account';
 import { buildGhostModel, sampleGhost, ghostEvents } from './ghost';
 import { GhostFx } from './ghostFx';
 import { traceDriftCombo, driftBonusMs } from './drift';
@@ -297,365 +297,6 @@ const loginForm = (() => {
   cancelBtn.addEventListener('click', close);
 
   return { open, isOpen: () => overlay.classList.contains('open') };
-})();
-
-/* ---- feature-request board (DOM over the canvas, like the sign-in form) ---
-   A temporary feature: the owner wanted a place his players can write down
-   what they want and vote on each other's asks. The board is gated by the
-   server's `requests` flag, which every open reads again, so it can be closed
-   without a redeploy. While hidden it is display:none: out of the
-   accessibility tree, holding no focus and stealing no keys. */
-
-const wishlist = (() => {
-  const style = document.createElement('style');
-  style.textContent = `
-#wish-overlay { position: fixed; inset: 0; z-index: 5; display: none;
-  place-items: center; background: rgba(12,14,18,0.55);
-  font-family: Silkscreen, ui-monospace, monospace; color: #f2eee1; }
-#wish-overlay.open { display: grid; }
-#wish-board { width: 26em; max-height: 88vh; display: flex; flex-direction: column;
-  padding: 1em; background: #14161a; border: 2px solid #f2eee1;
-  box-shadow: 4px 4px 0 rgba(8,10,12,0.8); }
-#wish-head { display: flex; align-items: center; gap: 0.5em; margin: 0 0 0.7em; }
-#wish-head::before { content: ''; width: 0.25em; height: 1em; background: #e0513f; }
-#wish-title { margin: 0; font-size: 1em; font-weight: 700; letter-spacing: 0.3em;
-  color: #f2eee1; }
-#wish-weight { margin-left: auto; align-self: center; font-size: 0.72em;
-  font-weight: 700; letter-spacing: 0.1em; }
-#wish-hint { margin: 0 0 0.6em; font-size: 0.68em;
-  color: rgba(242,238,225,0.45); letter-spacing: 0.08em; }
-#wish-close { margin-left: auto; font: inherit; font-size: 0.75em; padding: 0.35em 0.6em;
-  cursor: pointer; color: #f2eee1; background: #1c2026;
-  border: 2px solid rgba(242,238,225,0.55); }
-#wish-close:hover, #wish-close:focus-visible { border-color: #f2eee1; }
-#wish-list { list-style: none; margin: 0; padding: 0; overflow-y: auto;
-  min-height: 4.5em; max-height: 26em; border-top: 2px solid rgba(242,238,225,0.25);
-  border-bottom: 2px solid rgba(242,238,225,0.25); }
-#wish-list:empty { display: none; }
-.wish-row { display: flex; gap: 0.6em; align-items: flex-start; padding: 0.5em 0.2em;
-  border-bottom: 1px solid rgba(242,238,225,0.12); }
-.wish-row:last-child { border-bottom: none; }
-.wish-vote { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center;
-  gap: 0.1em; width: 2.7em; padding: 0.2em 0; font: inherit; font-size: 0.8em;
-  line-height: 1.1; cursor: pointer; color: rgba(242,238,225,0.55); background: #0e1013;
-  border: 2px solid rgba(242,238,225,0.35); }
-.wish-vote:hover:not(:disabled), .wish-vote:focus-visible { border-color: #f2eee1;
-  color: #f2eee1; }
-.wish-vote.on { color: #f2eee1; background: #e0513f; border-color: #f2eee1; }
-.wish-vote:disabled { cursor: default; }
-.wish-body { min-width: 0; flex: 1; }
-.wish-user { display: block; font-size: 0.72em; color: rgba(242,238,225,0.45); }
-.wish-text { display: block; font-size: 0.8em; line-height: 1.35; word-break: break-word; }
-.wish-note { margin: 0.7em 0 0; font-size: 0.75em; color: rgba(242,238,225,0.55); }
-.wish-del { flex: 0 0 auto; font: inherit; font-size: 0.8em; line-height: 1;
-  width: 1.6em; height: 1.6em; padding: 0; cursor: pointer; color: #e0513f;
-  background: #0e1013; border: 2px solid rgba(224,81,63,0.55); }
-.wish-del:hover, .wish-del:focus-visible { border-color: #e0513f; color: #f2eee1; }
-#wish-form { display: flex; gap: 0.5em; margin-top: 0.7em; }
-#wish-input { flex: 1; min-width: 0; padding: 0.55em; font: inherit; font-size: 0.8em;
-  color: #f2eee1; background: #0e1013; border: 2px solid rgba(242,238,225,0.35);
-  caret-color: #e0513f; }
-#wish-input:focus { outline: none; border-color: #f2eee1; }
-#wish-send { flex: 0 0 auto; font: inherit; font-size: 0.8em; padding: 0.55em 0.8em;
-  cursor: pointer; color: #f2eee1; background: #e0513f; border: 2px solid #f2eee1; }
-#wish-send:disabled { background: #14161a; color: rgba(242,238,225,0.55); }
-#wish-signin { display: block; width: 100%; margin-top: 0.7em; font: inherit;
-  font-size: 0.8em; padding: 0.6em; cursor: pointer; color: #f2eee1; background: #14161a;
-  border: 2px solid rgba(242,238,225,0.55); }
-#wish-signin:hover, #wish-signin:focus-visible { border-color: #f2eee1; }
-/* the state line and the way back share one row: the words when the read
-   failed, the chip that asks again. No reserved height — an empty line is
-   no line at all */
-#wish-foot { display: flex; align-items: center; gap: 0.5em; }
-#wish-status { margin: 0.6em 0 0; flex: 1; font-size: 0.75em; color: #e0513f; }
-#wish-status:empty { margin: 0; }
-#wish-retry { flex: 0 0 auto; margin-top: 0.6em; font: inherit; font-size: 0.72em;
-  padding: 0.4em 0.7em; cursor: pointer; color: #f2eee1; background: #1c2026;
-  border: 2px solid rgba(242,238,225,0.55); }
-#wish-retry:hover, #wish-retry:focus-visible { border-color: #f2eee1; }
-/* the pre-data line breathes, so "waiting" cannot be read as "empty" */
-.wish-note.loading { animation: wish-pulse 1.1s steps(2, jump-none) infinite; }
-@keyframes wish-pulse { from { opacity: 0.35; } to { opacity: 1; } }
-/* the board's own rows carry flex/block display, so hidden has to be said
-   out loud — scoped here, never globally */
-#wish-board > [hidden] { display: none !important; }`;
-  document.head.appendChild(style);
-
-  const overlay = document.createElement('div');
-  overlay.id = 'wish-overlay';
-  overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-modal', 'false');
-  overlay.setAttribute('aria-labelledby', 'wish-title');
-  overlay.innerHTML = `
-    <div id="wish-board">
-      <div id="wish-head">
-        <h2 id="wish-title">REQUESTS</h2>
-        <span id="wish-weight" hidden></span>
-        <button type="button" id="wish-close">CLOSE</button>
-      </div>
-      <p id="wish-hint">TOP&nbsp;10 ON A MAP EARNS A VOTE</p>
-      <ul id="wish-list"></ul>
-      <p id="wish-empty" class="wish-note">NO REQUESTS YET</p>
-      <form id="wish-form" novalidate>
-        <input id="wish-input" maxlength="80" autocomplete="off" spellcheck="false"
-          placeholder="WHAT SHOULD WE BUILD?" aria-label="your feature request" />
-        <button type="submit" id="wish-send">POST</button>
-      </form>
-      <button type="button" id="wish-signin" hidden>SIGN IN TO POST</button>
-      <div id="wish-foot">
-        <p id="wish-status" aria-live="polite"></p>
-        <button type="button" id="wish-retry" hidden>RETRY</button>
-      </div>
-    </div>`;
-  document.body.appendChild(overlay);
-
-  const listEl = overlay.querySelector<HTMLElement>('#wish-list')!;
-  const emptyEl = overlay.querySelector<HTMLElement>('#wish-empty')!;
-  const weightEl = overlay.querySelector<HTMLElement>('#wish-weight')!;
-  const hintEl = overlay.querySelector<HTMLElement>('#wish-hint')!;
-  const formEl = overlay.querySelector<HTMLFormElement>('#wish-form')!;
-  const inputEl = overlay.querySelector<HTMLInputElement>('#wish-input')!;
-  const sendEl = overlay.querySelector<HTMLButtonElement>('#wish-send')!;
-  const signinEl = overlay.querySelector<HTMLButtonElement>('#wish-signin')!;
-  const statusEl = overlay.querySelector<HTMLElement>('#wish-status')!;
-  const closeEl = overlay.querySelector<HTMLButtonElement>('#wish-close')!;
-  const retryEl = overlay.querySelector<HTMLButtonElement>('#wish-retry')!;
-
-  const isOpen = () => overlay.classList.contains('open');
-  const say = (text: string) => { statusEl.textContent = text.toUpperCase(); };
-
-  /* The board's one-line state, in the board's own words. Waiting is its own
-     state — the read is out, so the panel says so instead of an empty copy it
-     is about to contradict — and a guest is never told to write the first
-     request: the form is not theirs until they sign in, and SIGN IN TO POST
-     is the only honest ask. */
-  const LOADING = 'LOADING…';
-  function sayEmpty(state: 'loading' | 'empty' | 'none', signedIn: boolean) {
-    emptyEl.hidden = state === 'none';
-    emptyEl.classList.toggle('loading', state === 'loading');
-    emptyEl.textContent = state === 'loading' ? LOADING
-      : signedIn ? 'NO REQUESTS YET — WRITE THE FIRST ONE' : 'NO REQUESTS YET';
-  }
-
-  /* the competition's numbers as the last payload stated them (temporary:
-     delete at submission together with the title card). `canVote` is the
-     server's top-10 gate for this account, `maxVotes` the three slots,
-     `ended` the frozen board after the deadline — the rows gray on them
-     instead of letting a click hit a refusal. */
-  let canVote = false;
-  let maxVotes = 3;
-  let ended = false;
-
-  const rescale = () => {
-    overlay.style.fontSize = `${Math.max(8, (8 * innerHeight) / 360)}px`;
-  };
-  addEventListener('resize', rescale);
-
-  /** one row: the vote chip, then the ask and who wrote it. Text goes in as a
-      text node — a wish is a string a stranger typed, never markup. */
-  function row(item: WishRequest, signedIn: boolean): HTMLLIElement {
-    const li = document.createElement('li');
-    li.className = 'wish-row';
-    const vote = document.createElement('button');
-    vote.type = 'button';
-    vote.className = item.voted ? 'wish-vote on' : 'wish-vote';
-    vote.dataset.id = item.id;
-    const locked = !signedIn || ended || (signedIn && !canVote);
-    vote.disabled = locked;
-    vote.dataset.locked = locked ? '1' : '0';
-    vote.title = !signedIn ? 'sign in to vote'
-      : ended ? 'the competition has ended'
-      : !canVote ? 'top 10 on any map to vote'
-      : item.voted ? 'take your vote back'
-      : 'vote for this';
-    vote.setAttribute('aria-pressed', item.voted ? 'true' : 'false');
-    const caret = document.createElement('span');
-    caret.textContent = '^';
-    const count = document.createElement('span');
-    count.className = 'count';
-    count.textContent = String(item.votes);
-    vote.append(caret, count);
-    const body = document.createElement('div');
-    body.className = 'wish-body';
-    const who = document.createElement('span');
-    who.className = 'wish-user';
-    who.textContent = item.username.toUpperCase();
-    const what = document.createElement('span');
-    what.className = 'wish-text';
-    what.textContent = item.text;
-    body.append(who, what);
-    li.append(vote, body);
-    // the owner's broom: admins can strike a wish off the board in place
-    if (account.user?.role === 'admin') {
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.className = 'wish-del';
-      del.title = 'remove this request';
-      del.setAttribute('aria-label', `remove request by ${item.username}`);
-      del.textContent = 'X';
-      del.addEventListener('click', () => { void remove(item.id); });
-      li.append(del);
-    }
-    return li;
-  }
-
-  /** the votes this account has on the board, read off the rows' own state —
-      after a toggle the payload is stale but the rows are not. Grays the
-      chips that would only hit the server's three-slot refusal. */
-  function syncVotes() {
-    const buttons = [...listEl.querySelectorAll<HTMLButtonElement>('.wish-vote')];
-    const used = buttons.filter((b) => b.getAttribute('aria-pressed') === 'true').length;
-    for (const b of buttons) {
-      if (b.dataset.locked === '1') continue;
-      const voted = b.getAttribute('aria-pressed') === 'true';
-      b.disabled = !voted && used >= maxVotes;
-      b.title = b.disabled ? 'vote for up to three — take one back first'
-        : voted ? 'take your vote back'
-        : 'vote for this';
-    }
-  }
-
-  function render(board: WishBoard, signedIn: boolean) {
-    // the competition's numbers, so the rows gray instead of refusing blind
-    canVote = board.canVote === true;
-    maxVotes = board.maxVotes ?? 3;
-    ended = !!board.endsAt && Date.parse(board.endsAt) <= Date.now();
-    listEl.replaceChildren(...board.requests.map((r) => row(r, signedIn)));
-    syncVotes();
-    const posting = signedIn && board.enabled;
-    sayEmpty(board.requests.length > 0 || !board.enabled ? 'none' : 'empty', signedIn);
-    retryEl.hidden = true;
-    formEl.hidden = !posting;
-    signinEl.hidden = signedIn || !board.enabled;
-    sendEl.disabled = ended;              // the server would refuse it anyway
-    // the rules, said out loud: the deadline state, the top-10 gate, or the
-    // owner's rank system for the ones the leaderboard already doubled. The
-    // numerals ride a non-breaking space so a line never ends on "· RANK" and
-    // opens with a bare "1"
-    hintEl.hidden = !board.enabled;
-    hintEl.textContent = ended
-      ? 'THE COMPETITION HAS ENDED — THE BOARD IS READ-ONLY'
-      : signedIn && !canVote
-        ? 'TOP\u00A010 ON ANY MAP TO VOTE'
-        : 'ONE REQUEST EACH · VOTE FOR UP TO THREE · EVERY TOP\u00A010 RANK YOU HOLD ADDS TO YOUR VOTE';
-    const mult = board.weight ?? 1;
-    weightEl.hidden = !(signedIn && board.enabled && mult > 1);
-    weightEl.textContent = `YOUR VOTE: ${mult}X`;
-    weightEl.style.color = mapAccent(account.map);
-    if (!board.enabled) {
-      say('the requests board is closed');
-      listEl.replaceChildren();
-      sayEmpty('none', signedIn);
-    }
-  }
-
-  async function load() {
-    const signedIn = !!account.user;
-    sayEmpty('loading', signedIn);         // waiting is a state of its own
-    retryEl.hidden = true;
-    listEl.replaceChildren();
-    const board = await account.fetchRequests();
-    if (!isOpen()) return;                 // closed while the answer was out
-    if (!board) {
-      /* no dead end: the words and, beside them, the chip that asks again */
-      say('cannot reach the server');
-      retryEl.hidden = false;
-      sayEmpty('none', signedIn);
-      return;
-    }
-    if (!statusEl.textContent || statusEl.textContent === 'CANNOT REACH THE SERVER') say('');
-    render(board, !!account.user);
-  }
-
-  async function vote(button: HTMLButtonElement) {
-    const id = button.dataset.id;
-    if (!id || button.disabled) return;
-    button.disabled = true;
-    const r = await account.voteRequest(id);
-    if (!r.ok) {
-      say(r.error ?? 'vote failed');       // the rule, in the board's voice
-      syncVotes();                         // a refused vote must not un-gray a full slot
-      return;
-    }
-    say('');
-    button.classList.toggle('on', r.voted === true);
-    button.setAttribute('aria-pressed', r.voted ? 'true' : 'false');
-    const count = button.querySelector('.count');
-    if (count) count.textContent = String(r.votes ?? 0);
-    syncVotes();                           // a filled or freed slot regrays the rest
-  }
-
-  /** admin only: strike a wish, then pull the board fresh */
-  async function remove(id: string) {
-    const r = await account.adminRemoveRequest(id);
-    if (!r.ok) { say(r.error ?? 'remove failed'); return; }
-    say('');
-    await load();
-  }
-
-  async function submit() {
-    if (sendEl.disabled) return;
-    const text = inputEl.value.trim();
-    if (text.length < 2 || text.length > 80) { say('2 to 80 characters'); return; }
-    sendEl.disabled = true;
-    const r = await account.postRequest(text);
-    sendEl.disabled = false;
-    if (!r.ok) { say(r.error ?? 'not sent'); return; }
-    say('');
-    inputEl.value = '';
-    await load();                          // the board is the server's: refetch
-    if (isOpen()) inputEl.focus();
-  }
-
-  listEl.addEventListener('click', (e) => {
-    const button = (e.target as Element).closest<HTMLButtonElement>('.wish-vote');
-    if (button) void vote(button);
-  });
-  formEl.addEventListener('submit', (e) => { e.preventDefault(); void submit(); });
-  signinEl.addEventListener('click', () => { close(); loginForm.open(); });
-  closeEl.addEventListener('click', close);
-  retryEl.addEventListener('click', () => { void load(); });
-
-  /* the game listens on window — keep the board's keys and clicks to itself,
-     exactly like the sign-in form, so typing a wish never drives the car */
-  addEventListener('keydown', (e) => {
-    if (!isOpen()) return;
-    if (overlay.contains(e.target as Node)) return;
-    e.stopPropagation();
-    if (e.key === 'Escape') { e.preventDefault(); close(); }
-  }, { capture: true });
-  overlay.addEventListener('keydown', (e) => {
-    e.stopPropagation();
-    if (e.key === 'Escape') { e.preventDefault(); close(); }
-  });
-  overlay.addEventListener('pointerdown', (e) => {
-    e.stopPropagation();
-    if (e.target === overlay) close();     // backdrop click closes
-  });
-
-  function open() {
-    say('');
-    overlay.classList.add('open');
-    rescale();
-    const signedIn = !!account.user;
-    formEl.hidden = !signedIn;
-    signinEl.hidden = signedIn;
-    sayEmpty('loading', signedIn);
-    listEl.replaceChildren();              // no stale rows: the server is the board
-    void load().then(() => {
-      if (!isOpen()) return;
-      if (account.user) inputEl.focus();
-      else closeEl.focus();
-    });
-  }
-  function close() {
-    overlay.classList.remove('open');
-    say('');
-    inputEl.value = '';
-    (document.activeElement as HTMLElement | null)?.blur?.();
-  }
-
-  return { open, close, isOpen };
 })();
 
 /* ---- garage power clips (DOM <video> over the garage's demo window) ------
@@ -1006,7 +647,6 @@ async function boot() {
     camYaw = car.heading;
     setGantryBanner(true);
     adminPanel = false;
-    contestUp = false;   // the card is title furniture; it never rides into a race
     recorder.beginLap({ ...lapInfo(), launch: true });
     sound.start();
     /* the race brings the music with it: the map's own track, from silence */
@@ -1035,18 +675,6 @@ async function boot() {
   let garage = false;
   let powerInfo = false;
   let settings = false;
-  /* the feature-competition card (temporary: delete this whole block at
-     submission): the owner's announcement, raised once per browser session
-     while the competition is live — guests too — and dismissed by X,
-     click-away, Escape or starting a run. The countdown box on the title's
-     right side stays up regardless. `contestEndsMs` is the server's one
-     deadline constant, carried by the board payload, so the box and the
-     cutoff are the same moment. */
-  let contestUp = false;
-  let contestEndsMs = 0;
-  const closeContest = () => {
-    contestUp = false;
-  };
   /* the full-board modal: one circuit per page so names never truncate, with
      tabs (or A/D) flipping pages and the wheel scrolling the page's rows.
      Data is fetched fresh on open; a stale copy is fine until it lands, and
@@ -1237,8 +865,8 @@ async function boot() {
 
   /* ---- one action table -------------------------------------------------
      Every chip the UI draws answers to a row here, keyed by the id it pushed
-     into ui.buttons. This was a chain of `else if`s, which is how the
-     competition card's X shipped drawn, hoverable and inert: the chain had no
+     into ui.buttons. This was a chain of `else if`s, which is how a chip
+     once shipped drawn, hoverable and inert: the chain had no
      case for it and nothing ever checked. A table can be checked, so
      ui.setActionTest hands the table's own test to the UI and a dev build
      throws on the first chip that draws with nothing behind it.
@@ -1275,23 +903,6 @@ async function boot() {
     } },
     // the settings modal's second page: the keybindings reference
     { key: 'setting-keys', run: () => { ui.settingsKeys = !ui.settingsKeys; } },
-    // the temporary wishlist: the server's own dispatch, not a game feature
-    { key: 'requests', run: () => {
-      powerInfo = false;
-      settings = false;
-      fullBoardOpen = false;
-      wishlist.open();
-    } },
-    // the card's own X: dismiss for this visit
-    { key: 'contest-close', run: () => closeContest() },
-    // the competition card's way in: straight to the board, pen in hand
-    { key: 'contest-write', run: () => {
-      closeContest();
-      powerInfo = false;
-      settings = false;
-      fullBoardOpen = false;
-      wishlist.open();
-    } },
     { key: 'setting-sound', run: () => sound.toggleMute() },
     // the music's own switch, beside the sound's: same row pattern, two buses
     { key: 'setting-music', run: () => music.toggle() },
@@ -1383,7 +994,7 @@ async function boot() {
 
   // keep the title board fresh (and recover from a transient API restart)
   const refreshBoard = () => {
-    if (!running && !loginForm.isOpen() && !wishlist.isOpen()) void account.refresh(mapId);
+    if (!running && !loginForm.isOpen()) void account.refresh(mapId);
   };
   addEventListener('focus', refreshBoard);
   document.addEventListener('visibilitychange', () => {
@@ -1391,11 +1002,8 @@ async function boot() {
   });
 
   addEventListener('pointerdown', (e) => {
-    if (loginForm.isOpen() || wishlist.isOpen()) return;
+    if (loginForm.isOpen()) return;
     const hit = ui.hit(e.clientX, e.clientY);
-    // the competition card is non-modal: a click anywhere that is not one of
-    // its own two buttons is a click-away dismissal
-    if (contestUp && hit !== 'contest-write' && hit !== 'contest-close') closeContest();
     if (!hit) return;
     if (running) {                 // mid-race the only wired chip is the menu
       if (hit === 'menu') backToTitle();
@@ -1404,11 +1012,9 @@ async function boot() {
     ui.onAction?.(hit);   // only the PLAY button starts a race
   });
   addEventListener('keydown', (e) => {
-    if (loginForm.isOpen() || wishlist.isOpen()) return;   // the overlay owns its keys
+    if (loginForm.isOpen()) return;   // the overlay owns its keys
     /* session keys are single-shot: key auto-repeat would storm them */
     const fresh = !e.repeat;
-    // the competition card steps out of the way on Escape, title keys live on
-    if (fresh && e.code === 'Escape' && contestUp) { closeContest(); return; }
     /* pause is handled here rather than in Input so a held key cannot toggle it on
        every repeat and the wrap is checked before the state flips: Esc closes the
        wrap, P pauses it, and a pause already on outranks the wrap either way */
@@ -2114,13 +1720,6 @@ async function boot() {
         };
       })(),
       board: boardOn,
-      /* the feature-competition card (temporary: delete at submission):
-         present means show, and only while the deadline is still ahead */
-      /* `contest` is the competition being live: the countdown box draws on it
-         whether or not the card is up. `contestCard` is the card itself, raised
-         once per session — after that the box on the right carries it. */
-      contest: contestEndsMs > Date.now() ? { endsAt: contestEndsMs } : undefined,
-      contestCard: contestUp && contestEndsMs > Date.now(),
       fullBoard: fullBoardOpen ? {
         maps: MAPS.map((m) => ({
           id: m.id,
@@ -2148,26 +1747,8 @@ async function boot() {
     sound.update(car, controls.throttle, input.paused || devFrozen || !running);
   };
   frame();
-  void sessionReady.then(async () => {
+  void sessionReady.then(() => {
     if (account.user) flushLaps();
-    /* the feature-competition card: every title load while the competition
-       is live — guests see it too. The board payload carries the server's
-       one deadline constant; after it passes the card never shows. */
-    const board = await account.fetchRequests();
-    const endsAt = board?.enabled && board.endsAt ? Date.parse(board.endsAt) : NaN;
-    if (Number.isFinite(endsAt) && endsAt > Date.now() && !running) {
-      contestEndsMs = endsAt;
-      /* once per browser session: switching maps is a fresh page load, and the
-         card must not come back with it — only this session's first entry
-         raises the card. After that the countdown box on the right carries
-         the deadline until it passes. */
-      let seen = false;
-      try {
-        seen = sessionStorage.getItem('sprite-drift:contest-seen') === '1';
-        sessionStorage.setItem('sprite-drift:contest-seen', '1');
-      } catch { seen = false; }   // storage refused: the card shows anyway
-      contestUp = !seen;
-    }
   });
 
   (window as unknown as { game: unknown }).game = {
