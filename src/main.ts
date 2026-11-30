@@ -22,6 +22,7 @@ import { buildGhostModel, sampleGhost, ghostEvents } from './ghost';
 import { GhostFx } from './ghostFx';
 import { traceDriftCombo, driftBonusMs } from './drift';
 import { Recorder } from './recorder';
+import { Coach } from './coach';
 import { installDevKit } from './devkit';
 
 const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
@@ -600,6 +601,9 @@ async function boot() {
   addEventListener('resize', () => { resize(); ui.resize(); });
   resize();
   const ui = new PixelUI(uiCanvas, world.minimapPath, world.start);
+  /* the coach watches the same facts the HUD paints and says at most one
+     quiet line at a time — it clears itself whenever the race resets */
+  const coach = new Coach();
   /* the constructor's resize cleared the boot curtain: repaint the field at its
      new size and arm the reveal — the first frame opens the chequers off the
      finished world */
@@ -1223,6 +1227,7 @@ async function boot() {
     warningUntil = 0;
     notice = '';
     noticeUntil = 0;
+    coach.clear();
     nearest = nearestIndex(car.x, car.z);
     prevU = ((nearest - startIdx + track.length) % track.length) / track.length;
   };
@@ -1245,6 +1250,7 @@ async function boot() {
   const restartRun = () => {
     recorder.noteEvent('reset');
     recorder.endLap(0, false);
+    coach.countReset(started);
     resetRaceLocal();
     recorder.beginLap({ ...lapInfo(), launch: true });
     input.consumeReset();   // the key that fired this must not fire again
@@ -1455,6 +1461,7 @@ async function boot() {
         if (input.consumeReset()) {
           recorder.noteEvent('reset');
           recorder.endLap(0, false);
+          coach.countReset(started);
           resetRaceLocal();
           recorder.beginLap({ ...lapInfo(), launch: true });
         }
@@ -1526,6 +1533,9 @@ async function boot() {
         driftMs: bonusMs,
       };
       lapBarUntil = performance.now() / 1000 + 4;
+      /* the coach reads the same numbers the bar shows: what the slide bought,
+         and whether the lap is a new best */
+      coach.onLap(bonusMs, bestTime === 0 || lapSec < prevBest);
       if (bestTime === 0 || lapSec < bestTime) {
         bestTime = lapSec;
         try { localStorage.setItem(bestKey, String(bestTime)); } catch { /* private mode */ }
@@ -1650,6 +1660,19 @@ async function boot() {
 
     renderer.render(scene, camera);
     devkit?.update(now * 1000, renderer.info.render.calls, renderer.info.render.triangles);
+    /* the coach's tick runs on the loop's own clock and the car's live state;
+       its line rides the same payload as the rest of the HUD */
+    const coachLine = coach.update({
+      t: now, dt,
+      running, started, paused: input.paused,
+      lapTime: started ? lapTime : 0,
+      speed: Math.abs(car.speed),
+      drifting: car.drifting,
+      offTrack: started && trackDist > world.roadHalf + 1.2,
+      aiming: car.aiming,
+      powerReady: car.powerReady,
+      powerActive: car.powerActive,
+    });
     ui.draw({
       car, lapTime: started ? lapTime : 0, bestTime, started: running,
       paused: input.paused, laps,
@@ -1672,6 +1695,7 @@ async function boot() {
       },
       warning: warning && now < warningUntil ? warning : undefined,
       notice: notice && now < noticeUntil ? notice : undefined,
+      coach: coachLine ?? undefined,
       lapBar: devOn('lapbar') && lapBar && now < lapBarUntil && started
         ? { ...lapBar, a: Math.max(0, Math.min(1, (lapBarUntil - now) / 0.5)) }
         : undefined,
