@@ -32,9 +32,6 @@ export interface Track {
 /** the licence every candidate here was cleared under */
 export const LICENSE = 'CC BY 4.0';
 
-/** the attribution file that ships with the tracks */
-export const CREDITS_URL = '/music/CREDITS.md';
-
 /** in the repo's `sprite-drift:` namespace, beside `sprite-drift:muted` */
 export const MUSIC_KEY = 'sprite-drift:music';
 export const MUSIC_VOLUME_KEY = 'sprite-drift:music-volume';

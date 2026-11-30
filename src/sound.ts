@@ -320,7 +320,6 @@ export class Sound {
     const frac = reverse ? Math.min(1, kmh / 14) : gear.frac;
     this.lastFrac = frac;
     this.lastGear = gear.gear;
-    const base = crankHz(revsOf(frac, this.voice));
     const load = paused ? 0 : Math.min(1, Math.abs(throttle));
     const ch = this.voice.character;
 

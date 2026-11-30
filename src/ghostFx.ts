@@ -21,7 +21,6 @@ export class GhostFx {
   private ring: THREE.Mesh;
   private arrivalMat: THREE.MeshBasicMaterial;
   private arrival: THREE.Mesh;
-  private orbMat: THREE.MeshBasicMaterial;
   private orbs: THREE.Group;
   private orbMeshes: THREE.Mesh[] = [];
   private boltMat: THREE.MeshBasicMaterial;
@@ -56,7 +55,6 @@ export class GhostFx {
     this.boltMat = fx.boltMat;
     this.bolts = fx.bolts;
     this.boltSegs = fx.boltSegs;
-    this.orbMat = fx.orbMat;
     this.orbs = fx.orbs;
     this.orbMeshes = fx.orbMeshes;
   }
