@@ -107,6 +107,16 @@ function applyCors(req, res) {
   return true;
 }
 
+/* the cookie is the session on the game's own host; inside the itch embed the
+ * browser refuses third-party cookies, so the session token also rides an
+ * Authorization header, kept by the client in its own storage. Both paths
+ * land on the same session table; the cookie still leads wherever it works. */
+function bearerToken(req) {
+  const header = req.headers.authorization;
+  if (typeof header === 'string' && header.startsWith('Bearer ')) return header.slice(7);
+  return null;
+}
+
 function parseCookies(req) {
   const jar = {};
   const header = req.headers.cookie;
@@ -218,7 +228,7 @@ async function handle(req, res, pathname, embed = false) {
     return send(res, 404, { error: 'not_found' });
   }
 
-  const token = parseCookies(req)[SESSION_COOKIE];
+  const token = bearerToken(req) ?? parseCookies(req)[SESSION_COOKIE];
   const user = token ? store.userForToken(token) : null;
 
   if (pathname === '/api/me') {
@@ -370,15 +380,17 @@ async function handle(req, res, pathname, embed = false) {
       }
     }
     const created = store.signup(body.username, body.password); // StoreError -> status/code
-    res.setHeader('Set-Cookie', sessionCookie(store.createSession(created.id), embed));
-    return send(res, 200, { user: created });
+    const signupToken = store.createSession(created.id);
+    res.setHeader('Set-Cookie', sessionCookie(signupToken, embed));
+    return send(res, 200, { user: created, token: signupToken });
   }
 
   // /api/login
   const found = store.login(body.username, body.password);
   if (!found) return send(res, 401, { error: 'invalid username or password' });
-  res.setHeader('Set-Cookie', sessionCookie(store.createSession(found.id), embed));
-  return send(res, 200, { user: found });
+  const loginToken = store.createSession(found.id);
+  res.setHeader('Set-Cookie', sessionCookie(loginToken, embed));
+  return send(res, 200, { user: found, token: loginToken });
 }
 const server = http.createServer((req, res) => {
   const startedAt = Date.now();

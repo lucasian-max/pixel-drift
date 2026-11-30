@@ -53,6 +53,21 @@ interface PendingLap {
 }
 
 const PENDING_KEY = 'pixel-drift:pending-laps';
+
+/* the session cookie is the session on the game's own host; inside a
+   cross-origin embed (itch) the browser refuses third-party cookies, so the
+   token is also kept here and offered as a Bearer on every call. The cookie
+   still leads wherever it works; the token is what carries the embed. */
+const SESSION_KEY = 'pixel-drift:session-token';
+let sessionToken: string | null = null;
+const rememberSession = (token: string | null) => {
+  sessionToken = token;
+  try {
+    if (token) localStorage.setItem(SESSION_KEY, token);
+    else localStorage.removeItem(SESSION_KEY);
+  } catch { /* private mode: the token lives in memory alone */ }
+};
+try { sessionToken = localStorage.getItem(SESSION_KEY); } catch { /* private mode */ }
 const PENDING_MAX = 8;   // a session's worth; older laps age out first
 
 function readPending(): PendingLap[] {
@@ -123,7 +138,10 @@ async function request<T>(path: string, method: 'GET' | 'POST', body?: unknown):
       /* cross-origin fetches only carry the session with 'include', and the
          API answers credentials for the game's own embeds alone */
       credentials: API_BASE ? 'include' : 'same-origin',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: {
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (r.status === 204) return { ok: true, status: 204 };
@@ -225,6 +243,7 @@ export const account = {
     const r = await request<unknown>('/api/logout', 'POST');
     this.busy = false;
     if (!r.ok) return { ok: false, error: OFFLINE_MSG };
+    rememberSession(null);
     this.user = null;
     this.bests = null;
     return { ok: true };
@@ -346,7 +365,7 @@ async function authPost(
     return { ok: false, error: 'password must be at least 8 characters' };
   }
   account.busy = true;
-  const r = await request<{ user?: User; error?: string }>(path, 'POST', {
+  const r = await request<{ user?: User; token?: string; error?: string }>(path, 'POST', {
     username, password,
     ...(turnstileToken ? { turnstileToken } : {}),
   });
@@ -354,6 +373,8 @@ async function authPost(
   if (!r.ok) {
     return { ok: false, error: r.status === 0 ? OFFLINE_MSG : humanError(r.status, r.body?.error) };
   }
+  /* the token is the embed's session: kept client-side, offered as a Bearer */
+  rememberSession(r.body?.token ?? null);
   account.user = r.body?.user ?? null;
   account.offline = false;
   void account.refresh(account.map);   // board may only be reachable now that we are online
