@@ -55,7 +55,7 @@ export const DUCKED = 0.3;
 export const TRACKS: readonly Track[] = [
   {
     id: 'crypto',
-    url: 'music/crypto.mp3',
+    url: '/music/crypto.mp3',
     title: 'Crypto',
     artist: 'Kevin MacLeod',
     license: LICENSE,
@@ -63,7 +63,7 @@ export const TRACKS: readonly Track[] = [
   },
   {
     id: 'dizzy-spells',
-    url: 'music/dizzy-spells.mp3',
+    url: '/music/dizzy-spells.mp3',
     title: 'A Night Of Dizzy Spells',
     artist: 'Eric Skiff',
     license: LICENSE,
@@ -71,7 +71,7 @@ export const TRACKS: readonly Track[] = [
   },
   {
     id: 'chibi-ninja',
-    url: 'music/chibi-ninja.mp3',
+    url: '/music/chibi-ninja.mp3',
     title: 'Chibi Ninja',
     artist: 'Eric Skiff',
     license: LICENSE,
@@ -79,7 +79,7 @@ export const TRACKS: readonly Track[] = [
   },
   {
     id: 'resistors',
-    url: 'music/resistors.mp3',
+    url: '/music/resistors.mp3',
     title: "We're the Resistors",
     artist: 'Eric Skiff',
     license: LICENSE,
@@ -87,7 +87,7 @@ export const TRACKS: readonly Track[] = [
   },
   {
     id: 'surf-shimmy',
-    url: 'music/surf-shimmy.mp3',
+    url: '/music/surf-shimmy.mp3',
     title: 'Surf Shimmy',
     artist: 'Kevin MacLeod',
     license: LICENSE,
@@ -96,7 +96,7 @@ export const TRACKS: readonly Track[] = [
   },
   {
     id: 'loopster',
-    url: 'music/loopster.mp3',
+    url: '/music/loopster.mp3',
     title: 'Loopster',
     artist: 'Kevin MacLeod',
     license: LICENSE,
@@ -105,7 +105,7 @@ export const TRACKS: readonly Track[] = [
   },
   {
     id: 'ave-marimba',
-    url: 'music/ave-marimba.mp3',
+    url: '/music/ave-marimba.mp3',
     title: 'Ave Marimba',
     artist: 'Kevin MacLeod',
     license: LICENSE,
@@ -114,7 +114,7 @@ export const TRACKS: readonly Track[] = [
   },
   {
     id: 'cyborg-ninja',
-    url: 'music/cyborg-ninja.mp3',
+    url: '/music/cyborg-ninja.mp3',
     title: 'Cyborg Ninja',
     artist: 'Kevin MacLeod',
     license: LICENSE,
@@ -123,7 +123,7 @@ export const TRACKS: readonly Track[] = [
   },
   {
     id: 'firebrand',
-    url: 'music/firebrand.mp3',
+    url: '/music/firebrand.mp3',
     title: 'Firebrand',
     artist: 'Kevin MacLeod',
     license: LICENSE,
