@@ -73,9 +73,10 @@ GIF belongs at the top of this description where nobody has to click for it.
 
 ## 2. Theme: SHIFT
 
-SHIFT is the fire button. That is the whole reading, and it is literal: every
-car's superpower lives under the Shift keys, and you will press one inside the
-first minute.
+SHIFT shifts the capabilities of a car to a higher level: handling,
+acceleration and the ability to change position. The Pearl GT's power shifts
+the car into better control, Group B shifts the car into better acceleration,
+and Dune Runner shifts the car into another position.
 
 **One key, three shifts of what a car is.** The Pearl GT's Pearl Drift shifts
 its **grip** — the rear goes loose, and the slide itself charges a boost for the
