@@ -70,6 +70,9 @@ export interface UiState {
   roomFull?: boolean;
   place?: number;
   roster?: { id: string; name: string; slot: number }[];
+  /** the other cars in a room, at their smoothed positions: the minimap marks
+      each of them so a shared circuit reads as a race, not a lap. Absent solo. */
+  remoteCars?: { x: number; z: number }[];
   toast?: string;
   countdown?: number;
   finished?: boolean;
@@ -685,7 +688,7 @@ export class PixelUI {
     const mx = 8, my = this.h - ms - 26;
     pxRect(c, mx, my, ms, ms, SLAB);
     pxBorder(c, mx, my, ms, ms, LINE);
-    this.drawMap(car, mx + 5, my + 5, ms - 10, mapAccent(state.maps?.[state.mapIndex ?? 0]?.id));
+    this.drawMap(car, mx + 5, my + 5, ms - 10, mapAccent(state.maps?.[state.mapIndex ?? 0]?.id), state.remoteCars);
     stage = this.fit(stage, ms - 10, 8, 700);
     pxRect(c, mx, my + ms + 6, ms, 14, CREAM);
     this.text(stage, mx + ms / 2, my + ms + 8, { size: 8, weight: 700, color: INK, align: "center" });
@@ -1502,7 +1505,8 @@ export class PixelUI {
 
   /** the route stroked in the map's own accent, so the panel belongs to the
       circuit it names; the player's wedge stays the game's red on top of it */
-  private drawMap(car: Car, x: number, y: number, size: number, accent: string) {
+  private drawMap(car: Car, x: number, y: number, size: number, accent: string,
+    remotes?: { x: number; z: number }[]) {
     const c = this.ctx;
 
     let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
@@ -1544,6 +1548,18 @@ export class PixelUI {
       c.moveTo(px(this.tickX - this.tickNX * 0.05), pz(this.tickZ - this.tickNZ * 0.05));
       c.lineTo(px(this.tickX + this.tickNX * 0.05), pz(this.tickZ + this.tickNZ * 0.05));
       c.stroke();
+    }
+
+    /* everyone else is a ring — cream with an ink core — drawn under your own
+       marker, so the arrow you drive is never hidden by a car you are lapping.
+       Solo passes no cars: the map is a lap, and it stays exactly as it was. */
+    for (const r of remotes ?? []) {
+      const rx = Math.round(px((r.x - this.mapCX) / this.mapExt));
+      const rz = Math.round(pz((r.z - this.mapCZ) / this.mapExt));
+      c.fillStyle = CREAM;
+      c.fillRect(rx - 2, rz - 2, 4, 4);
+      c.fillStyle = INK;
+      c.fillRect(rx - 1, rz - 1, 2, 2);
     }
 
     // A filled wedge pointing where the car faces.

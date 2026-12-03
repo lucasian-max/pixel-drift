@@ -127,10 +127,12 @@ export class Net {
       .filter((r) => r.best > 0);
   }
 
-  /** world positions of every other racer (for local car-vs-car collision) */
+  /** where every other racer is drawn right now — the smoothed position, not
+      the last packet, so the minimap markers and the local car-vs-car push
+      both answer to the car you can actually see */
   remoteBodies(): { id: string; x: number; z: number }[] {
     const out: { id: string; x: number; z: number }[] = [];
-    for (const [id, r] of this.remotes) out.push({ id, x: r.target.x, z: r.target.z });
+    for (const [id, r] of this.remotes) out.push({ id, x: r.group.position.x, z: r.group.position.z });
     return out;
   }
   private known = new Map<string, string>();   // id -> name, for join/leave notices

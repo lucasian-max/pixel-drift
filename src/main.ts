@@ -1714,6 +1714,7 @@ async function boot() {
       paused: input.paused, laps: net.connected ? net.myLap : laps,
       room: roomParam || undefined, racers: net.count, connected: net.connected, roomFull: net.full,
       place: net.place, roster: net.roster, toast: net.notice && now < net.noticeUntil ? net.notice : undefined,
+      remoteCars: roomParam ? net.remoteBodies() : undefined,
       countdown, finished, results: net.finalStandings,
       lapsToFinish: net.lapsToFinish, winner: net.winner?.name,
       atLine: running && !started,
