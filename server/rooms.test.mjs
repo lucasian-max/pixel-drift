@@ -1,0 +1,186 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import { Rooms, ROOM_TTL_MS } from './rooms.mjs';
+
+const track = JSON.parse(fs.readFileSync(new URL('./track-data.json', import.meta.url))).coast;
+class Socket extends EventEmitter {
+  readyState = 1;
+  bufferedAmount = 0;
+  frames = [];
+  send(raw) { this.frames.push(JSON.parse(raw)); }
+  close(code) { this.code = code; this.readyState = 3; this.emit('close'); }
+}
+function setup() {
+  let time = 100000;
+  const rooms = new Rooms(() => time);
+  const room = rooms.get('TEST');
+  const ws = new Socket();
+  const c = rooms.join(ws, room, { username: 'ace' });
+  return { rooms, room, ws, c, advance: (ms) => { time += ms; } };
+}
+function start(s) {
+  s.rooms.message(s.room, s.c, { t: 'start' });
+  s.advance(3600);
+}
+function lap(s, ms = 20000) {
+  const pts = track.points.slice(0, -1);
+  const at = pts.reduce((a, p, i) => Math.hypot(p[0] - track.start.x, p[1] - track.start.z) <
+    Math.hypot(pts[a][0] - track.start.x, pts[a][1] - track.start.z) ? i : a, 0);
+  for (let i = 0; i <= pts.length; i++) {
+    s.advance(ms / (pts.length + 1));
+    const p = pts[(at + i) % pts.length];
+    s.rooms.message(s.room, s.c, { t: 'state', x: p[0], z: p[1], h: 0, sp: 25, u: 900, lap: 999 });
+  }
+  s.rooms.message(s.room, s.c, { t: 'lap', ms, lap: 999 });
+}
+
+test('roster owns unique ids and slots; full closes 4005 and a departure frees its slot', () => {
+  const s = setup();
+  const others = Array.from({ length: 7 }, () => new Socket());
+  for (const ws of others) s.rooms.join(ws, s.room);
+  assert.deepEqual(s.rooms.roster(s.room).map((r) => r.slot).sort(), [0,1,2,3,4,5,6,7]);
+  assert.equal(new Set(s.rooms.roster(s.room).map((r) => r.id)).size, 8);
+  const ninth = new Socket(); s.rooms.join(ninth, s.room); assert.equal(ninth.code, 4005);
+  others[2].close(1000);
+  const replacement = s.rooms.join(new Socket(), s.room);
+  assert.equal(replacement.slot, 3);
+  assert.equal(s.room.clients.size, 8);
+  assert.equal(s.rooms.get('TEST', 'alpine').map, 'coast');
+});
+
+test('countdown starts once; lobby poses and early laps never accrue progress', () => {
+  const s = setup();
+  lap(s); assert.equal(s.c.lap, 0);
+  s.rooms.message(s.room, s.c, { t: 'start' });
+  const at = s.room.startAt;
+  s.rooms.message(s.room, s.c, { t: 'start' });
+  assert.equal(s.room.startAt, at);
+  s.rooms.message(s.room, s.c, { t: 'state', x: 3, z: 4, h: 0, sp: 20, u: 1, lap: 99 });
+  assert.equal(s.c.progress, 0);
+  const late = new Socket(); s.rooms.join(late, s.room);
+  assert.equal(late.frames[0].startIn, 3600);
+  s.advance(4000);
+  const racing = new Socket(); s.rooms.join(racing, s.room);
+  assert.equal(racing.frames[0].startIn, 0);
+  assert.equal(racing.frames[0].racing, true);
+});
+
+test('three driven laps finish once in race order; reset rematches every racer', () => {
+  const s = setup(); const other = s.rooms.join(new Socket(), s.room);
+  start(s);
+  other.bestLapMs = 13000; // a faster single lap does not win a first-to-three race
+  for (let i = 1; i <= 3; i++) { lap(s); assert.equal(s.c.lap, i, JSON.stringify(s.ws.frames.at(-1))); }
+  assert.equal(s.room.finished, true);
+  assert.equal(s.room.standings[0].id, s.c.id);
+  assert.equal(s.room.standings[1].id, other.id);
+  assert.equal(s.ws.frames.filter((f) => f.t === 'finish').length, 1);
+  lap(s); assert.equal(s.c.lap, 3);
+  const late = new Socket(); s.rooms.join(late, s.room);
+  assert.equal(late.frames[0].standings.length, 2);
+  s.rooms.message(s.room, s.c, { t: 'reset' });
+  assert.equal(s.room.finished, false);
+  assert.equal(s.room.standings.length, 0);
+  for (const c of s.room.clients.values()) {
+    assert.equal(c.lap, 0); assert.equal(c.bestLapMs, 0); assert.equal(c.lastStateAt, null);
+  }
+  assert.equal(s.ws.frames.at(-1).t, 'start');
+});
+
+test('parked progress spoof, short clock, off-road and teleport laps are rejected', () => {
+  for (const kind of ['parked', 'time', 'offroad', 'teleport']) {
+    const s = setup(); start(s);
+    if (kind === 'parked') {
+      s.advance(20000);
+      s.rooms.message(s.room, s.c, { t: 'state', x: track.start.x, z: track.start.z, h: 0, sp: 0, u: 1, lap: 3 });
+      s.rooms.message(s.room, s.c, { t: 'lap', ms: 20000 });
+    } else if (kind === 'time') lap(s, 1000);
+    else {
+      const old = s.rooms.message.bind(s.rooms);
+      let count = 0;
+      s.rooms.message = (room, c, msg) => {
+        if (msg.t === 'state' && ++count === 100) {
+          old(room, c, { ...msg, x: 0, z: -200 });
+          s.advance(50);
+        }
+        old(room, c, msg);
+      };
+      lap(s);
+    }
+    assert.equal(s.c.lap, 0, kind);
+    assert.equal(s.ws.frames.filter((f) => f.t === 'lap').at(-1).valid, false, kind);
+  }
+});
+
+test('reset clears teleport history and lap window; client lap counts are ignored', () => {
+  const s = setup(); start(s); lap(s); assert.equal(s.c.lap, 1);
+  s.rooms.message(s.room, s.c, { t: 'reset' });
+  assert.equal(s.c.lastStateAt, null); assert.equal(s.c.lap, 0);
+  lap(s); assert.equal(s.c.lap, 1);
+  s.rooms.message(s.room, s.c, { t: 'lap', ms: 20000, lap: 3 });
+  assert.equal(s.c.lap, 1); assert.equal(s.room.finished, false);
+});
+
+test('empty TTL starts at last departure; tickets expire, are room-bound and single-use', () => {
+  const s = setup();
+  const ticket = s.rooms.ticket(s.room, { username: 'ace' });
+  assert.equal(s.rooms.consumeTicket(ticket, 'TEST').user.username, 'ace');
+  assert.equal(s.rooms.consumeTicket(ticket, 'TEST'), null);
+  const wrong = s.rooms.ticket(s.room, null);
+  assert.equal(s.rooms.consumeTicket(wrong, 'ABCD'), null);
+  const expired = s.rooms.ticket(s.room, null);
+  s.advance(30001); assert.equal(s.rooms.consumeTicket(expired, 'TEST'), null);
+  s.advance(ROOM_TTL_MS); s.rooms.tick(); assert.equal(s.rooms.rooms.size, 1);
+  s.ws.close(1000); s.advance(ROOM_TTL_MS - 1); s.rooms.tick();
+  assert.equal(s.rooms.rooms.size, 1);
+  s.advance(1); s.rooms.tick(); assert.equal(s.rooms.rooms.size, 0);
+});
+
+test('poses retain finite elevation and variant; reverse jitter cannot earn a lap', () => {
+  const s = setup(); start(s);
+  const pts = track.points.slice(0, -1);
+  const at = pts.reduce((a, p, i) => Math.hypot(p[0] - track.start.x, p[1] - track.start.z) <
+    Math.hypot(pts[a][0] - track.start.x, pts[a][1] - track.start.z) ? i : a, 0);
+  for (let i = 0; i < 500; i++) {
+    s.advance(50);
+    const p = pts[(at + (i % 2 ? 2 : 0)) % pts.length];
+    s.rooms.message(s.room, s.c, { t: 'state', x: p[0], z: p[1], h: 0, sp: 4, y: 7, variant: 2 });
+  }
+  assert.equal(s.rooms.roster(s.room)[0].y, 7);
+  assert.equal(s.rooms.roster(s.room)[0].variant, 2);
+  s.rooms.message(s.room, s.c, { t: 'lap', ms: 25000 });
+  assert.equal(s.c.lap, 0);
+  assert.equal(s.ws.frames.at(-1).reason, 'invalid_progress');
+  s.rooms.message(s.room, s.c, { t: 'reset' });
+  assert.equal(s.rooms.roster(s.room)[0].y, 0);
+});
+
+test('wormhole-sized placement is allowed once; repeated placements dirty the lap', () => {
+  const s = setup(); start(s);
+  const state = { t: 'state', x: track.start.x, z: track.start.z, h: 0, sp: 4 };
+  s.rooms.message(s.room, s.c, state);
+  s.advance(50);
+  s.rooms.message(s.room, s.c, { ...state, e: 'blink' });
+  assert.equal(s.c.dirty, false);
+  s.advance(50);
+  s.rooms.message(s.room, s.c, { ...state, e: 'blink' });
+  assert.equal(s.c.dirty, true);
+});
+
+test('sustained corridor departure is rejected without needing a teleport', () => {
+  const s = setup(); start(s);
+  const h = track.start.heading;
+  const x = track.start.x + Math.cos(h) * (track.roadHalf + 5);
+  const z = track.start.z - Math.sin(h) * (track.roadHalf + 5);
+  for (let i = 0; i < 5; i++) {
+    s.advance(200);
+    s.rooms.message(s.room, s.c, { t: 'state', x, z, h, sp: 0 });
+  }
+  assert.equal(s.c.dirty, false);
+  assert.ok(s.c.offMs > 600);
+  s.advance(20000);
+  s.rooms.message(s.room, s.c, { t: 'lap', ms: 20000 });
+  assert.equal(s.ws.frames.at(-1).reason, 'off_track');
+  assert.equal(s.c.lap, 0);
+});

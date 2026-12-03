@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import net from 'node:net';
+import { WebSocket } from 'ws';
+
+test('HTTP and WS integrate room tickets, bearer accounts, origins and the live roster', { timeout: 15000 }, async (t) => {
+  const portProbe = net.createServer();
+  portProbe.listen(0, '127.0.0.1'); await once(portProbe, 'listening');
+  const port = portProbe.address().port;
+  await new Promise((resolve) => portProbe.close(resolve));
+  const data = mkdtempSync(fileURLToPath(new URL('./.room-test-', import.meta.url)));
+  const api = spawn(process.execPath, ['server/api.mjs'], {
+    cwd: fileURLToPath(new URL('../', import.meta.url)),
+    env: { ...process.env, SPRITE_API_PORT: String(port), SPRITE_DATA_DIR: data,
+      CORS_ORIGINS: 'https://html.itch.zone', SPRITE_ADMINS: '' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let logs = '';
+  api.stdout.on('data', (b) => { logs += b; });
+  api.stderr.on('data', (b) => { logs += b; });
+  const sockets = [];
+  t.after(async () => {
+    for (const ws of sockets) ws.terminate();
+    const exited = once(api, 'exit');
+    api.kill('SIGTERM'); await exited;
+    rmSync(data, { recursive: true, force: true });
+  });
+  for (let i = 0; i < 100 && !logs.includes('listening'); i++) {
+    await new Promise((r) => setTimeout(r, 20));
+    if (api.exitCode !== null) assert.fail(logs);
+  }
+  assert.match(logs, /listening/);
+  portProbe.listen(0, '127.0.0.1'); await once(portProbe, 'listening');
+  const webPort = portProbe.address().port;
+  await new Promise((resolve) => portProbe.close(resolve));
+  const web = spawn(process.execPath, ['deploy/serve.mjs'], {
+    cwd: fileURLToPath(new URL('../', import.meta.url)),
+    env: { ...process.env, PORT: String(webPort), API: 'http://127.0.0.1:' + port },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let webLogs = '';
+  web.stdout.on('data', (b) => { webLogs += b; });
+  t.after(async () => {
+    const exited = once(web, 'exit'); web.kill('SIGTERM'); await exited;
+  });
+  for (let i = 0; i < 100 && !webLogs.includes('static on'); i++) {
+    await new Promise((r) => setTimeout(r, 20));
+    if (web.exitCode !== null) assert.fail(webLogs);
+  }
+  assert.match(webLogs, /static on/);
+  // Exercise the shipped HTTP + upgrade proxy, not just the API's own port.
+  const base = 'http://127.0.0.1:' + webPort;
+  const post = async (path, body, token) => {
+    const res = await fetch(base + path, { method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+      body: JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  };
+  const connect = (path, origin = 'https://html.itch.zone') => {
+    const ws = new WebSocket(base.replace('http:', 'ws:') + path, { origin });
+    sockets.push(ws);
+    return ws;
+  };
+  const auth = await post('/api/signup', { username: 'room_ace', password: 'sandbox-password' });
+  assert.equal(auth.status, 200);
+  const preflight = await fetch(base + '/api/rooms', { method: 'OPTIONS',
+    headers: { Origin: 'https://html.itch.zone', 'Access-Control-Request-Headers': 'authorization,content-type' } });
+  assert.match(preflight.headers.get('Access-Control-Allow-Headers'), /Authorization/);
+  const created = await post('/api/rooms', { room: 'TEST', map: 'coast' }, auth.body.token);
+  assert.equal(created.status, 200);
+  const ws = connect('/api/ws?room=TEST&ticket=' + created.body.ticket);
+  const [raw] = await once(ws, 'message'); const welcome = JSON.parse(raw);
+  assert.equal(welcome.name, 'room_ace'); assert.equal(welcome.slot, 0);
+  const [stateRaw] = await once(ws, 'message');
+  assert.equal(JSON.parse(stateRaw).t, 'states');
+  const roster = await (await fetch(base + '/api/rooms?room=TEST')).json();
+  assert.equal(roster.racers[0].name, 'room_ace');
+  assert.equal(roster.racers[0].slot, 0);
+
+  const replay = connect('/api/ws?room=TEST&ticket=' + created.body.ticket);
+  const [replayError] = await once(replay, 'error');
+  assert.match(replayError.message, /socket hang up/);
+  const evil = connect('/api/ws?room=TEST', 'https://untrusted.example');
+  assert.match((await once(evil, 'error'))[0].message, /socket hang up/);
+  const cookie = connect('/api/ws?room=CKKK', 'http://localhost');
+  // Separate unauthenticated room connections still receive a guest identity.
+  assert.match(JSON.parse((await once(cookie, 'message'))[0]).name, /^GUEST/);
+  for (let i = 0; i < 7; i++) {
+    const peer = connect('/api/ws?room=TEST', 'https://drift.iammridul.me');
+    const [raw] = await once(peer, 'message');
+    assert.equal(JSON.parse(raw).slot, i + 1);
+  }
+  const full = connect('/api/ws?room=TEST');
+  const [code] = await once(full, 'close'); assert.equal(code, 4005);
+  assert.deepEqual((await (await fetch(base + '/api/times')).json()).times, []);
+  assert.equal((await post('/api/rooms', { room: 'NO01' })).status, 400);
+  assert.equal((await fetch(base + '/api/rooms?room=NO01')).status, 400);
+  assert.equal((await fetch(base + '/api/rooms?room=ZZZZ')).status, 404);
+});

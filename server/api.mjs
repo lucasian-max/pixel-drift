@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// server/api.mjs — accounts + leaderboard HTTP API (solo build).
-// node:http only. Binds 127.0.0.1:8790; Vite proxies /api to it.
+// server/api.mjs — accounts, solo leaderboard and WebSocket room races.
+// Binds 127.0.0.1:8790; the web server proxies /api including upgrades.
 //
 // Run: node server/api.mjs   (or: npm run api)
 //
-// Multiplayer rooms and their WebSocket transport are archived on the
-// `multiplayer` branch / `multiplayer-archive` tag.
 
 import http from 'node:http';
+import { WebSocketServer } from 'ws';
+import { Rooms, ROOM_CODE_RE, TICK_MS } from './rooms.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,6 +68,7 @@ const KNOWN_PATHS = new Set([
   '/api/login',
   '/api/logout',
   '/api/me',
+  '/api/rooms',
   '/api/times',
   '/api/admin/delete-time',
   '/api/admin/clear-map',
@@ -77,6 +78,7 @@ const KNOWN_PATHS = new Set([
   '/api/admin/runs',
 ]);
 
+const rooms = new Rooms();
 const store = new Store(path.join(dataDir, 'db.json'));
 function send(res, status, body) {
   res.statusCode = status;
@@ -230,6 +232,29 @@ async function handle(req, res, pathname, embed = false) {
 
   const token = bearerToken(req) ?? parseCookies(req)[SESSION_COOKIE];
   const user = token ? store.userForToken(token) : null;
+
+  if (pathname === '/api/rooms') {
+    const url = new URL(req.url, 'http://localhost');
+    if (req.method === 'GET') {
+      const code = (url.searchParams.get('room') ?? '').toUpperCase();
+      if (!ROOM_CODE_RE.test(code)) return send(res, 400, { error: 'invalid_room' });
+      const room = rooms.rooms.get(code);
+      return room ? send(res, 200, rooms.summary(room)) : send(res, 404, { error: 'not_found' });
+    }
+    if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
+    if (rooms.rateLimited(clientIp(req))) return send(res, 429, { error: 'too_many_rooms' });
+    const body = await readJsonBody(req);
+    const code = typeof body.room === 'string' ? body.room.toUpperCase() : '';
+    const map = body.map ?? DEFAULT_MAP;
+    if ((code && !ROOM_CODE_RE.test(code)) || !Object.hasOwn(mapNames(), map)) {
+      return send(res, 400, { error: 'invalid_room' });
+    }
+    const room = code ? rooms.get(code, map) : rooms.create(map);
+    if (!room) return send(res, 503, { error: 'no_room_codes' });
+    // A browser WS cannot set Authorization. Exchange the bearer/cookie for
+    // a short-lived, single-use room ticket; the session stays out of URLs.
+    return send(res, 200, { ...rooms.summary(room), ticket: rooms.ticket(room, user) });
+  }
 
   if (pathname === '/api/me') {
     if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
@@ -406,7 +431,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'OPTIONS') {
     if (embed) {
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
       return res.end();
     }
     res.statusCode = 405;
@@ -426,12 +451,54 @@ const server = http.createServer((req, res) => {
   });
 });
 
+const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
+const roomTick = setInterval(() => rooms.tick(), TICK_MS);
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (ws.alive === false) { ws.terminate(); continue; }
+    ws.alive = false;
+    ws.ping();
+  }
+}, 30000);
+server.on('upgrade', (req, socket, head) => {
+  let url;
+  try { url = new URL(req.url, 'http://localhost'); } catch { socket.destroy(); return; }
+  if (url.pathname !== '/api/ws') { socket.destroy(); return; }
+  const origin = req.headers.origin;
+  // Use the embed CORS allowlist as well as the current same-origin hosts.
+  if (origin) {
+    let host;
+    try { host = new URL(origin).hostname; } catch { socket.destroy(); return; }
+    const local = ['localhost', '127.0.0.1', 'drift.lucasian.tech',
+      'devdrift.lucasian.tech', 'drift.iammridul.me', 'iammridul.me'].includes(host);
+    if (!local && !CORS_ORIGINS.includes(origin)) { socket.destroy(); return; }
+  }
+  const code = (url.searchParams.get('room') ?? '').toUpperCase();
+  if (!ROOM_CODE_RE.test(code)) { socket.destroy(); return; }
+  const ticket = url.searchParams.get('ticket');
+  const identity = ticket ? rooms.consumeTicket(ticket, code) : null;
+  if (ticket && !identity) { socket.destroy(); return; }
+  const room = rooms.get(code);
+  // Existing same-origin cookies still work; embeds use the ticket.
+  const cookie = parseCookies(req)[SESSION_COOKIE];
+  const user = identity ? identity.user : cookie ? store.userForToken(cookie) : null;
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    ws.alive = true;
+    ws.on('pong', () => { ws.alive = true; });
+    rooms.join(ws, room, user);
+  });
+});
+
 server.listen(PORT, HOST, () => {
   console.log(`Pixel Drift API listening on http://${HOST}:${PORT} (db: ${store.dataPath})`);
 });
 function shutdown() {
   console.log('[api] shutting down');
   store.close();
+  clearInterval(roomTick);
+  clearInterval(heartbeat);
+  for (const ws of wss.clients) ws.close(1001, 'server shutting down');
+  wss.close();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 2000).unref();
 }
