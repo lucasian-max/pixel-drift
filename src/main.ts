@@ -657,21 +657,27 @@ async function boot() {
     }
   };
 
-  const gotoMapAbs = (i: number) => {
-    if (roomParam) return; // one circuit per room
-    const m = MAPS[Math.max(0, Math.min(MAPS.length - 1, i))];
+  /* the chequer curtain closes over the circuit being left, and the navigation
+     happens under it: the next page boots behind the same chequers and reveals
+     from them, so a switch is cover → load → reveal, never load → cover →
+     reveal */
+  const goToCircuit = (id: string) => {
     const url = new URL(location.href);
-    url.searchParams.set('map', m.id);
+    url.searchParams.set('map', id);
     url.searchParams.set('cover', '1');
-    /* the chequer curtain closes over the circuit being left, and the
-       navigation happens under it: the next page boots behind the same
-       chequers and reveals from them, so a switch is cover → load → reveal,
-       never load → cover → reveal */
     ui.cover(() => { location.href = url.toString(); });
   };
-  const gotoMap = (delta: number) => {
-    gotoMapAbs((mapIndex + delta + MAPS.length) % MAPS.length);
+  /* one circuit pick for every way of making it — a card, an arrow, a digit.
+     Solo answers by navigating itself; a room answers by asking the room, which
+     owns its circuit and replies to every racer with it, this picker included,
+     so the page only turns once the room has actually moved. */
+  const pickCircuit = (i: number) => {
+    const m = MAPS[Math.max(0, Math.min(MAPS.length - 1, i))];
+    if (!m) return;
+    if (roomParam) { net.switchMap(m.id); return; }   // the room answers, no-ops and all
+    goToCircuit(m.id);
   };
+  const gotoMap = (delta: number) => pickCircuit((mapIndex + delta + MAPS.length) % MAPS.length);
 
   const cycleCar = (delta: number) => {
     car.setVariant(car.variant + delta);
@@ -884,7 +890,7 @@ async function boot() {
     { key: 'menu', run: () => ui.toggleMenu() },
     { key: 'pick-map-', prefix: true, run: (id) => {
       const i = Math.min(MAPS.length - 1, Math.max(0, Number(id.slice(9)) || 0));
-      if (i !== mapIndex) gotoMapAbs(i);
+      if (i !== mapIndex) pickCircuit(i);
     } },
     { key: 'prev-car', run: () => cycleCar(-1) },
     { key: 'online', run: () => {
@@ -1081,7 +1087,7 @@ async function boot() {
       // number keys jump straight to a circuit, matching the on-screen tabs
       if (e.code.startsWith('Digit')) {
         const n = Number(e.code.slice(5));
-        if (n >= 1 && n <= MAPS.length) { gotoMapAbs(n - 1); return; }
+        if (n >= 1 && n <= MAPS.length) { pickCircuit(n - 1); return; }
       }
       if (e.code === 'ArrowUp') { cycleCar(1); return; }
       if (e.code === 'ArrowDown') { cycleCar(-1); return; }
@@ -1264,6 +1270,9 @@ async function boot() {
     if (finished && !running) begin(true);
   };
   net.onFinish = () => { finished = true; warning = ''; };
+  /* the room moved its circuit: every racer rebuilds on it. The URL follows, so
+     the rejoin takes the room's new circuit instead of the one being left. */
+  net.onMap = (map) => { if (map !== mapId) goToCircuit(map); };
   net.onRematch = () => resetRaceLocal();
   net.onStart = (ms) => {
     if (garage) setGarage(false);
@@ -1730,7 +1739,7 @@ async function boot() {
       atLine: running && !started,
       camLocked: chase,
       aiming: car.aiming,
-      maps: (roomParam ? [MAPS[mapIndex]] : MAPS).map((m) => ({ id: m.id, name: m.name })),
+      maps: MAPS.map((m) => ({ id: m.id, name: m.name })),
       carNames: CAR_NAMES,
       carStatRows: carStatRows(car.variant),
       power: {
@@ -1755,7 +1764,7 @@ async function boot() {
       lapProgress: started ? progress : 0,
       lapDelta: lapBar && now < lapBarUntil ? lapBar.delta : undefined,
       offTrack: started && trackDist > world.roadHalf + 1.2,
-      mapIndex: roomParam ? 0 : mapIndex,
+      mapIndex,
       mapName: MAPS[mapIndex]?.name,
       account,
       adminPanel: adminPanel && account.user?.role === 'admin',

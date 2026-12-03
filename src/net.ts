@@ -110,6 +110,8 @@ export class Net {
   onFinish?: () => void;
   onRematch?: () => void;
   onStart?: (ms: number) => void;
+  /** the room moved to another circuit: rebuild on it */
+  onMap?: (map: string) => void;
   private pendingStart: number | null = null;
 
   private ws: WebSocket | null = null;
@@ -316,6 +318,14 @@ export class Net {
       this.emitStart(Number(msg.ms) || 0);
       return;
     }
+    if (msg.t === 'map' && typeof msg.map === 'string') {
+      /* the room owns its circuit: the server says which one it moved to, and
+         every client — the one that asked included — rebuilds on it */
+      if (msg.map === this.map) return;
+      this.map = msg.map;
+      this.onMap?.(this.map);
+      return;
+    }
     if (msg.t === 'finish') {
       this.winner = (msg.winner as { id: string; name: string; ms: number } | null) ?? null;
       this.lapsToFinish = Number(msg.laps) || this.lapsToFinish;
@@ -425,6 +435,13 @@ export class Net {
 
   private clearRemotes() {
     for (const id of [...this.remotes.keys()]) this.remove(id);
+  }
+
+  /** Ask the room to move to another circuit. Only a lobby act: mid-race the
+      server refuses it, and the room answers every racer when it does move. */
+  switchMap(map: string) {
+    if (!this.connected || !this.ws) return;
+    try { this.ws.send(JSON.stringify({ t: 'map', map })); } catch { /* dropped */ }
   }
 
   /** Ask the room to start the synchronized countdown. */
