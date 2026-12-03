@@ -64,6 +64,18 @@ export interface UiState {
   bestTime: number;
   started: boolean;
   paused: boolean;
+  room?: string;
+  racers?: number;
+  connected?: boolean;
+  roomFull?: boolean;
+  place?: number;
+  roster?: { id: string; name: string; slot: number }[];
+  toast?: string;
+  countdown?: number;
+  finished?: boolean;
+  results?: { name: string; best: number; lap: number }[];
+  lapsToFinish?: number;
+  winner?: string;
   laps: number;
   /** parked on the line before the lap timer starts: C may swap cars */
   atLine?: boolean;
@@ -179,7 +191,7 @@ function pxBorder(c: CanvasRenderingContext2D, x: number, y: number, w: number, 
   c.fillRect(x + w - 1, y + 1, 1, h - 2);
 }
 
-export type HitId = 'prev-car' | 'next-car' | 'solo' | 'login' | 'logout'
+export type HitId = 'prev-car' | 'next-car' | 'online' | 'solo' | 'login' | 'logout'
   | 'power-info' | 'garage' | 'garage-back' | 'menu'
   | 'admin' | 'admin-close' | 'admin-clear' | 'admin-dashboard' | 'admin-upload' | `admin-del-${number}`
   | 'settings' | `setting-${string}`
@@ -763,6 +775,20 @@ export class PixelUI {
       }
       c.globalAlpha = 1;
     }
+
+    if (state.room) this.drawRoomChip(state, 8);
+    if (state.toast) this.drawToast(state.toast, 78);
+    if ((state.countdown ?? 0) > 0) {
+      const n = Math.ceil(state.countdown!);
+      const cx = Math.round(this.w / 2);
+      pxRect(c, cx - 26, 48, 52, 22, 'rgba(16,19,22,0.85)');
+      pxBorder(c, cx - 26, 48, 52, 22, LINE);
+      for (let i = 0; i < 3; i++) {
+        c.fillStyle = n <= 3 - i ? (n === 1 ? '#49c46a' : ACCENT) : 'rgba(242,238,225,0.14)';
+        c.fillRect(cx - 18 + i * 13, 56, 9, 9);
+      }
+    }
+    if (state.finished) this.drawRoomResults(state);
 
     if (state.paused) this.drawPause(state);
 
@@ -1724,6 +1750,42 @@ export class PixelUI {
     }
   }
 
+  private drawRoomChip(state: UiState, y: number) {
+    const label = state.roomFull ? `ROOM ${state.room} · ROOM FULL`
+      : !state.connected ? `ROOM ${state.room} · CONNECTING…`
+      : !state.started ? `ROOM ${state.room} · ${state.racers ?? 1} IN ROOM · SHARE THIS LINK`
+      : `ROOM ${state.room}  ${state.racers ?? 1} RACING` +
+        (state.place ? `  P${state.place}/${state.racers}` : '');
+    const w = Math.ceil(this.measure(label, 8, 700)) + 14;
+    const x = Math.round((this.w - w) / 2);
+    pxRect(this.ctx, x, y, w, 16, SLAB);
+    pxBorder(this.ctx, x, y, w, 16, state.connected ? LINE : ACCENT);
+    this.text(label, this.w / 2, y + 4, {
+      size: 8, weight: 700, color: state.connected ? CREAM : ACCENT, align: 'center',
+    });
+  }
+
+  private drawRoomResults(state: UiState) {
+    const c = this.ctx;
+    c.fillStyle = 'rgba(8,11,10,0.82)';
+    c.fillRect(0, 0, this.w, this.h);
+    const rows = (state.results ?? []).slice(0, 8);
+    const pw = Math.min(310, this.w - 16), ph = 96 + rows.length * 13;
+    const x = Math.round((this.w - pw) / 2), y = Math.round((this.h - ph) / 2);
+    pxRect(c, x, y, pw, ph, 'rgba(14,17,20,0.96)');
+    pxBorder(c, x, y, pw, ph, 'rgba(242,238,225,0.4)');
+    this.text('RACE COMPLETE', this.w / 2, y + 8, { size: 24, weight: 700, align: 'center' });
+    this.text(state.winner ? `${state.winner.toUpperCase()} WINS` : 'BEST OF 3',
+      this.w / 2, y + 38, { size: 8, weight: 700, color: ACCENT, align: 'center', spacing: 1 });
+    this.text(`FIRST TO ${state.lapsToFinish ?? 3} LAPS   BEST ${fmtMs(rows[0]?.best ?? 0)}`,
+      this.w / 2, y + 50, { size: 8, color: CREAM, align: 'center' });
+    rows.forEach((r, i) => {
+      this.text(`${i + 1}  ${r.name.toUpperCase().slice(0, 16)}  ${fmtMs(r.best)}`,
+        this.w / 2, y + 66 + i * 13, { size: 8, color: DIM, align: 'center' });
+    });
+    this.text('R TO RACE AGAIN', this.w / 2, y + ph - 14, { size: 8, color: DIM, align: 'center' });
+  }
+
   private drawTitle(time: number, state: UiState) {
     const c = this.ctx;
     const { w, h } = this;
@@ -1791,6 +1853,21 @@ export class PixelUI {
     const cx = Math.round(w / 2);
     const gx = Math.round((w - colW) / 2);
     const gridRight = gx + colW;
+
+    if (state.room) {
+      this.drawRoomChip(state, 4);
+      const roster = (state.roster ?? []).slice(0, 8);
+      const lx = 8, ly = 36;
+      const lw = Math.max(70, Math.min(126, gx - 16));
+      pxRect(c, lx, ly, lw, 24 + roster.length * 13, SLAB);
+      pxBorder(c, lx, ly, lw, 24 + roster.length * 13, LINE);
+      this.text(`ROOM ${state.room}`, lx + 6, ly + 6, { size: 8, weight: 700, color: ACCENT });
+      roster.forEach((r, i) => {
+        this.text(`${r.slot + 1}  ${r.name.toUpperCase().slice(0, 16)}`, lx + 6, ly + 21 + i * 13, {
+          size: 8, color: CREAM,
+        });
+      });
+    }
 
     /* ---- LOGO: two lines drop in, one after the other -------------------- */
     const l1 = this.stage(t, 0.02, 0.10, 3);
@@ -1932,10 +2009,10 @@ export class PixelUI {
       const settle = Math.round((1 - playA) * 8);
       const breath = (time * 1.8) % 2 < 1 ? 0 : 1;
       const hovered = hot === this.bSolo.id;
-      this.bSolo.label = 'PLAY';
-      this.bSolo.w = 128;
+      this.bSolo.label = state.room ? 'START' : 'PLAY';
+      this.bSolo.w = state.room ? 128 : 116;
       this.bSolo.h = playH + press.dh;
-      this.bSolo.x = Math.round(cx - this.bSolo.w / 2);
+      this.bSolo.x = Math.round(state.room ? cx - this.bSolo.w / 2 : cx - 122);
       this.bSolo.y = y[6] + settle + press.dy - breath;
       const b = this.bSolo;
       const shadow = hovered ? 4 : 2 + breath;
@@ -1950,6 +2027,16 @@ export class PixelUI {
         size: 16, weight: 700, color: CREAM, align: 'center',
       });
       this.buttons.push({ ...b });
+      if (!state.room) {
+        const online: Button = { id: 'online', label: 'ONLINE', x: cx + 6, y: b.y, w: 116, h: b.h };
+        pxRect(c, online.x + 2, online.y + 2, online.w, online.h, SHADOW);
+        pxRect(c, online.x, online.y, online.w, online.h, SLAB);
+        pxBorder(c, online.x, online.y, online.w, online.h, hot === 'online' ? CREAM : LINE);
+        this.text(online.label, online.x + online.w / 2, online.y + 7, {
+          size: 16, weight: 700, color: CREAM, align: 'center',
+        });
+        this.buttons.push(online);
+      }
     }
 
     const hintA = this.stage(t, 0.70, 0.1, 2);

@@ -17,6 +17,7 @@ import { PixelUI } from './pixelui';
 import { loadSheet, shadowPatch } from './stack';
 import { Sound } from './sound';
 import { account } from './account';
+import { Net, createRoom, gridPoint, makeRoomCode } from './net';
 import type { LapTracePoint } from './account';
 import { buildGhostModel, sampleGhost, ghostEvents } from './ghost';
 import { GhostFx } from './ghostFx';
@@ -390,12 +391,9 @@ async function boot() {
   /* gated features: public on the server, or always on for an admin session */
   const devOn = (name: string) =>
     account.features?.[name] === true || account.user?.role === 'admin';
-  // Old multiplayer invites are inert now; drop the dead param from the URL.
-  if (params.has('room')) {
-    const clean = new URL(location.href);
-    clean.searchParams.delete('room');
-    history.replaceState(null, '', clean);
-  }
+  const roomParam = (params.get('room') ?? '').toUpperCase();
+  const net = new Net();
+  let mySlot = 0;
   /* arrived from a circuit switch: the boot curtain is up. Drop the marker so a
      refresh lands clean, and keep the flag for the reveal below the fold */
   const covered = params.has('cover');
@@ -626,8 +624,10 @@ async function boot() {
   };
   let running = false;
   let laps = 0;
+  let countdownUntil = 0;
+  let finished = false;
   let acc = 0;   // fixed-step carry; declared before begin so skip can clear it
-  const begin = () => {
+  const begin = (fromRoom = false) => {
     if (running) return;
     // never carry a queued F/C/V/X/R press or a stored boost into a new run
     input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
@@ -651,9 +651,14 @@ async function boot() {
     sound.start();
     /* the race brings the music with it: the map's own track, from silence */
     if (!music.playing) void music.play(mapTrack);
+    if (roomParam && !fromRoom) {
+      countdownUntil = performance.now() + 3600;
+      net.startRace();
+    }
   };
 
   const gotoMapAbs = (i: number) => {
+    if (roomParam) return; // one circuit per room
     const m = MAPS[Math.max(0, Math.min(MAPS.length - 1, i))];
     const url = new URL(location.href);
     url.searchParams.set('map', m.id);
@@ -882,6 +887,13 @@ async function boot() {
       if (i !== mapIndex) gotoMapAbs(i);
     } },
     { key: 'prev-car', run: () => cycleCar(-1) },
+    { key: 'online', run: () => {
+      void createRoom(mapId).then((code) => {
+        const url = new URL(location.href);
+        url.searchParams.set('room', code ?? makeRoomCode());
+        location.href = url.toString();
+      });
+    } },
     { key: 'next-car', run: () => cycleCar(1) },
     { key: 'power-info', run: () => { powerInfo = !powerInfo; if (powerInfo) fullBoardOpen = false; } },
     { key: 'board-all', run: () => openFullBoard() },
@@ -1077,6 +1089,7 @@ async function boot() {
     if (!car.aiming) return;
     const a = clampedAim();
     if (car.confirmAim(world, a.x, a.z)) {
+      net.markBlink();
       sound.powerLand();   // the snap, once the placement is committed
       recorder.markPower();
       recorder.noteEvent('power');
@@ -1213,6 +1226,12 @@ async function boot() {
 
   const resetRaceLocal = () => {
     car.reset(world);
+    if (roomParam) {
+      const p = gridPoint(world.start, mySlot);
+      car.place(p.x, p.z, world.start.heading);
+    }
+    finished = false;
+    countdownUntil = 0;
     world.clearSkid();
     progress = 0;
     lapTime = 0;
@@ -1226,6 +1245,32 @@ async function boot() {
     nearest = nearestIndex(car.x, car.z);
     prevU = ((nearest - startIdx + track.length) % track.length) / track.length;
   };
+
+  net.onWelcome = (slot) => {
+    if (net.map !== mapId) {
+      const url = new URL(location.href);
+      url.searchParams.set('map', net.map);
+      location.replace(url.toString());
+      return;
+    }
+    mySlot = slot;
+    if (garage) setGarage(false);
+    resetRaceLocal();
+    finished = net.finished;
+    if (finished && !running) begin(true);
+  };
+  net.onFinish = () => { finished = true; warning = ''; };
+  net.onRematch = () => resetRaceLocal();
+  net.onStart = (ms) => {
+    if (garage) setGarage(false);
+    if (!running) begin(true);
+    input.paused = false;
+    resetRaceLocal();
+    countdownUntil = performance.now() + Math.max(0, ms);
+  };
+  net.onDisconnect = () => { finished = false; countdownUntil = 0; };
+  if (roomParam) net.connect(roomParam, scene, world.start, mapId);
+  addEventListener('pagehide', () => net.disconnect());
 
   /* C before the lap timer starts: swap cars without leaving the map. The
      open launch episode is closed and reopened so a recording never labels
@@ -1243,6 +1288,7 @@ async function boot() {
      lights — the car goes to the start line, the lap clock and the lap count
      zero, and the pause lifts, because restarting is a thing you do to drive */
   const restartRun = () => {
+    net.resetRace();
     recorder.noteEvent('reset');
     recorder.endLap(0, false);
     resetRaceLocal();
@@ -1257,6 +1303,7 @@ async function boot() {
   const backToTitle = () => {
     if (garage) setGarage(false);
     if (!running && !started) return;   // already parked on the title
+    if (!net.finished) net.resetRace();
     recorder.noteEvent('menu');
     recorder.endLap(0, false);           // the lap in progress is a partial
     resetRaceLocal();
@@ -1362,7 +1409,9 @@ async function boot() {
     const devFrozen = devkit?.frozen() ?? false;
     const devPending = devFrozen ? (devkit?.takePending() ?? 0) : 0;
 
-    const controls = !running ? { throttle: 0, steer: 0, handbrake: false }
+    const countdown = Math.max(0, (countdownUntil - performance.now()) / 1000);
+    const raceHeld = countdown > 0 || finished;
+    const controls = !running || raceHeld ? { throttle: 0, steer: 0, handbrake: false }
       : params.has('demo') ? autopilot() : input.read();
     /* chase lock: settle camYaw behind the car (car forward is
        (-sin h, -cos h), so the camera yaw matches the heading), shortest way
@@ -1400,6 +1449,10 @@ async function boot() {
       if (garage) {
         car.group.rotation.y += dt * 0.65;
         car.group.position.set(car.x, 0.24, car.z);
+      } else if (raceHeld) {
+        acc = 0;
+        input.forget('ShiftLeft', 'ShiftRight', 'KeyF');
+        if (input.consumeReset()) restartRun();
       } else if (car.aiming) {
         /* the wrap is open: the sim freezes while the aim disc tracks the pointer */
         input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyV', 'KeyX', 'KeyR');
@@ -1453,6 +1506,7 @@ async function boot() {
             .catch(() => console.warn('run export failed'));
         }
         if (input.consumeReset()) {
+          net.resetRace();
           recorder.noteEvent('reset');
           recorder.endLap(0, false);
           resetRaceLocal();
@@ -1487,18 +1541,18 @@ async function boot() {
     prevU = u;
     nearest = idx;
     car.trackIndex = idx;
-    if (!started && Math.hypot(car.x - world.start.x, car.z - world.start.z) > 5) {
+    if (!started && running && !raceHeld && (roomParam ? Math.abs(car.speed) > 1 : Math.hypot(car.x - world.start.x, car.z - world.start.z) > 5)) {
       started = true;
       resetTrace();
       lapTrace.push({ x: car.x, z: car.z, t: 0, h: car.heading, s: +car.slip.toFixed(2) });
     }
-    if (started && !car.aiming && !input.paused && !devFrozen) {
+    if (started && !raceHeld && !car.aiming && !input.paused && !devFrozen) {
       lapTime += dt;
       recorder.beginLap(lapInfo());
     }
 
     // samples the replay trace; the server validates it on submit
-    if (started && !input.paused && !devFrozen) {
+    if (started && !raceHeld && !input.paused && !devFrozen) {
       traceIn -= dt;
       if (traceIn <= 0) {
         traceIn = 0.2;
@@ -1507,7 +1561,7 @@ async function boot() {
       }
     }
 
-    if (crossed) {
+    if (crossed && !finished && countdown <= 0 && running) {
       const ms = Math.round(lapTime * 1000);
       lapTrace.push({ x: car.x, z: car.z, t: ms, h: car.heading, s: +car.slip.toFixed(2) });
       lastTrace = lapTrace.slice();
@@ -1526,7 +1580,7 @@ async function boot() {
         driftMs: bonusMs,
       };
       lapBarUntil = performance.now() / 1000 + 4;
-      if (bestTime === 0 || lapSec < bestTime) {
+      if (!roomParam && (bestTime === 0 || lapSec < bestTime)) {
         bestTime = lapSec;
         try { localStorage.setItem(bestKey, String(bestTime)); } catch { /* private mode */ }
       }
@@ -1537,7 +1591,7 @@ async function boot() {
       const proof = recorder.lapProof();
       // `ms` posts raw — the anticheat judges the clock the trace kept; the
       // server replays the combo and discounts the same bonus itself
-      void account.submitLap(ms, trace, mapId, { car: info.carName, variant: info.variant, proof, driftBonusMs: bonusMs }).then((r) => {
+      if (!roomParam) void account.submitLap(ms, trace, mapId, { car: info.carName, variant: info.variant, proof, driftBonusMs: bonusMs }).then((r) => {
         if (!account.user) warn('SIGN IN TO SAVE LAPS', 2.2);
         else if (!r.ok) warn(r.error ?? 'LAP NOT SAVED');
         else if (r.rank) note(`LAP SAVED · RANK ${r.rank}`);
@@ -1545,6 +1599,7 @@ async function boot() {
         else note('LAP SAVED · BEST KEPT');
         if (r.ok) flushLaps();   // an older lap may still be waiting
       });
+      net.sendLap(ms, laps + 1, true);
       laps++;
       console.log(`lap ${laps} ${(ms / 1000).toFixed(2)}s`);
       lapTime = 0;
@@ -1559,6 +1614,10 @@ async function boot() {
       try { localStorage.setItem(STATS_KEY, JSON.stringify({ laps: statsLaps, ms: statsMs, cars: carLaps })); }
       catch { /* private mode */ }
     }
+    net.update(dt, {
+      x: car.x, z: car.z, heading: car.heading, speed: car.speed, u, lap: laps,
+      variant: car.variant, groundY: car.groundY,
+    });
     world.update();
 
     dustTimer -= dt;
@@ -1605,7 +1664,7 @@ async function boot() {
     carShadow.instanceMatrix.needsUpdate = true;
 
     /* the ghost rides the same lap clock: no clock, no ghost */
-    const ghostLap = account.map === mapId ? account.ghost : null;
+    const ghostLap = !roomParam && account.map === mapId ? account.ghost : null;
     const ghostShown = !!ghostLap && ghostAllowed()
       && running && started && !input.paused && !garage && !car.aiming;
     /* lines recorded before traces carried headings still need a true nose:
@@ -1652,11 +1711,15 @@ async function boot() {
     devkit?.update(now * 1000, renderer.info.render.calls, renderer.info.render.triangles);
     ui.draw({
       car, lapTime: started ? lapTime : 0, bestTime, started: running,
-      paused: input.paused, laps,
+      paused: input.paused, laps: net.connected ? net.myLap : laps,
+      room: roomParam || undefined, racers: net.count, connected: net.connected, roomFull: net.full,
+      place: net.place, roster: net.roster, toast: net.notice && now < net.noticeUntil ? net.notice : undefined,
+      countdown, finished, results: net.finalStandings,
+      lapsToFinish: net.lapsToFinish, winner: net.winner?.name,
       atLine: running && !started,
       camLocked: chase,
       aiming: car.aiming,
-      maps: MAPS.map((m) => ({ id: m.id, name: m.name })),
+      maps: (roomParam ? [MAPS[mapIndex]] : MAPS).map((m) => ({ id: m.id, name: m.name })),
       carNames: CAR_NAMES,
       carStatRows: carStatRows(car.variant),
       power: {
@@ -1681,7 +1744,7 @@ async function boot() {
       lapProgress: started ? progress : 0,
       lapDelta: lapBar && now < lapBarUntil ? lapBar.delta : undefined,
       offTrack: started && trackDist > world.roadHalf + 1.2,
-      mapIndex,
+      mapIndex: roomParam ? 0 : mapIndex,
       mapName: MAPS[mapIndex]?.name,
       account,
       adminPanel: adminPanel && account.user?.role === 'admin',
@@ -1752,7 +1815,9 @@ async function boot() {
   });
 
   (window as unknown as { game: unknown }).game = {
-    car, world, camera, renderer, scene, account, recorder, ui, sound, music,
+    car, world, camera, renderer, scene, net, account, recorder, ui, sound, music,
+    get finished() { return finished; },
+    get countdown() { return Math.max(0, (countdownUntil - performance.now()) / 1000); },
     get laps() { return laps; },
     get lapTime() { return lapTime; },
     get started() { return started; },

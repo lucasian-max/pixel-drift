@@ -66,6 +66,35 @@ function proxy(req, res, url) {
   req.pipe(upstream);
 }
 
+// Forward the room socket through the same origin as HTTP API requests.
+server.on('upgrade', (req, socket, head) => {
+  const url = new URL(req.url || '/', 'http://localhost');
+  if (url.pathname !== '/api/ws') { socket.destroy(); return; }
+  const upstream = http.request({
+    hostname: API.hostname, port: API.port, method: req.method,
+    path: url.pathname + url.search, headers: { ...req.headers, host: API.host },
+  });
+  upstream.on('upgrade', (res, peer, upstreamHead) => {
+    socket.write(`HTTP/1.1 ${res.statusCode} ${res.statusMessage}\r\n`);
+    for (let i = 0; i < res.rawHeaders.length; i += 2) {
+      socket.write(`${res.rawHeaders[i]}: ${res.rawHeaders[i + 1]}\r\n`);
+    }
+    socket.write('\r\n');
+    if (upstreamHead.length) socket.write(upstreamHead);
+    if (head.length) peer.write(head);
+    socket.on('error', () => peer.destroy());
+    peer.on('error', () => socket.destroy());
+    socket.on('close', () => peer.destroy());
+    peer.on('close', () => socket.destroy());
+    socket.pipe(peer).pipe(socket);
+  });
+  upstream.on('response', (res) => { res.resume(); socket.destroy(); });
+  upstream.on('error', () => socket.destroy());
+  socket.on('error', () => upstream.destroy());
+  socket.on('close', () => upstream.destroy());
+  upstream.end();
+});
+
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`pixel-drift static on http://127.0.0.1:${PORT} (dist: ${DIST}, api: ${API})`);
 });

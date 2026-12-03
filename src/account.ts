@@ -127,10 +127,10 @@ let noApi = false;
    host the API will not answer cross-origin reads as offline, exactly like
    the static mirror always did. */
 const SAME_ORIGIN_HOSTS = ['drift.lucasian.tech', 'drift.iammridul.me', 'iammridul.me', 'devdrift.lucasian.tech', 'localhost', '127.0.0.1'];
-const API_BASE = SAME_ORIGIN_HOSTS.includes(location.hostname) ? '' : 'https://drift.lucasian.tech';
+export const API_BASE = SAME_ORIGIN_HOSTS.includes(location.hostname) ? '' : 'https://drift.lucasian.tech';
 
 /** fetch wrapper: resolves for every outcome, rejects nothing. status 0 = network. */
-async function request<T>(path: string, method: 'GET' | 'POST', body?: unknown): Promise<Read<T>> {
+export async function request<T>(path: string, method: 'GET' | 'POST', body?: unknown): Promise<Read<T>> {
   if (noApi) return { ok: false, status: 0 };
   try {
     const r = await fetch(`${API_BASE}${path}`, {
