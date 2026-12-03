@@ -4,6 +4,7 @@ After=network.target
 
 [Service]
 Type=simple
+Environment=CORS_ORIGINS=https://html-classic.itch.zone,https://html.itch.zone,https://v6p9d9t4.ssl.hwcdn.net,https://lucasian-max.github.io
 ExecStart=/home/lucasian/.local/share/mise/installs/node/latest/bin/node /home/lucasian/Work/sprite-drift/server/api.mjs
 WorkingDirectory=/home/lucasian/Work/sprite-drift
 Restart=always
