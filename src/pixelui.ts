@@ -7,6 +7,8 @@ import { MAPS } from './world';
 /* the live drift combo's worth in clock: the drift box prices the slide in
    time, and the lap bar names the cut it bought when the lap lands */
 import { driftBonusMs, DRIFT_BONUS_CAP_MS } from './drift';
+/* the join-by-code field's four places and its alphabet live with its rules */
+import { ROOM_CODE_LENGTH } from './roomCode';
 
 const CREAM = '#f2eee1';
 const INK = '#14161a';
@@ -77,6 +79,10 @@ export interface UiState {
   /** how many seats the room has: the ROOM row reads `racers/roomCap` the way
       CAR reads `01/03` */
   roomCap?: number;
+  /** the join-by-code field: what has been typed so far (room alphabet, four
+      places), and whether it has the keys */
+  joinCode?: string;
+  joinFocus?: boolean;
   /** the other cars in a room, at their smoothed positions: the minimap marks
       each of them so a shared circuit reads as a race, not a lap. Absent solo. */
   remoteCars?: { x: number; z: number }[];
@@ -206,7 +212,8 @@ export type HitId = 'prev-car' | 'next-car' | 'online' | 'solo' | 'login' | 'log
   | 'admin' | 'admin-close' | 'admin-clear' | 'admin-dashboard' | 'admin-upload' | `admin-del-${number}`
   | 'settings' | `setting-${string}`
   | 'retry'
-  | 'board-all' | 'fullboard-close' | `fb-map-${string}` | `pick-map-${string}`;
+  | 'board-all' | 'fullboard-close' | `fb-map-${string}` | `pick-map-${string}`
+  | 'join-code';
 
 interface Button { id: HitId; x: number; y: number; w: number; h: number; label: string }
 
@@ -1865,20 +1872,18 @@ export class PixelUI {
     const carRowH = 24;
     const linkH = 11;
     const roomH = 21;   // the ROOM caption row and the one line under it
+    const joinH = 14;   // the CODE row: a label and four places
     const playH = 28;
     const hintH = 9;
 
     /* the slack is not shared evenly: a group is a caption and its content, so
        the gaps inside a group stay tight and the gaps between groups take the
        space — that is what makes it read as four things instead of eight.
-       A room is a section of this column like any other, never an overlay: it
-       sits between CAR's link and START, and only a ?room= link adds it. */
-    const blocks = state.room
-      ? [logoH, 10, gridH, 10, carRowH, linkH, roomH, playH, hintH]
-      : [logoH, 10, gridH, 10, carRowH, linkH, playH, hintH];
-    const weights = state.room
-      ? [2.2, 0.4, 1.8, 0.35, 0.6, 1.9, 0.6, 0.7, 0.5]
-      : [2.2, 0.4, 1.8, 0.35, 0.6, 1.9, 0.7];
+       One row sits between CAR's link and START either way: a room's ROOM
+       caption, or the CODE field that joins one. Both are sections of this
+       column, never overlays. */
+    const blocks = [logoH, 10, gridH, 10, carRowH, linkH, state.room ? roomH : joinH, playH, hintH];
+    const weights = [2.2, 0.4, 1.8, 0.35, 0.6, 1.9, 0.6, 0.7, 0.5];
     const top = 22, bottom = h - 34;
     const sum = blocks.reduce((a, b) => a + b, 0);
     const slack = Math.max(0, (bottom - top) - sum);
@@ -1893,11 +1898,11 @@ export class PixelUI {
     const cx = Math.round(w / 2);
     const gx = Math.round((w - colW) / 2);
     const gridRight = gx + colW;
-    /* the room section takes the sixth block when it is there, so START and its
-       hint are one row lower in a room and nothing above them moves */
-    const yRoom = state.room ? y[6] : 0;
-    const yPlay = y[state.room ? 7 : 6];
-    const yHint = y[state.room ? 8 : 7];
+    /* the extra row is the sixth block, so it, START and the hint keep one set
+       of slots whichever of the two it is */
+    const yExtra = y[6];
+    const yPlay = y[7];
+    const yHint = y[8];
 
     /* ---- LOGO: two lines drop in, one after the other -------------------- */
     const l1 = this.stage(t, 0.02, 0.10, 3);
@@ -2041,22 +2046,48 @@ export class PixelUI {
     const roomA = this.stage(t, 0.53, 0.10, 4);
     if (state.room && roomA > 0) {
       const code = state.room.toUpperCase();
-      this.text('ROOM', gx, yRoom + 1, { size: 8, color: HINT, spacing: 2 });
+      this.text('ROOM', gx, yExtra + 1, { size: 8, color: HINT, spacing: 2 });
       const codeW = this.measure(code, 8, 700, 1);
-      this.text(code, gridRight, yRoom + 1, {
+      this.text(code, gridRight, yExtra + 1, {
         size: 8, weight: 700, color: VALUE_GREEN, align: 'right', spacing: 1,
       });
       if (state.roomCap) {
-        this.text(`${state.racers ?? 1}/${state.roomCap}`, gridRight - codeW - 10, yRoom + 1, {
+        this.text(`${state.racers ?? 1}/${state.roomCap}`, gridRight - codeW - 10, yExtra + 1, {
           size: 8, weight: 700, color: CREAM, align: 'right', spacing: 1,
         });
       }
       const status = state.roomFull ? 'ROOM FULL' : !state.connected ? 'CONNECTING…' : '';
       if (status) {
-        this.text(status, gx, yRoom + 12, {
+        this.text(status, gx, yExtra + 12, {
           size: 8, weight: state.roomFull ? 700 : 400, color: state.roomFull ? ACCENT : HINT,
         });
       }
+    }
+
+    /* ---- CODE: join a room by its four characters -------------------------
+       The row is the menu's own: the label wears the small caps TRACK and CAR
+       wear, and the field ends on the right edge every value in this column
+       ends on, four places wide, in the value green the circuit name and the
+       room code already use. Empty places are dim dashes; the place waiting for
+       the next key blinks while the field has the keys. src/roomCode.ts owns
+       what may be typed and how long it may get. */
+    const codeA = this.stage(t, 0.53, 0.10, 4);
+    if (!state.room && codeA > 0) {
+      const focused = !!state.joinFocus;
+      const typed = (state.joinCode ?? '').toUpperCase();
+      const lit = focused || hot === 'join-code';
+      this.text('CODE', gx, yExtra + 1, { size: 8, color: lit ? CREAM : HINT, spacing: 2 });
+      const cell = 7;
+      for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
+        const ch = typed[i];
+        const next = focused && i === typed.length;
+        const blink = next && (time * 2) % 1 < 0.5;
+        this.text(ch ?? '–', gridRight - (ROOM_CODE_LENGTH - i) * cell + cell / 2, yExtra + 1, {
+          size: 8, weight: 700, align: 'center',
+          color: ch ? VALUE_GREEN : next ? (blink ? CREAM : 'rgba(242,238,225,0.45)') : 'rgba(242,238,225,0.4)',
+        });
+      }
+      this.buttons.push({ id: 'join-code', x: gx, y: yExtra - 2, w: colW, h: 13, label: 'CODE' });
     }
 
     /* ---- PLAY: a key, not a chip. It idles with a one-pixel breath ------ */

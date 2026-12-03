@@ -18,6 +18,7 @@ import { loadSheet, shadowPatch } from './stack';
 import { Sound } from './sound';
 import { account } from './account';
 import { Net, createRoom, gridPoint, makeRoomCode } from './net';
+import { isRoomCode, typeRoomCode } from './roomCode';
 import type { LapTracePoint } from './account';
 import { buildGhostModel, sampleGhost, ghostEvents } from './ghost';
 import { GhostFx } from './ghostFx';
@@ -647,6 +648,7 @@ async function boot() {
     camYaw = car.heading;
     setGantryBanner(true);
     adminPanel = false;
+    joinFocus = false;
     recorder.beginLap({ ...lapInfo(), launch: true });
     sound.start();
     /* the race brings the music with it: the map's own track, from silence */
@@ -657,6 +659,15 @@ async function boot() {
     }
   };
 
+  /* join by code: the same door the share link walks through. The URL names the
+     room, the room's own circuit wins on arrival, and a code nobody holds still
+     opens the room — the server creates it on first join, as it always has. */
+  const joinRoom = (code: string) => {
+    const url = new URL(location.href);
+    url.searchParams.set('room', code.toUpperCase());
+    url.searchParams.set('map', mapId);
+    location.href = url.toString();
+  };
   /* the chequer curtain closes over the circuit being left, and the navigation
      happens under it: the next page boots behind the same chequers and reveals
      from them, so a switch is cover → load → reveal, never load → cover →
@@ -686,6 +697,10 @@ async function boot() {
   let garage = false;
   let powerInfo = false;
   let settings = false;
+  /* join by code: what has been typed into the menu's CODE row, and whether the
+     row has the keys. Typing is the entry, Enter joins, Escape lets go. */
+  let joinCode = '';
+  let joinFocus = false;
   /* the full-board modal: one circuit per page so names never truncate, with
      tabs (or A/D) flipping pages and the wheel scrolling the page's rows.
      Data is fetched fresh on open; a stale copy is fine until it lands, and
@@ -888,6 +903,8 @@ async function boot() {
     { key: 'solo', run: () => { begin(); fullBoardOpen = false; } },
     // the title's corner menu is the UI's own state: nothing here to switch
     { key: 'menu', run: () => ui.toggleMenu() },
+    // the CODE row: a click puts the keys in the field, typing keeps them there
+    { key: 'join-code', run: () => { joinFocus = true; } },
     { key: 'pick-map-', prefix: true, run: (id) => {
       const i = Math.min(MAPS.length - 1, Math.max(0, Number(id.slice(9)) || 0));
       if (i !== mapIndex) pickCircuit(i);
@@ -1062,6 +1079,27 @@ async function boot() {
     if (car.aiming && fresh) {
       if (e.code === 'Enter') { placeWormhole(); return; }
       return;   // while the wrap is open, other session keys wait
+    }
+    /* the CODE row on the title: Tab (or a click) gives it the keys, the room's
+       own alphabet is all it takes, Backspace takes one back, Enter joins a full
+       code and Escape lets go. An empty field holds nothing of its own, so every
+       key the title already answers to still reaches it. A code in progress
+       holds them all, M and C included, because those are code letters. */
+    if (!running && !fullBoardOpen && !settings && !powerInfo) {
+      if (fresh && e.code === 'Tab' && !joinFocus) { joinFocus = true; e.preventDefault(); return; }
+      if (joinFocus) {
+        if (e.code === 'Escape') { joinCode = ''; joinFocus = false; return; }
+        if (e.code === 'Backspace') {
+          joinCode = joinCode.slice(0, -1);
+          if (!joinCode) joinFocus = false;
+          return;
+        }
+        if (e.code === 'Enter' && isRoomCode(joinCode)) { joinRoom(joinCode); return; }
+        const typed = typeRoomCode(joinCode, e.key ?? '');
+        if (typed !== joinCode) { joinCode = typed; return; }
+        if (joinCode) return;   // a code in progress holds every other key
+        joinFocus = false;      // an empty field never holds a key of its own
+      }
     }
     if (fresh && e.code === 'KeyM') { backToTitle(); return; }
     if (fresh && e.code === 'KeyC' && !started && !input.paused) { switchCarAtLine(); return; }
@@ -1731,6 +1769,7 @@ async function boot() {
       car, lapTime: started ? lapTime : 0, bestTime, started: running,
       paused: input.paused, laps: net.connected ? net.myLap : laps,
       room: roomParam || undefined, racers: net.count, roomCap: net.cap,
+      joinCode, joinFocus,
       connected: net.connected, roomFull: net.full,
       place: net.place, toast: net.notice && now < net.noticeUntil ? net.notice : undefined,
       remoteCars: roomParam ? net.remoteBodies() : undefined,
