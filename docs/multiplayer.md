@@ -20,8 +20,13 @@ browser ──WS  /api/ws?room&map──►  local API       lobby + poses + lap
   link names its circuit (`?room=FNXZ&map=alpine`) and the upgrade carries the
   same map, so a room reopened from the link comes back on the same track.
 - Every circuit the game ships can host a room. The server checks the name
-  against its own track-data list on create and on upgrade; only the creation
-  fixes the circuit, and an existing room keeps the one it was opened on.
+  against its own track-data list on create, on upgrade and on a switch.
+- The room's circuit is the room's, and it can move between races: either racer
+  picks a circuit card on the title, the server changes the room and tells every
+  socket, and every client rebuilds on the new circuit. Mid-race the switch is
+  refused; a finished race opens back up as a lobby on the new circuit, with the
+  old circuit's results left behind. A joiner after the switch lands on the new
+  circuit, because the room's map is what the upgrade and welcome carry.
 
 ## Protocol
 
@@ -33,6 +38,7 @@ Client → server:
 | `state` | `x, z, h, sp, u` | 20 Hz while racing |
 | `lap` | `ms, lap` | once per crossing |
 | `reset` | — | R: restart this car, or the room after a finish |
+| `map` | `map` | a circuit card is picked on the title; lobby only |
 
 `u` in a state is ignored. The server computes lap progress from the reported
 `x,z` against its own centreline, so a modified client cannot fake progress by
@@ -48,6 +54,7 @@ Server → client:
 | `lap` | `id, name, ms, valid, reason, lap, best, bestLap` |
 | `finish` | `winner, standings[], laps` |
 | `rematch` | `laps` |
+| `map` | `map`: the circuit the room moved to |
 | `left` | `id, name, count` |
 
 The server broadcasts one aggregate `states` frame at 20 Hz. Remote cars are
@@ -77,7 +84,10 @@ The race's HUD keeps its corners for the race:
 - A room's title also drops the solo leaderboard panel (the header, the circuit
   subtitle and the top-10 rows): online, the title carries the room and the
   shared race, not the solo competition. The `ALL MAPS · L` chip that opens the
-  boards stays, as does the map selector, the car selector and START.
+  boards stays, as do the car selector and START.
+- The map selector is the same five cards, online as in solo; in a room the card
+  that is lit is the room's circuit, and picking another one moves the room.
+  Cards, arrows and the 1-5 keys all go through that one pick.
 
 ## Car contact
 
@@ -164,8 +174,11 @@ modified clients, not a bespoke replay forgery.
 `POST /api/rooms` accepts `{room?, map?}` and creates or finds a room. `map` is
 any id in `server/track-data.json` (coast, alpine, sakura, mesa, interlagos); a
 name off that list is `400 invalid_room`, on the HTTP create and on the WS
-upgrade alike. The first creation fixes its circuit; welcome carries the
-authoritative map, and clients redirect a mismatched shared link.
+upgrade alike. The first creation sets the circuit; welcome carries the
+authoritative map, and clients redirect a mismatched shared link. A `map`
+message from a racer moves the room between races (see the protocol); the
+broadcast is what clients act on, so the picker's own page turns with everyone
+else's.
 `GET /api/rooms?room=CODE` exposes the roster, slots, countdown, laps and frozen
 finish standings.
 
@@ -196,7 +209,9 @@ clients retry and recreate it. Empty-room expiry starts at the last departure.
 
 Run `npm test` and `npm run build`. `server/rooms.test.mjs` covers roster, slots,
 the two seats and the third-joiner 4005, every circuit opening a room, a lap
-judged on that room's own circuit, an off-list map name, countdown, late joins,
+judged on that room's own circuit, an off-list map name, a room's circuit moving
+between races (and a joiner landing on the new one), the mid-race refusal,
+countdown, late joins,
 route/time validation, reset, finish, tickets and expiry.
 `server/rooms-api.test.mjs` exercises bearer identity, allowed and refused origins,
 HTTP roster reads, a non-coast room through create and upgrade, an off-list map,
