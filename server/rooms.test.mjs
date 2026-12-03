@@ -77,6 +77,51 @@ test('a lap is judged against the circuit the room is racing on', () => {
   assert.equal(s.ws.frames.at(-1).best.ms, 20000);
 });
 
+test('a room moves circuit between races, and every racer hears it', () => {
+  const s = setup();
+  const other = s.rooms.join(new Socket(), s.room);
+  s.rooms.message(s.room, s.c, { t: 'map', map: 'mesa' });
+  assert.equal(s.room.map, 'mesa');
+  assert.equal(s.rooms.summary(s.room).map, 'mesa');
+  assert.equal(other.ws.frames.filter((f) => f.t === 'map').at(-1).map, 'mesa');
+  // the laps and bests went with the circuit being left
+  for (const c of s.room.clients.values()) {
+    assert.equal(c.lap, 0);
+    assert.equal(c.bestLapMs, 0);
+    assert.equal(c.lastStateAt, null);
+  }
+  // both cars are parked on the new circuit's grid, not on the old one's
+  const start = DATA.mesa.start;
+  for (const racer of s.rooms.roster(s.room)) {
+    assert.ok(Math.hypot(racer.x - start.x, racer.z - start.z) < 12, racer.name);
+  }
+  // a name off the list changes nothing, and so does naming the current circuit
+  s.rooms.message(s.room, s.c, { t: 'map', map: 'nowhere' });
+  s.rooms.message(s.room, s.c, { t: 'map', map: 'mesa' });
+  assert.equal(s.room.map, 'mesa');
+  // a departure frees the seat, and a joiner lands on the circuit the room moved to
+  other.ws.close(1000);
+  const late = new Socket(); s.rooms.join(late, s.room);
+  assert.equal(late.frames[0].map, 'mesa');
+});
+
+test('a circuit switch is refused mid-race and opens a finished room as a lobby', () => {
+  const s = setup();
+  start(s);
+  s.rooms.message(s.room, s.c, { t: 'map', map: 'alpine' });
+  assert.equal(s.room.map, 'coast');
+  assert.equal(s.ws.frames.filter((f) => f.t === 'map').length, 0);
+  for (let i = 1; i <= 3; i++) lap(s);
+  assert.equal(s.room.finished, true);
+  // the race is over, so the circuit may move — and its results stay behind
+  s.rooms.message(s.room, s.c, { t: 'map', map: 'alpine' });
+  assert.equal(s.room.map, 'alpine');
+  assert.equal(s.room.finished, false);
+  assert.equal(s.room.startAt, 0);
+  assert.equal(s.room.standings.length, 0);
+  assert.equal(s.room.best, null);
+});
+
 test('countdown starts once; lobby poses and early laps never accrue progress', () => {
   const s = setup();
   lap(s); assert.equal(s.c.lap, 0);

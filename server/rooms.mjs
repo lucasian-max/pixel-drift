@@ -151,6 +151,21 @@ export class Rooms {
       } else this.resetClient(room, c);
       return;
     }
+    /* The circuit belongs to the room, not to whoever opened it: between races
+       either racer may move it, the server validates the name and everyone is
+       told. Mid-race it is refused — the laps in flight and the standings are
+       the circuit being left — and a finished race opens back up as a lobby on
+       the new circuit rather than carrying its results across. */
+    if (msg.t === 'map') {
+      if (typeof msg.map !== 'string' || !Object.hasOwn(TRACKS, msg.map)) return;
+      if (room.startAt && !room.finished) return;
+      if (room.map === msg.map) return;
+      room.map = msg.map;
+      Object.assign(room, { finished: false, winner: null, best: null, startAt: 0, standings: [] });
+      for (const racer of room.clients.values()) this.resetClient(room, racer, true);
+      this.broadcast(room, { t: 'map', map: room.map });
+      return;
+    }
     if (msg.t === 'state') {
       const { x, z, h, sp } = msg;
       if (![x, z, h, sp].every(Number.isFinite) || Math.abs(x) > 10000 || Math.abs(z) > 10000) return;

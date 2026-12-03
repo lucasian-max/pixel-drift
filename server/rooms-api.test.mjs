@@ -90,6 +90,15 @@ test('HTTP and WS integrate room tickets, bearer accounts, origins and the live 
   assert.equal((await (await fetch(base + '/api/rooms?room=ALPN')).json()).map, 'alpine');
   const alpineWs = connect('/api/ws?room=ALPN&ticket=' + alpine.body.ticket);
   assert.equal(JSON.parse((await once(alpineWs, 'message'))[0]).map, 'alpine');
+  // a racer can move the room's circuit from the socket, and the room is what
+  // HTTP reads back: the map is the room's, not the socket's own idea of it
+  alpineWs.send(JSON.stringify({ t: 'map', map: 'sakura' }));
+  let switched = 'alpine';
+  for (let i = 0; i < 50 && switched !== 'sakura'; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+    switched = (await (await fetch(base + '/api/rooms?room=ALPN')).json()).map;
+  }
+  assert.equal(switched, 'sakura');
   // a shared link carries its circuit through the cookie join that opens the room
   const linked = connect('/api/ws?room=LMAP&map=mesa', 'http://localhost');
   assert.equal(JSON.parse((await once(linked, 'message'))[0]).map, 'mesa');
