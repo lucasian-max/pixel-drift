@@ -2116,13 +2116,20 @@ export class PixelUI {
        out loud when even that will not fit. Silence is worse than a smaller
        board. */
     const boardOn = !!acct && state.board !== false;
-    const boardFull = boardOn && w >= 560 && boardGutter >= 116;
-    const boardMini = boardOn && !boardFull && boardGutter >= 96;
+    /* online, the corner is the room's: the panel is the solo competition, and
+       a room's title carries the shared race instead. The chip that opens the
+       boards stays — it is the way into them, not one of the boards. */
+    const boardPanel = boardOn && !state.room;
+    const boardFull = boardPanel && w >= 560 && boardGutter >= 116;
+    const boardMini = boardPanel && !boardFull && boardGutter >= 96;
     let chipY = 20;
     if (boardFull) chipY = 20 + this.drawBoardPanel(state, boardLx, 20, boardGutter) + 6;
     else if (boardMini) chipY = 20 + this.drawBoardMini(state, boardLx, 20, boardGutter) + 6;
     {
-      const label = boardFull || boardMini ? 'ALL MAPS · L' : 'BOARDS · L';
+      /* the chip names the widest form it can open in the gutter it has, so its
+         wording follows the room, not whether the panel above it drew */
+      const roomy = w >= 560 && boardGutter >= 116;
+      const label = boardOn && (roomy || boardMini) ? 'ALL MAPS · L' : 'BOARDS · L';
       const aw = this.measure(label, 8, 700) + 18;
       const ax = w - aw - 8;
       pxRect(c, ax, chipY, aw, 13, hot === 'board-all' ? 'rgba(242,238,225,0.18)' : SLAB);

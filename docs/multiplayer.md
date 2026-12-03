@@ -74,6 +74,10 @@ The race's HUD keeps its corners for the race:
   says only what the room is doing — `CONNECTING…`, or `ROOM FULL` — and there
   is no floating chip and no roster panel over the lockup. Solo's title has no
   ROOM section at all.
+- A room's title also drops the solo leaderboard panel (the header, the circuit
+  subtitle and the top-10 rows): online, the title carries the room and the
+  shared race, not the solo competition. The `ALL MAPS · L` chip that opens the
+  boards stays, as does the map selector, the car selector and START.
 
 ## Car contact
 
