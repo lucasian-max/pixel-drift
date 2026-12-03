@@ -73,14 +73,6 @@ export async function createRoom(map = 'coast'): Promise<string | null> {
   return r.ok ? r.body?.room ?? null : null;
 }
 
-/** Same alphabet the server accepts; used if the HTTP create call is down. */
-export function makeRoomCode(): string {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = '';
-  for (let i = 0; i < 4; i++) code += alphabet[(Math.random() * alphabet.length) | 0];
-  return code;
-}
-
 export class Net {
   room = '';
   map = 'coast';

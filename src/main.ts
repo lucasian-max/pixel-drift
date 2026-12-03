@@ -17,8 +17,8 @@ import { PixelUI } from './pixelui';
 import { loadSheet, shadowPatch } from './stack';
 import { Sound } from './sound';
 import { account } from './account';
-import { Net, createRoom, gridPoint, makeRoomCode } from './net';
-import { isRoomCode, typeRoomCode } from './roomCode';
+import { Net, gridPoint } from './net';
+import { isRoomCode, typeRoomCode, makeRoomCode } from './roomCode';
 import type { LapTracePoint } from './account';
 import { buildGhostModel, sampleGhost, ghostEvents } from './ghost';
 import { GhostFx } from './ghostFx';
@@ -697,7 +697,7 @@ async function boot() {
   let garage = false;
   let powerInfo = false;
   let settings = false;
-  /* join by code: what has been typed into the menu's CODE row, and whether the
+  /* join by code: what has been typed into the menu's JOIN row, and whether the
      row has the keys. Typing is the entry, Enter joins, Escape lets go. */
   let joinCode = '';
   let joinFocus = false;
@@ -903,24 +903,15 @@ async function boot() {
     { key: 'solo', run: () => { begin(); fullBoardOpen = false; } },
     // the title's corner menu is the UI's own state: nothing here to switch
     { key: 'menu', run: () => ui.toggleMenu() },
-    // the CODE row: a click puts the keys in the field, typing keeps them there
+    // the JOIN row: a click puts the keys in the field, typing keeps them there
     { key: 'join-code', run: () => { joinFocus = true; } },
     { key: 'pick-map-', prefix: true, run: (id) => {
       const i = Math.min(MAPS.length - 1, Math.max(0, Number(id.slice(9)) || 0));
       if (i !== mapIndex) pickCircuit(i);
     } },
     { key: 'prev-car', run: () => cycleCar(-1) },
-    { key: 'online', run: () => {
-      void createRoom(mapId).then((code) => {
-        const url = new URL(location.href);
-        url.searchParams.set('room', code ?? makeRoomCode());
-        // the shared link names its circuit: a room reopened from it (an
-        // expired code, a join that has to create the room) comes back on the
-        // same track instead of the default one
-        url.searchParams.set('map', mapId);
-        location.href = url.toString();
-      });
-    } },
+    // HOST picks a code, then takes the very same ticketed join as the field.
+    { key: 'host', run: () => joinRoom(makeRoomCode()) },
     { key: 'next-car', run: () => cycleCar(1) },
     { key: 'power-info', run: () => { powerInfo = !powerInfo; if (powerInfo) fullBoardOpen = false; } },
     { key: 'board-all', run: () => openFullBoard() },
@@ -1080,12 +1071,12 @@ async function boot() {
       if (e.code === 'Enter') { placeWormhole(); return; }
       return;   // while the wrap is open, other session keys wait
     }
-    /* the CODE row on the title: Tab (or a click) gives it the keys, the room's
+    /* the JOIN row on the title: Tab (or a click) gives it the keys, the room's
        own alphabet is all it takes, Backspace takes one back, Enter joins a full
        code and Escape lets go. An empty field holds nothing of its own, so every
        key the title already answers to still reaches it. A code in progress
        holds them all, M and C included, because those are code letters. */
-    if (!running && !fullBoardOpen && !settings && !powerInfo) {
+    if (!running && !roomParam && !garage && !fullBoardOpen && !settings && !powerInfo) {
       if (fresh && e.code === 'Tab' && !joinFocus) { joinFocus = true; e.preventDefault(); return; }
       if (joinFocus) {
         if (e.code === 'Escape') { joinCode = ''; joinFocus = false; return; }

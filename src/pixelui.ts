@@ -207,7 +207,7 @@ function pxBorder(c: CanvasRenderingContext2D, x: number, y: number, w: number, 
   c.fillRect(x + w - 1, y + 1, 1, h - 2);
 }
 
-export type HitId = 'prev-car' | 'next-car' | 'online' | 'solo' | 'login' | 'logout'
+export type HitId = 'prev-car' | 'next-car' | 'host' | 'solo' | 'login' | 'logout'
   | 'power-info' | 'garage' | 'garage-back' | 'menu'
   | 'admin' | 'admin-close' | 'admin-clear' | 'admin-dashboard' | 'admin-upload' | `admin-del-${number}`
   | 'settings' | `setting-${string}`
@@ -1871,8 +1871,8 @@ export class PixelUI {
     const logoH = logoSize * 2 + 2;
     const carRowH = 24;
     const linkH = 11;
-    const roomH = 21;   // the ROOM caption row and the one line under it
-    const joinH = 14;   // the CODE row: a label and four places
+    const roomH = 29;   // ROOM and its count, then the code box and status
+    const joinH = 14;   // JOIN and the same four-place box a room wears
     const playH = 28;
     const hintH = 9;
 
@@ -1880,7 +1880,7 @@ export class PixelUI {
        the gaps inside a group stay tight and the gaps between groups take the
        space — that is what makes it read as four things instead of eight.
        One row sits between CAR's link and START either way: a room's ROOM
-       caption, or the CODE field that joins one. Both are sections of this
+       caption and code box, or the JOIN field that joins one. Both are sections of this
        column, never overlays. */
     const blocks = [logoH, 10, gridH, 10, carRowH, linkH, state.room ? roomH : joinH, playH, hintH];
     const weights = [2.2, 0.4, 1.8, 0.35, 0.6, 1.9, 0.6, 0.7, 0.5];
@@ -2037,57 +2037,49 @@ export class PixelUI {
       this.buttons.push({ ...this.bGarage });
     }
 
-    /* ---- ROOM: the caption row TRACK and CAR already wear -----------------
-       A ?room= link is a lobby, and the one thing to read in it is the code:
-       the label on the left, the head count in CAR's own 1/2 idiom, and the
-       code right-aligned in the value green the circuit name wears, so all
-       three right edges line up down the column. The line under it is only
-       ever the room telling you what it is doing: connecting, or full. */
-    const roomA = this.stage(t, 0.53, 0.10, 4);
-    if (state.room && roomA > 0) {
-      const code = state.room.toUpperCase();
-      this.text('ROOM', gx, yExtra + 1, { size: 8, color: HINT, spacing: 2 });
-      const codeW = this.measure(code, 8, 700, 1);
-      this.text(code, gridRight, yExtra + 1, {
-        size: 8, weight: 700, color: VALUE_GREEN, align: 'right', spacing: 1,
+    /* ---- HOST / JOIN: the same code box on either side of the door --------
+       JOIN gives the four places the keys; in a room they hold the code to
+       share. ROOM keeps its count on the column's right edge, with the status
+       beside the box below it. The box itself ends on that same edge. */
+    const codeA = this.stage(t, 0.53, 0.10, 4);
+    if (codeA > 0) {
+      const inRoom = !!state.room;
+      const focused = !inRoom && !!state.joinFocus;
+      const typed = (state.room || state.joinCode || '').toUpperCase();
+      const lit = focused || (!inRoom && hot === 'join-code');
+      this.text(inRoom ? 'ROOM' : 'JOIN', gx, yExtra + 1, {
+        size: 8, color: lit ? CREAM : HINT, spacing: 2,
       });
-      if (state.roomCap) {
-        this.text(`${state.racers ?? 1}/${state.roomCap}`, gridRight - codeW - 10, yExtra + 1, {
+      if (inRoom && state.roomCap) {
+        this.text(`${state.racers ?? 1}/${state.roomCap}`, gridRight, yExtra + 1, {
           size: 8, weight: 700, color: CREAM, align: 'right', spacing: 1,
         });
       }
-      const status = state.roomFull ? 'ROOM FULL' : !state.connected ? 'CONNECTING…' : '';
-      if (status) {
-        this.text(status, gx, yExtra + 12, {
-          size: 8, weight: state.roomFull ? 700 : 400, color: state.roomFull ? ACCENT : HINT,
-        });
-      }
-    }
-
-    /* ---- CODE: join a room by its four characters -------------------------
-       The row is the menu's own: the label wears the small caps TRACK and CAR
-       wear, and the field ends on the right edge every value in this column
-       ends on, four places wide, in the value green the circuit name and the
-       room code already use. Empty places are dim dashes; the place waiting for
-       the next key blinks while the field has the keys. src/roomCode.ts owns
-       what may be typed and how long it may get. */
-    const codeA = this.stage(t, 0.53, 0.10, 4);
-    if (!state.room && codeA > 0) {
-      const focused = !!state.joinFocus;
-      const typed = (state.joinCode ?? '').toUpperCase();
-      const lit = focused || hot === 'join-code';
-      this.text('CODE', gx, yExtra + 1, { size: 8, color: lit ? CREAM : HINT, spacing: 2 });
       const cell = 7;
+      const fieldW = ROOM_CODE_LENGTH * cell + 8;
+      const fieldX = gridRight - fieldW;
+      const fieldY = inRoom ? yExtra + 12 : yExtra - 3;
+      pxRect(c, fieldX, fieldY, fieldW, 15, SLAB);
+      pxBorder(c, fieldX, fieldY, fieldW, 15, lit ? CREAM : LINE);
       for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
         const ch = typed[i];
         const next = focused && i === typed.length;
         const blink = next && (time * 2) % 1 < 0.5;
-        this.text(ch ?? '–', gridRight - (ROOM_CODE_LENGTH - i) * cell + cell / 2, yExtra + 1, {
+        this.text(ch ?? '–', fieldX + 4 + i * cell + cell / 2, fieldY + 4, {
           size: 8, weight: 700, align: 'center',
           color: ch ? VALUE_GREEN : next ? (blink ? CREAM : 'rgba(242,238,225,0.45)') : 'rgba(242,238,225,0.4)',
         });
       }
-      this.buttons.push({ id: 'join-code', x: gx, y: yExtra - 2, w: colW, h: 13, label: 'CODE' });
+      if (inRoom) {
+        const status = state.roomFull ? 'ROOM FULL' : !state.connected ? 'CONNECTING…' : '';
+        if (status) {
+          this.text(status, gx, fieldY + 4, {
+            size: 8, weight: state.roomFull ? 700 : 400, color: state.roomFull ? ACCENT : HINT,
+          });
+        }
+      } else {
+        this.buttons.push({ id: 'join-code', x: gx, y: fieldY, w: colW, h: 15, label: 'JOIN' });
+      }
     }
 
     /* ---- PLAY: a key, not a chip. It idles with a one-pixel breath ------ */
@@ -2116,14 +2108,14 @@ export class PixelUI {
       });
       this.buttons.push({ ...b });
       if (!state.room) {
-        const online: Button = { id: 'online', label: 'ONLINE', x: cx + 6, y: b.y, w: 116, h: b.h };
-        pxRect(c, online.x + 2, online.y + 2, online.w, online.h, SHADOW);
-        pxRect(c, online.x, online.y, online.w, online.h, SLAB);
-        pxBorder(c, online.x, online.y, online.w, online.h, hot === 'online' ? CREAM : LINE);
-        this.text(online.label, online.x + online.w / 2, online.y + 7, {
+        const host: Button = { id: 'host', label: 'HOST', x: cx + 6, y: b.y, w: 116, h: b.h };
+        pxRect(c, host.x + 2, host.y + 2, host.w, host.h, SHADOW);
+        pxRect(c, host.x, host.y, host.w, host.h, SLAB);
+        pxBorder(c, host.x, host.y, host.w, host.h, hot === 'host' ? CREAM : LINE);
+        this.text(host.label, host.x + host.w / 2, host.y + 7, {
           size: 16, weight: 700, color: CREAM, align: 'center',
         });
-        this.buttons.push(online);
+        this.buttons.push(host);
       }
     }
 

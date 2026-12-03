@@ -3,7 +3,7 @@
 Casual same-circuit racing. A room is a four-character code in the URL
 (`?room=FNXZ&map=alpine`); the title screen shows it so the link could be shared,
 and the map beside it is the circuit the room races on. The same code can be
-typed into the title's CODE row: both doors end in the same room state, and a
+typed into the title's JOIN box: HOST and JOIN end in the same room state, and a
 valid code nobody holds opens the room on first join, as it always has.
 
 ## Topology
@@ -76,13 +76,12 @@ The race's HUD keeps its corners for the race:
   (your own car keeps the red wedge), from the same smoothed pose the remote
   car is drawn at. Solo draws no rings.
 - The lobby is the menu, not an overlay on it. A `?room=` link adds one ROOM
-  section to the title column, between CAR's VIEW CAR link and the START
-  button: the label on the left, the head count in CAR's own `1/2` idiom, and
-  the room code right-aligned in the same green the circuit value wears, on the
-  same right edge as the circuit and the car count. One small caption under it
-  says only what the room is doing — `CONNECTING…`, or `ROOM FULL` — and there
-  is no floating chip and no roster panel over the lockup. Solo's title has no
-  ROOM section at all.
+  section to the title column, between CAR's VIEW CAR link and START. The label
+  sits on the left and the head count (`1/2`, then `2/2`) ends on the column's
+  right edge. Below it, the room code sits inside the same four-place box JOIN
+  uses, in the circuit value green; the box ends on that same right edge.
+  `CONNECTING…` or `ROOM FULL` sits beside the box when needed. The room's box
+  is read-only: title keys still control the room, including START and circuits.
 - A room's title also drops the solo leaderboard panel (the header, the circuit
   subtitle and the top-10 rows): online, the title carries the room and the
   shared race, not the solo competition. The `ALL MAPS · L` chip that opens the
@@ -90,14 +89,39 @@ The race's HUD keeps its corners for the race:
 - The map selector is the same five cards, online as in solo; in a room the card
   that is lit is the room's circuit, and picking another one moves the room.
   Cards, arrows and the 1-5 keys all go through that one pick.
-- The solo title's CODE row joins a room by hand: `CODE` in the small caps of
-  TRACK and CAR, four places in the value green on the same right edge. A click
-  or Tab gives the row the keys; only the room's own alphabet enters it (no
-  I/O/0/1, four places, `src/roomCode.ts`), Backspace takes one back, Enter
-  joins a full code and Escape lets go. Joining navigates to the same
-  `?room=CODE&map=` link the share button builds, so the ticketed join, the
-  room's own circuit and the ROOM row all behave exactly as they do for a link.
-  An empty field holds no key of its own: every title shortcut still works.
+
+## Host and join
+
+The solo title has two explicit doors: HOST beside PLAY, and JOIN beside the
+four-place code box. PLAY, the solo board panel and PB chip keep their behavior.
+
+- **HOST** picks four characters from the room alphabet and calls the same
+  `joinRoom(code)` as typed entry. Both navigate to `?room=CODE&map=...` with the
+  selected circuit; `Net.open()` then makes the authenticated `/api/rooms`
+  request and offers its single-use ticket to the WebSocket upgrade. Hosting
+  needs no separate preliminary create request. A valid unused code opens a
+  room on first join, as shared links always have.
+- **JOIN** gives the box the keys on click or Tab. Only the room alphabet
+  enters it (`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, no I/O/0/1, four places,
+  `src/roomCode.ts`); lowercase becomes uppercase. Backspace takes one back,
+  Enter joins a full code, and Escape clears the entry and lets go. The next
+  empty place blinks while focused. An empty field holds no key of its own:
+  the title's existing shortcuts still work.
+- **In the room**, the same box holds the full code for either racer to share,
+  along with the browser's unchanged `?room=CODE&map=...` link. ROOM keeps its
+  count and status, START starts the shared countdown, and every circuit card
+  still asks the room to switch maps. A typed code and an existing shared link
+  take the same ticketed path; the room's authoritative map still wins.
+
+The borrowed pattern is an explicit create/join choice and a persistent lobby
+invitation: [skribbl](https://skribbl.io/) exposes Create Private Room and an
+invite link; [Gartic Phone](https://play.google.com/store/apps/details?id=com.gartic.garticphone)
+describes creating a room and sharing a link or QR code;
+[Jackbox](https://www.jackboxgames.com/how-to-play) displays the host's code for
+players to enter; [Kart Bros](https://kartbros.io/) calls its online choices Host
+or Join; [Mario Kart World](https://en-americas-support.nintendo.com/app/answers/detail/a_id/68610)
+separates Create Room and Search by Room ID. Pixel Drift keeps its own pixel
+labels, four places, value color and right edge, with no extra invitation copy.
 
 ## Car contact
 
@@ -162,7 +186,7 @@ submit dirty laps, and shows `OFF TRACK — LAP WON'T COUNT` and
 - **Room full:** the upgrade handler closes with code 4005. The chip shows
   `ROOM FULL`; automatic retries stop. Reload after a slot becomes free.
 - **Invalid room code:** the client keeps retrying with `CONNECTING…`; use the
-  four-character alphabet (no `I/O/0/1`). The title's CODE row cannot take a
+  four-character alphabet (no `I/O/0/1`). The title's JOIN box cannot take a
   character off that alphabet, so a mistyped code never leaves the menu.
 - **Duplicate tab:** each connection gets its own id and grid slot.
 - **Tab hidden:** the socket stays open but the render loop pauses; the last
@@ -224,9 +248,10 @@ judged on that room's own circuit, an off-list map name, a room's circuit moving
 between races (and a joiner landing on the new one), the mid-race refusal,
 countdown, late joins,
 route/time validation, reset, finish, tickets and expiry.
-`scripts/room-code.check.mjs` holds the CODE row's alphabet to the server's
+`scripts/room-code.check.mjs` holds the host/join alphabet to the server's
 (character for character) and covers what may be typed, how long the field gets,
-Backspace, and when a code is joinable.
+Backspace, when a code is joinable, and hosting's generator at every alphabet
+position and both random-number boundaries.
 `server/rooms-api.test.mjs` exercises bearer identity, allowed and refused origins,
 HTTP roster reads, a non-coast room through create and upgrade, an off-list map,
 state frames, full-room 4005, ticket replay and the production HTTP/WebSocket
@@ -239,3 +264,9 @@ three full laps through unchanged room validation. No test cheats were committed
 The four required screenshots and the machine-readable roster/frame/finish
 evidence are delivered under work/. Full-room retry suppression,
 rematch, reconnect and an actual API shutdown/restart were also exercised.
+
+
+Host/join browser proof uses two separate headless Selenium Firefox profiles.
+`tmp/multiplayer-shots/host-join/` holds the solo doors, half-typed focused JOIN
+box, host room at `1/2`, and shared room at `2/2`. The second client enters the
+code with keyboard events; the room code is not put in its URL by the test.

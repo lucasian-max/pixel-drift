@@ -20,3 +20,12 @@ export function typeRoomCode(code: string, key: string): string {
 export function isRoomCode(code: string): boolean {
   return code.length === ROOM_CODE_LENGTH && [...code].every((ch) => ROOM_CODE_ALPHABET.includes(ch));
 }
+
+/** Hosting takes the same alphabet and the same four places as typed entry. */
+export function makeRoomCode(): string {
+  let code = '';
+  for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
+    code += ROOM_CODE_ALPHABET[(Math.random() * ROOM_CODE_ALPHABET.length) | 0];
+  }
+  return code;
+}
