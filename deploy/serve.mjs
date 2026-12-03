@@ -26,13 +26,6 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://localhost');
-  /* the old address forwards to the drift.iammridul.me mirror — 302, not
-     301, so the move is easy to undo if the mirror ever has to come back */
-  const host = (req.headers.host || '').toLowerCase().split(':')[0];
-  if (host === 'drift.lucasian.tech') {
-    res.writeHead(302, { location: `https://drift.iammridul.me${url.pathname}${url.search}` });
-    return res.end();
-  }
   if (url.pathname.startsWith('/api/')) return proxy(req, res, url);
   serve(req, res, url);
 });
