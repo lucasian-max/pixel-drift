@@ -39,15 +39,14 @@ function lap(s, ms = 20000, t = DATA[s.room.map] ?? track) {
 
 test('roster owns unique ids and slots; full closes 4005 and a departure frees its slot', () => {
   const s = setup();
-  const others = Array.from({ length: 7 }, () => new Socket());
-  for (const ws of others) s.rooms.join(ws, s.room);
-  assert.deepEqual(s.rooms.roster(s.room).map((r) => r.slot).sort(), [0,1,2,3,4,5,6,7]);
-  assert.equal(new Set(s.rooms.roster(s.room).map((r) => r.id)).size, 8);
-  const ninth = new Socket(); s.rooms.join(ninth, s.room); assert.equal(ninth.code, 4005);
-  others[2].close(1000);
+  const second = s.rooms.join(new Socket(), s.room);
+  assert.deepEqual(s.rooms.roster(s.room).map((r) => r.slot).sort(), [0, 1]);
+  assert.equal(new Set(s.rooms.roster(s.room).map((r) => r.id)).size, 2);
+  const third = new Socket(); s.rooms.join(third, s.room); assert.equal(third.code, 4005);
+  second.ws.close(1000);
   const replacement = s.rooms.join(new Socket(), s.room);
-  assert.equal(replacement.slot, 3);
-  assert.equal(s.room.clients.size, 8);
+  assert.equal(replacement.slot, 1);
+  assert.equal(s.room.clients.size, 2);
   assert.equal(s.rooms.get('TEST', 'alpine').map, 'coast');
 });
 
@@ -88,6 +87,7 @@ test('countdown starts once; lobby poses and early laps never accrue progress', 
   assert.equal(s.c.progress, 0);
   const late = new Socket(); s.rooms.join(late, s.room);
   assert.equal(late.frames[0].startIn, 3600);
+  late.close(1000);   // two seats: the next joiner needs this one to leave
   s.advance(4000);
   const racing = new Socket(); s.rooms.join(racing, s.room);
   assert.equal(racing.frames[0].startIn, 0);
@@ -104,6 +104,7 @@ test('three driven laps finish once in race order; reset rematches every racer',
   assert.equal(s.room.standings[1].id, other.id);
   assert.equal(s.ws.frames.filter((f) => f.t === 'finish').length, 1);
   lap(s); assert.equal(s.c.lap, 3);
+  other.ws.close(1000);   // the finished room frees a seat for the late joiner
   const late = new Socket(); s.rooms.join(late, s.room);
   assert.equal(late.frames[0].standings.length, 2);
   s.rooms.message(s.room, s.c, { t: 'reset' });

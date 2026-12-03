@@ -104,11 +104,9 @@ test('HTTP and WS integrate room tickets, bearer accounts, origins and the live 
   const cookie = connect('/api/ws?room=CKKK', 'http://localhost');
   // Separate unauthenticated room connections still receive a guest identity.
   assert.match(JSON.parse((await once(cookie, 'message'))[0]).name, /^GUEST/);
-  for (let i = 0; i < 7; i++) {
-    const peer = connect('/api/ws?room=TEST', 'https://drift.iammridul.me');
-    const [raw] = await once(peer, 'message');
-    assert.equal(JSON.parse(raw).slot, i + 1);
-  }
+  // two seats: the second racer is the last one in, and the third is a full room
+  const peer = connect('/api/ws?room=TEST', 'https://drift.iammridul.me');
+  assert.equal(JSON.parse((await once(peer, 'message'))[0]).slot, 1);
   const full = connect('/api/ws?room=TEST');
   const [code] = await once(full, 'close'); assert.equal(code, 4005);
   assert.deepEqual((await (await fetch(base + '/api/times')).json()).times, []);

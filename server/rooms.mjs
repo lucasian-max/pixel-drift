@@ -6,6 +6,8 @@ import { RULES } from './anticheat.mjs';
 const TRACKS = JSON.parse(fs.readFileSync(new URL('./track-data.json', import.meta.url), 'utf8'));
 export const ROOM_CODE_RE = /^[A-HJ-NP-Z2-9]{4}$/;
 export const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
+// two seats: a room is a head-to-head, and the grid puts those two side by side
+export const MAX_RACERS = 2;
 export const TICK_MS = 50;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const LAPS = 3, COUNTDOWN = 3600, MIN_LAP_MS = 12000, MAX_LAP_MS = 600000;
@@ -104,7 +106,7 @@ export class Rooms {
     if (clearBest) c.bestLapMs = 0;
   }
   join(ws, room, user = null) {
-    if (room.clients.size >= 8) { ws.close(4005, 'room full'); return; }
+    if (room.clients.size >= MAX_RACERS) { ws.close(4005, 'room full'); return; }
     if (!room.clients.size) {
       Object.assign(room, { finished: false, winner: null, best: null, startAt: 0, standings: [] });
     }
