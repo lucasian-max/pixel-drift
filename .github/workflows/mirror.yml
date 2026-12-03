@@ -1,0 +1,31 @@
+name: mirror
+on:
+  push:
+    branches: [master]
+permissions:
+  contents: write
+jobs:
+  gh-pages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: node tools/itch-package.mjs --no-verify
+        env: { ITCH_OUT: /tmp/itch-out }
+      - run: |
+          rm -rf /tmp/pages-out && mkdir -p /tmp/pages-out
+          unzip -q /tmp/itch-out/pixel-drift-*.zip -d /tmp/pages-out
+          touch /tmp/pages-out/.nojekyll
+      - run: |
+          cd /tmp/pages-out
+          git init -q -b gh-pages .
+          git add -A
+          git -c user.name=lucasian-max \
+              -c user.email=174244741+lucasian-max@users.noreply.github.com \
+              commit -qm "mirror build of pixel-drift ${GITHUB_SHA}"
+          git push -q --force "https://x-access-token:${GITHUB_TOKEN}@github.com/lucasian-max/pixel-drift.git" gh-pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
