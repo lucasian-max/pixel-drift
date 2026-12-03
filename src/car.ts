@@ -511,4 +511,30 @@ export class Car {
     if (Math.abs(this.x) > edge) { this.x = Math.sign(this.x) * edge; this.vx *= -0.3; }
     if (Math.abs(this.z) > edge) { this.z = Math.sign(this.z) * edge; this.vz *= -0.3; }
   }
+
+  /** Car-to-car contact for room races. Every body is a circle half a car wide
+      and the local car is pushed back out of it with the same normal bounce a
+      barrier gives, so an opponent is something you hit instead of drive
+      through. Solo passes no bodies: solo physics are untouched. */
+  separate(bodies: { x: number; z: number }[]) {
+    const min = 3.4;   // 1.7 each: two cars still fit the road abreast
+    for (const b of bodies) {
+      const dx = this.x - b.x, dz = this.z - b.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= min) continue;
+      // dead centre: shove along the nose rather than pick a random side
+      const nx = d > 1e-4 ? dx / d : -Math.sin(this.heading);
+      const nz = d > 1e-4 ? dz / d : -Math.cos(this.heading);
+      this.x = b.x + nx * min;
+      this.z = b.z + nz * min;
+      const vn = this.vx * nx + this.vz * nz;
+      if (vn < 0) {
+        this.vx -= vn * nx * 1.4;
+        this.vz -= vn * nz * 1.4;
+        this.speed = this.vx * -Math.sin(this.heading) + this.vz * -Math.cos(this.heading);
+        if (-vn > 2 && this.onImpact) this.onImpact(Math.min(1, -vn / 14));
+      }
+      this.sync();
+    }
+  }
 }

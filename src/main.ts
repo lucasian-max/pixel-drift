@@ -1464,8 +1464,13 @@ async function boot() {
         acc += dt;
         let steps = 0;
         const stepCap = devFrozen ? devPending : 6;
+        /* a room's opponents are bodies, not ghosts: the local car is pushed out
+           of every remote car after each step, against the same smoothed pose
+           the minimap draws. One list a frame, so the push cannot lag a packet. */
+        const bodies = roomParam ? net.remoteBodies() : [];
         while (acc >= STEP && steps++ < stepCap) {
           car.update(STEP, controls, world);
+          if (bodies.length) car.separate(bodies);
           acc -= STEP;
           const ti = car.trackIndex;
           const tp = track[ti] ?? track[0];
