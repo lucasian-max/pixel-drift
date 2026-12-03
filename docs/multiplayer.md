@@ -1,21 +1,27 @@
 # Multiplayer rooms
 
 Casual same-circuit racing. A room is a four-character code in the URL
-(`?room=FNXZ`); the title screen shows it so the link could be shared.
+(`?room=FNXZ&map=alpine`); the title screen shows it so the link could be shared,
+and the map beside it is the circuit the room races on.
 
 ## Topology
 
 ```
 browser ──HTTP /api/rooms──►  local API (node, 127.0.0.1:8790)
-browser ──WS  /api/ws?room──►  local API          lobby + poses + laps
+browser ──WS  /api/ws?room&map──►  local API       lobby + poses + laps
 ```
 
 - Vite proxies `/api` (including the WebSocket upgrade) to the API.
 - The API and web server run as `sprite-drift-api` / `sprite-drift-web`
   systemd user services; the production web server is `deploy/serve.mjs`, which proxies HTTP and WS.
 - Rooms live in memory for two hours after the last client leaves. No database.
-- Up to 8 racers per room. Eight is the grid size the client staggers for.
-- Any valid code creates a room on first join, so a shared URL is enough.
+- Two racers per room. A third joiner is a full room: the upgrade closes 4005.
+- Any valid code creates a room on first join, so a shared URL is enough. The
+  link names its circuit (`?room=FNXZ&map=alpine`) and the upgrade carries the
+  same map, so a room reopened from the link comes back on the same track.
+- Every circuit the game ships can host a room. The server checks the name
+  against its own track-data list on create and on upgrade; only the creation
+  fixes the circuit, and an existing room keeps the one it was opened on.
 
 ## Protocol
 
@@ -47,6 +53,30 @@ Server → client:
 The server broadcasts one aggregate `states` frame at 20 Hz. Remote cars are
 smoothed on the client (`1 - exp(-11 dt)`), so a 50 ms gap reads as motion, not
 teleporting.
+
+## Room HUD
+
+The race's HUD keeps its corners for the race:
+
+- The room label (code, how many are racing, your place) docks in the left
+  column under the lap block, not across the top of the screen.
+- The PB chip — a solo instrument, and a dash without a personal best — is not
+  drawn in a room at all. BEST stays in the lap block; the bar that names your
+  board time is solo's.
+- The minimap marks every other car on the same outline as a small cream ring
+  (your own car keeps the red wedge), from the same smoothed pose the remote
+  car is drawn at. Solo draws no rings.
+- The lobby's room panel names the circuit beside the room code, in the same
+  name the race's minimap tab wears.
+
+## Car contact
+
+Remote cars are bodies. After every physics step in a room the local car is
+pushed back out of each remote car's circle (3.4 m centre distance, 1.7 m per
+car, enough for two abreast) and the closing speed bounces off it the way a
+barrier answers, with the same impact sound a wall gives. The pose used is the
+interpolated one the remote car is drawn at, so the contact matches what you
+see. Solo never passes any body to this, so solo physics are untouched.
 
 ## Race flow
 
@@ -121,10 +151,13 @@ modified clients, not a bespoke replay forgery.
 
 ## Accounts, maps and deployment
 
-`POST /api/rooms` accepts `{room?, map?}` and creates or finds a room. The first
-creation fixes its circuit; welcome carries the authoritative map, and clients
-redirect a mismatched shared link. `GET /api/rooms?room=CODE` exposes the roster,
-slots, countdown, laps and frozen finish standings.
+`POST /api/rooms` accepts `{room?, map?}` and creates or finds a room. `map` is
+any id in `server/track-data.json` (coast, alpine, sakura, mesa, interlagos); a
+name off that list is `400 invalid_room`, on the HTTP create and on the WS
+upgrade alike. The first creation fixes its circuit; welcome carries the
+authoritative map, and clients redirect a mismatched shared link.
+`GET /api/rooms?room=CODE` exposes the roster, slots, countdown, laps and frozen
+finish standings.
 
 The existing HTTP request wrapper and API base are exported from `src/account.ts`
 so room joins carry the same cookie/bearer sessions as accounts. Joining returns
@@ -152,10 +185,13 @@ clients retry and recreate it. Empty-room expiry starts at the last departure.
 ## Verification
 
 Run `npm test` and `npm run build`. `server/rooms.test.mjs` covers roster, slots,
-countdown, late joins, route/time validation, reset, finish, tickets and expiry.
+the two seats and the third-joiner 4005, every circuit opening a room, a lap
+judged on that room's own circuit, an off-list map name, countdown, late joins,
+route/time validation, reset, finish, tickets and expiry.
 `server/rooms-api.test.mjs` exercises bearer identity, allowed and refused origins,
-HTTP roster reads, state frames, full-room 4005, ticket replay and the production
-HTTP/WebSocket proxy.
+HTTP roster reads, a non-coast room through create and upgrade, an off-list map,
+state frames, full-room 4005, ticket replay and the production HTTP/WebSocket
+proxy.
 
 Sandbox proof used two separate Selenium Firefox profiles with software rendering
 on Xvfb. Both accounts joined a shared link, drove with synthetic keys and received
