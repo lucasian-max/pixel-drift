@@ -1,22 +1,7 @@
-# Multiplayer rooms — ARCHIVED
-
-> **Not in the shipped build.** Online rooms are mothballed; solo racing and
-> the leaderboard are the active game. This document describes the archived
-> implementation, preserved on the `multiplayer` branch and the
-> `multiplayer-archive` tag. To recover it:
->
-> ```sh
-> git checkout multiplayer
-> # or inspect without switching:
-> git show multiplayer-archive:src/net.ts
-> ```
->
-> Re-enabling means restoring the client entry point, room UI, WebSocket
-> transport in the API, and the `ws` dependency. The solo leaderboard's lap
-> checks live in `server/anticheat.mjs` against `server/track-data.json`.
+# Multiplayer rooms
 
 Casual same-circuit racing. A room is a four-character code in the URL
-(`?room=FNXZ`); the title screen showed it so the link could be shared.
+(`?room=FNXZ`); the title screen shows it so the link could be shared.
 
 ## Topology
 
@@ -27,7 +12,7 @@ browser ──WS  /api/ws?room──►  local API          lobby + poses + laps
 
 - Vite proxies `/api` (including the WebSocket upgrade) to the API.
 - The API and web server run as `sprite-drift-api` / `sprite-drift-web`
-  systemd user services; Cloudflare tunnels `drift.lucasian.tech` to Vite.
+  systemd user services; the production web server is `deploy/serve.mjs`, which proxies HTTP and WS.
 - Rooms live in memory for two hours after the last client leaves. No database.
 - Up to 8 racers per room. Eight is the grid size the client staggers for.
 - Any valid code creates a room on first join, so a shared URL is enough.
@@ -38,7 +23,7 @@ Client → server:
 
 | Message | Fields | When |
 | --- | --- | --- |
-| `start` | — | PLAY is pressed; starts the room countdown |
+| `start` | — | START is pressed; starts the room countdown |
 | `state` | `x, z, h, sp, u` | 20 Hz while racing |
 | `lap` | `ms, lap` | once per crossing |
 | `reset` | — | R: restart this car, or the room after a finish |
@@ -84,12 +69,12 @@ Lap validation has two layers:
 
 **Route (server):**
 
-1. Every 20 Hz pose is checked against the coast centreline. More than 0.6 s
+1. Every 20 Hz pose is checked against the room circuit centreline. More than 0.6 s
    outside road + kerb marks the lap `off_track`.
 2. A pose that jumps more than 12 units at an impossible speed marks the lap
    `dirty` (teleport / cut).
-3. Progress accumulates from `u` deltas; wrap-around counts forward, jumps over
-   0.08 are dropped. A lap needs ≥ 0.85.
+3. Signed progress accumulates from server-derived `u` deltas; wrap-around counts forward, jumps over
+   0.08 invalidate the lap. A lap needs ≥ 0.85.
 4. `ms` must be 12 s–10 min; a valid event increments the server's own lap
    count, so the client's lap number can never skip or declare a finish.
 5. The state's `lap` field is ignored; a client cannot declare itself finished.
@@ -114,7 +99,8 @@ submit dirty laps, and shows `OFF TRACK — LAP WON'T COUNT` and
 
 - **API down:** socket closes, the HUD chip turns red, the client keeps racing
   solo and retries every 1.8 s. The leaderboard shows `OFFLINE`.
-- **Room full:** the upgrade handler closes with code 4005.
+- **Room full:** the upgrade handler closes with code 4005. The chip shows
+  `ROOM FULL`; automatic retries stop. Reload after a slot becomes free.
 - **Invalid room code:** the client keeps retrying with `CONNECTING…`; use the
   four-character alphabet (no `I/O/0/1`).
 - **Duplicate tab:** each connection gets its own id and grid slot.
@@ -132,3 +118,49 @@ grid, countdown, authoritative lap count and route checks; clients own their
 own car pose. A determined attacker can still fabricate an on-road trace
 through the HTTP API; the route checks stop shortcut driving and ordinary
 modified clients, not a bespoke replay forgery.
+
+## Accounts, maps and deployment
+
+`POST /api/rooms` accepts `{room?, map?}` and creates or finds a room. The first
+creation fixes its circuit; welcome carries the authoritative map, and clients
+redirect a mismatched shared link. `GET /api/rooms?room=CODE` exposes the roster,
+slots, countdown, laps and frozen finish standings.
+
+The existing HTTP request wrapper and API base are exported from `src/account.ts`
+so room joins carry the same cookie/bearer sessions as accounts. Joining returns
+a room-bound, single-use ticket valid for 30 seconds. The browser offers that
+ticket to `/api/ws?room=CODE&ticket=...`; account session tokens stay out of URLs.
+Names come from the account, with guest names available without sign-in.
+
+Embeds use the same absolute API base as accounts. Both HTTP CORS and WS Origin
+checks use `CORS_ORIGINS`; the production service includes itch and the GitHub
+Pages mirror. Vite and the production static server both forward upgrades.
+
+Room races never write to the solo Store or submit HTTP laps, and do not overwrite
+local solo bests. Current solo trace, input-proof and drift validation stay intact.
+The room validator reads the current track-data.json for its selected circuit,
+checks server elapsed time as well as the claimed clock, and recognizes bounded
+wormhole placements with the existing cooldown. State frames also carry car
+variant and elevation. Physics, car stats, powers and circuit geometry are unchanged.
+
+Standings preserve race order, including racers without a best lap. Joining a
+finished room opens its results. MENU returns to the title without rematching;
+START there, or R on the results, starts a room rematch. Reconnect creates a new
+racer and resets that racer's progress. An API restart loses the in-memory room;
+clients retry and recreate it. Empty-room expiry starts at the last departure.
+
+## Verification
+
+Run `npm test` and `npm run build`. `server/rooms.test.mjs` covers roster, slots,
+countdown, late joins, route/time validation, reset, finish, tickets and expiry.
+`server/rooms-api.test.mjs` exercises bearer identity, allowed and refused origins,
+HTTP roster reads, state frames, full-room 4005, ticket replay and the production
+HTTP/WebSocket proxy.
+
+Sandbox proof used two separate Selenium Firefox profiles with software rendering
+on Xvfb. Both accounts joined a shared link, drove with synthetic keys and received
+live states and the same finish. A temporary browser-only centreline replay drove
+three full laps through unchanged room validation. No test cheats were committed.
+The four required screenshots and the machine-readable roster/frame/finish
+evidence are delivered under work/. Full-room retry suppression,
+rematch, reconnect and an actual API shutdown/restart were also exercised.

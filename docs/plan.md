@@ -16,13 +16,14 @@ states (parked / mid-corner / at speed) → failure cases → tests → docs.
 - **Leaderboard + local services** — one best lap per player, top 10 board,
   and systemd services for the API and web server.
 
-## Archived
+## Active
 
-- **Block 5 — multiplayer rooms** — room codes, 20 Hz WebSocket state,
-  interpolated remote stacks, synchronized countdown, first-to-3 finish,
-  rematch and room anti-cheat. Removed from the shipped build; the complete
-  code is on the `multiplayer` branch and `multiplayer-archive` tag. Design
-  note: [docs/multiplayer.md](multiplayer.md).
+- **Block 5 — multiplayer rooms** — restored shared room links, authenticated
+  names, eight server-owned slots, 20 Hz WebSocket state, interpolated remote
+  cars, synchronized countdown, validated first-to-3 finish and rematch.
+  Room laps remain separate from the solo leaderboard. Vite and production
+  upgrade proxies, full-room handling and reconnect are covered by tests and
+  two-Firefox sandbox verification. Design: [multiplayer.md](multiplayer.md).
 
 ## Next
 
