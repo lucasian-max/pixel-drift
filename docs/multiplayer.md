@@ -2,7 +2,9 @@
 
 Casual same-circuit racing. A room is a four-character code in the URL
 (`?room=FNXZ&map=alpine`); the title screen shows it so the link could be shared,
-and the map beside it is the circuit the room races on.
+and the map beside it is the circuit the room races on. The same code can be
+typed into the title's CODE row: both doors end in the same room state, and a
+valid code nobody holds opens the room on first join, as it always has.
 
 ## Topology
 
@@ -88,6 +90,14 @@ The race's HUD keeps its corners for the race:
 - The map selector is the same five cards, online as in solo; in a room the card
   that is lit is the room's circuit, and picking another one moves the room.
   Cards, arrows and the 1-5 keys all go through that one pick.
+- The solo title's CODE row joins a room by hand: `CODE` in the small caps of
+  TRACK and CAR, four places in the value green on the same right edge. A click
+  or Tab gives the row the keys; only the room's own alphabet enters it (no
+  I/O/0/1, four places, `src/roomCode.ts`), Backspace takes one back, Enter
+  joins a full code and Escape lets go. Joining navigates to the same
+  `?room=CODE&map=` link the share button builds, so the ticketed join, the
+  room's own circuit and the ROOM row all behave exactly as they do for a link.
+  An empty field holds no key of its own: every title shortcut still works.
 
 ## Car contact
 
@@ -152,7 +162,8 @@ submit dirty laps, and shows `OFF TRACK — LAP WON'T COUNT` and
 - **Room full:** the upgrade handler closes with code 4005. The chip shows
   `ROOM FULL`; automatic retries stop. Reload after a slot becomes free.
 - **Invalid room code:** the client keeps retrying with `CONNECTING…`; use the
-  four-character alphabet (no `I/O/0/1`).
+  four-character alphabet (no `I/O/0/1`). The title's CODE row cannot take a
+  character off that alphabet, so a mistyped code never leaves the menu.
 - **Duplicate tab:** each connection gets its own id and grid slot.
 - **Tab hidden:** the socket stays open but the render loop pauses; the last
   pose freezes for others and resumes on focus.
@@ -213,6 +224,9 @@ judged on that room's own circuit, an off-list map name, a room's circuit moving
 between races (and a joiner landing on the new one), the mid-race refusal,
 countdown, late joins,
 route/time validation, reset, finish, tickets and expiry.
+`scripts/room-code.check.mjs` holds the CODE row's alphabet to the server's
+(character for character) and covers what may be typed, how long the field gets,
+Backspace, and when a code is joinable.
 `server/rooms-api.test.mjs` exercises bearer identity, allowed and refused origins,
 HTTP roster reads, a non-coast room through create and upgrade, an off-list map,
 state frames, full-room 4005, ticket replay and the production HTTP/WebSocket
