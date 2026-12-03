@@ -81,6 +81,21 @@ test('HTTP and WS integrate room tickets, bearer accounts, origins and the live 
   assert.equal(roster.racers[0].name, 'room_ace');
   assert.equal(roster.racers[0].slot, 0);
 
+  // The circuit is a room parameter, not a constant: any circuit the game ships
+  // opens a room, the roster reports it, and a name off the list is refused.
+  const alpine = await post('/api/rooms', { room: 'ALPN', map: 'alpine' }, auth.body.token);
+  assert.equal(alpine.status, 200);
+  assert.equal(alpine.body.map, 'alpine');
+  assert.equal((await (await fetch(base + '/api/rooms?room=ALPN')).json()).map, 'alpine');
+  const alpineWs = connect('/api/ws?room=ALPN&ticket=' + alpine.body.ticket);
+  assert.equal(JSON.parse((await once(alpineWs, 'message'))[0]).map, 'alpine');
+  // a shared link carries its circuit through the cookie join that opens the room
+  const linked = connect('/api/ws?room=LMAP&map=mesa', 'http://localhost');
+  assert.equal(JSON.parse((await once(linked, 'message'))[0]).map, 'mesa');
+  const offList = connect('/api/ws?room=LMAP&map=nowhere', 'http://localhost');
+  assert.match((await once(offList, 'error'))[0].message, /socket hang up/);
+  assert.equal((await post('/api/rooms', { room: 'BAD2', map: 'nowhere' })).status, 400);
+
   const replay = connect('/api/ws?room=TEST&ticket=' + created.body.ticket);
   const [replayError] = await once(replay, 'error');
   assert.match(replayError.message, /socket hang up/);

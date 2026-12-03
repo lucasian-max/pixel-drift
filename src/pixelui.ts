@@ -1887,7 +1887,16 @@ export class PixelUI {
       const lw = Math.max(70, Math.min(126, gx - 16));
       pxRect(c, lx, ly, lw, 24 + roster.length * 13, SLAB);
       pxBorder(c, lx, ly, lw, 24 + roster.length * 13, LINE);
-      this.text(`ROOM ${state.room}`, lx + 6, ly + 6, { size: 8, weight: 700, color: ACCENT });
+      const head = `ROOM ${state.room}`;
+      this.text(head, lx + 6, ly + 6, { size: 8, weight: 700, color: ACCENT });
+      /* the circuit the room was opened on sits in the header beside the code,
+         in the same name the race's minimap tab wears, so the lobby and the
+         race agree about where this room is being held */
+      const space = lw - 18 - this.measure(head, 8, 700);
+      if (state.mapName && space >= 40) {
+        this.text(this.fit(state.mapName.toUpperCase(), space, 8, 700),
+          lx + lw - 6, ly + 6, { size: 8, weight: 700, color: DIM, align: 'right' });
+      }
       roster.forEach((r, i) => {
         this.text(`${r.slot + 1}  ${r.name.toUpperCase().slice(0, 16)}`, lx + 6, ly + 21 + i * 13, {
           size: 8, color: CREAM,

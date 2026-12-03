@@ -161,6 +161,10 @@ export class Net {
     const url = new URL('/api/ws', API_BASE || location.origin);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     url.searchParams.set('room', this.room);
+    // the circuit rides the upgrade as well as the create: a join that has to
+    // open the room itself (a shared link taken with a cookie, no ticket) lands
+    // on the link's track instead of the server's default one
+    url.searchParams.set('map', this.map);
     url.searchParams.set('ticket', joined.body.ticket);
     let ws: WebSocket;
     try { ws = new WebSocket(url.toString()); } catch { this.scheduleRetry(); return; }

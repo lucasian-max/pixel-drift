@@ -475,10 +475,16 @@ server.on('upgrade', (req, socket, head) => {
   }
   const code = (url.searchParams.get('room') ?? '').toUpperCase();
   if (!ROOM_CODE_RE.test(code)) { socket.destroy(); return; }
+  // The circuit the room is built on rides the upgrade as well as the create:
+  // a shared link that opens the room itself lands on its own track. A name
+  // off the list is refused exactly like a bad code, and an existing room
+  // keeps the circuit it was opened on.
+  const askedMap = url.searchParams.get('map');
+  if (askedMap !== null && !Object.hasOwn(mapNames(), askedMap)) { socket.destroy(); return; }
   const ticket = url.searchParams.get('ticket');
   const identity = ticket ? rooms.consumeTicket(ticket, code) : null;
   if (ticket && !identity) { socket.destroy(); return; }
-  const room = rooms.get(code);
+  const room = rooms.get(code, askedMap ?? DEFAULT_MAP);
   // Existing same-origin cookies still work; embeds use the ticket.
   const cookie = parseCookies(req)[SESSION_COOKIE];
   const user = identity ? identity.user : cookie ? store.userForToken(cookie) : null;

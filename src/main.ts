@@ -891,6 +891,10 @@ async function boot() {
       void createRoom(mapId).then((code) => {
         const url = new URL(location.href);
         url.searchParams.set('room', code ?? makeRoomCode());
+        // the shared link names its circuit: a room reopened from it (an
+        // expired code, a join that has to create the room) comes back on the
+        // same track instead of the default one
+        url.searchParams.set('map', mapId);
         location.href = url.toString();
       });
     } },

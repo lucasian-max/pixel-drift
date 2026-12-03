@@ -4,7 +4,8 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import { Rooms, ROOM_TTL_MS } from './rooms.mjs';
 
-const track = JSON.parse(fs.readFileSync(new URL('./track-data.json', import.meta.url))).coast;
+const DATA = JSON.parse(fs.readFileSync(new URL('./track-data.json', import.meta.url)));
+const track = DATA.coast;
 class Socket extends EventEmitter {
   readyState = 1;
   bufferedAmount = 0;
@@ -12,10 +13,10 @@ class Socket extends EventEmitter {
   send(raw) { this.frames.push(JSON.parse(raw)); }
   close(code) { this.code = code; this.readyState = 3; this.emit('close'); }
 }
-function setup() {
+function setup(map = 'coast') {
   let time = 100000;
   const rooms = new Rooms(() => time);
-  const room = rooms.get('TEST');
+  const room = rooms.get('TEST', map);
   const ws = new Socket();
   const c = rooms.join(ws, room, { username: 'ace' });
   return { rooms, room, ws, c, advance: (ms) => { time += ms; } };
@@ -24,10 +25,10 @@ function start(s) {
   s.rooms.message(s.room, s.c, { t: 'start' });
   s.advance(3600);
 }
-function lap(s, ms = 20000) {
-  const pts = track.points.slice(0, -1);
-  const at = pts.reduce((a, p, i) => Math.hypot(p[0] - track.start.x, p[1] - track.start.z) <
-    Math.hypot(pts[a][0] - track.start.x, pts[a][1] - track.start.z) ? i : a, 0);
+function lap(s, ms = 20000, t = DATA[s.room.map] ?? track) {
+  const pts = t.points.slice(0, -1);
+  const at = pts.reduce((a, p, i) => Math.hypot(p[0] - t.start.x, p[1] - t.start.z) <
+    Math.hypot(pts[a][0] - t.start.x, pts[a][1] - t.start.z) ? i : a, 0);
   for (let i = 0; i <= pts.length; i++) {
     s.advance(ms / (pts.length + 1));
     const p = pts[(at + i) % pts.length];
@@ -48,6 +49,32 @@ test('roster owns unique ids and slots; full closes 4005 and a departure frees i
   assert.equal(replacement.slot, 3);
   assert.equal(s.room.clients.size, 8);
   assert.equal(s.rooms.get('TEST', 'alpine').map, 'coast');
+});
+
+test('every circuit the game ships opens a room; a name off the list does not', () => {
+  const rooms = new Rooms(() => 100000);
+  const codes = ['MAPA', 'MAPB', 'MAPC', 'MAPD', 'MAPE'];
+  Object.keys(DATA).forEach((id, i) => {
+    const room = rooms.get(codes[i], id);
+    assert.equal(room.map, id);
+    assert.equal(rooms.summary(room).map, id);
+  });
+  // the first room keeps the circuit it was opened on, whatever a joiner asks
+  assert.equal(rooms.get('MAPA', 'mesa').map, Object.keys(DATA)[0]);
+  assert.equal(rooms.get('NOPE', 'nowhere'), null);
+  assert.equal(rooms.create('nowhere'), null);
+  // no map at all falls back to the default circuit rather than an empty room
+  assert.equal(rooms.get('MAPF').map, 'coast');
+});
+
+test('a lap is judged against the circuit the room is racing on', () => {
+  const s = setup('mesa');
+  assert.equal(s.rooms.summary(s.room).map, 'mesa');
+  start(s);
+  lap(s);
+  assert.equal(s.c.lap, 1);
+  assert.equal(s.ws.frames.at(-1).valid, true);
+  assert.equal(s.ws.frames.at(-1).best.ms, 20000);
 });
 
 test('countdown starts once; lobby poses and early laps never accrue progress', () => {
