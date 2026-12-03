@@ -85,7 +85,9 @@ export class Net {
   room = '';
   map = 'coast';
   full = false;
-  roster: NetState[] = [];
+  /** how many seats the room has, from the server: the title's ROOM row reads
+      `count/cap` the way the CAR row reads `01/03` */
+  cap = 0;
   onDisconnect?: () => void;
   private attempt = 0;
   private blink = false;
@@ -181,10 +183,10 @@ export class Net {
     ws.onclose = (event) => {
       if (this.ws !== ws) return;
       this.full = event.code === 4005;
-      this.roster = [];
       this.connected = false;
       this.id = '';
       this.count = 0;
+      this.cap = 0;
       this.place = 0;
       this.finished = false;
       this.winner = null;
@@ -216,6 +218,7 @@ export class Net {
       this.map = String(msg.map || this.map);
       this.id = typeof msg.id === 'string' ? msg.id : '';
       this.count = Number(msg.count) || 1;
+      this.cap = Number(msg.cap) || this.cap;
       this.myLap = 0;
       this.best = (msg.best as { name: string; ms: number } | null) ?? null;
       this.winner = (msg.winner as { id: string; name: string; ms: number } | null) ?? null;
@@ -224,7 +227,6 @@ export class Net {
       // seed the roster so the first states frame does not announce everyone
       this.known.clear();
       const listed = Array.isArray(msg.racers) ? (msg.racers as NetState[]) : [];
-      this.roster = listed;
       for (const r of listed) {
         if (r && typeof r.id === 'string' && r.id !== this.id) {
           this.known.set(r.id, String(r.name || 'RACER'));
@@ -248,8 +250,8 @@ export class Net {
     }
     if (msg.t === 'states') {
       const list = Array.isArray(msg.racers) ? (msg.racers as NetState[]) : [];
-      this.roster = list;
       this.count = Number(msg.count) || list.length;
+      this.cap = Number(msg.cap) || this.cap;
       this.topLap = list.reduce((m, r) => Math.max(m, Math.round(Number(r.lap) || 0)), 0);
       this.best = (msg.best as { name: string; ms: number } | null) ?? null;
       this.lapsToFinish = Number(msg.laps) || this.lapsToFinish;
@@ -483,12 +485,12 @@ export class Net {
   disconnect() {
     this.closed = true;
     this.attempt++;
-    this.roster = [];
     this.wantStart = false;
     if (this.retry) { clearTimeout(this.retry); this.retry = null; }
     this.connected = false;
     this.id = '';
     this.count = 0;
+    this.cap = 0;
     this.place = 0;
     this.finished = false;
     this.winner = null;

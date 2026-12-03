@@ -42,9 +42,9 @@ Server → client:
 
 | Message | Fields |
 | --- | --- |
-| `welcome` | `id, name, slot, room, count, racers[], best, finished, winner, startIn, racing, laps` |
+| `welcome` | `id, name, slot, room, count, cap, racers[], best, finished, winner, startIn, racing, laps` |
 | `start` | `ms` (3600) |
-| `states` | `racers[]` (`id, name, slot, place, x, z, h, sp, u, lap, best`), `count, best, finished, winner, laps` |
+| `states` | `racers[]` (`id, name, slot, place, x, z, h, sp, u, lap, best`), `count, cap, best, finished, winner, laps` |
 | `lap` | `id, name, ms, valid, reason, lap, best, bestLap` |
 | `finish` | `winner, standings[], laps` |
 | `rematch` | `laps` |
@@ -66,8 +66,14 @@ The race's HUD keeps its corners for the race:
 - The minimap marks every other car on the same outline as a small cream ring
   (your own car keeps the red wedge), from the same smoothed pose the remote
   car is drawn at. Solo draws no rings.
-- The lobby's room panel names the circuit beside the room code, in the same
-  name the race's minimap tab wears.
+- The lobby is the menu, not an overlay on it. A `?room=` link adds one ROOM
+  section to the title column, between CAR's VIEW CAR link and the START
+  button: the label on the left, the head count in CAR's own `1/2` idiom, and
+  the room code right-aligned in the same green the circuit value wears, on the
+  same right edge as the circuit and the car count. One small caption under it
+  says only what the room is doing — `CONNECTING…`, or `ROOM FULL` — and there
+  is no floating chip and no roster panel over the lockup. Solo's title has no
+  ROOM section at all.
 
 ## Car contact
 

@@ -90,7 +90,8 @@ export class Rooms {
   }
   summary(room) {
     return { room: room.code, map: room.map, players: room.clients.size,
-      racers: this.roster(room), best: room.best, finished: room.finished,
+      // the seats the room has: the title reads its head count against it
+      cap: MAX_RACERS, racers: this.roster(room), best: room.best, finished: room.finished,
       winner: room.winner, standings: room.standings, laps: LAPS,
       startIn: Math.max(0, room.startAt - this.now()), racing: room.startAt > 0 };
   }

@@ -31,6 +31,11 @@ const MAP_ACCENTS: Record<string, string> = {
 const mapAccent = (id: string | undefined) => (id && MAP_ACCENTS[id]) || ACCENT;
 export { mapAccent };
 
+/* the menu's value green: the ink the circuit name on the TRACK row already
+   wears, kept as one constant so a value that is not a circuit — the room code
+   — can read as a value in the same colour instead of inventing a second one */
+const VALUE_GREEN = MAP_ACCENTS.interlagos;
+
 const DIM = 'rgba(242,238,225,0.55)';
 const INKD = 'rgba(20,22,26,0.55)';
 const SLAB = 'rgba(43,43,51,0.88)';
@@ -69,7 +74,9 @@ export interface UiState {
   connected?: boolean;
   roomFull?: boolean;
   place?: number;
-  roster?: { id: string; name: string; slot: number }[];
+  /** how many seats the room has: the ROOM row reads `racers/roomCap` the way
+      CAR reads `01/03` */
+  roomCap?: number;
   /** the other cars in a room, at their smoothed positions: the minimap marks
       each of them so a shared circuit reads as a race, not a lap. Absent solo. */
   remoteCars?: { x: number; z: number }[];
@@ -1857,14 +1864,21 @@ export class PixelUI {
     const logoH = logoSize * 2 + 2;
     const carRowH = 24;
     const linkH = 11;
+    const roomH = 21;   // the ROOM caption row and the one line under it
     const playH = 28;
     const hintH = 9;
 
     /* the slack is not shared evenly: a group is a caption and its content, so
        the gaps inside a group stay tight and the gaps between groups take the
-       space — that is what makes it read as four things instead of eight */
-    const blocks = [logoH, 10, gridH, 10, carRowH, linkH, playH, hintH];
-    const weights = [2.2, 0.4, 1.8, 0.35, 0.6, 1.9, 0.7];
+       space — that is what makes it read as four things instead of eight.
+       A room is a section of this column like any other, never an overlay: it
+       sits between CAR's link and START, and only a ?room= link adds it. */
+    const blocks = state.room
+      ? [logoH, 10, gridH, 10, carRowH, linkH, roomH, playH, hintH]
+      : [logoH, 10, gridH, 10, carRowH, linkH, playH, hintH];
+    const weights = state.room
+      ? [2.2, 0.4, 1.8, 0.35, 0.6, 1.9, 0.6, 0.7, 0.5]
+      : [2.2, 0.4, 1.8, 0.35, 0.6, 1.9, 0.7];
     const top = 22, bottom = h - 34;
     const sum = blocks.reduce((a, b) => a + b, 0);
     const slack = Math.max(0, (bottom - top) - sum);
@@ -1879,30 +1893,11 @@ export class PixelUI {
     const cx = Math.round(w / 2);
     const gx = Math.round((w - colW) / 2);
     const gridRight = gx + colW;
-
-    if (state.room) {
-      this.drawRoomChip(state, 4);
-      const roster = (state.roster ?? []).slice(0, 8);
-      const lx = 8, ly = 36;
-      const lw = Math.max(70, Math.min(126, gx - 16));
-      pxRect(c, lx, ly, lw, 24 + roster.length * 13, SLAB);
-      pxBorder(c, lx, ly, lw, 24 + roster.length * 13, LINE);
-      const head = `ROOM ${state.room}`;
-      this.text(head, lx + 6, ly + 6, { size: 8, weight: 700, color: ACCENT });
-      /* the circuit the room was opened on sits in the header beside the code,
-         in the same name the race's minimap tab wears, so the lobby and the
-         race agree about where this room is being held */
-      const space = lw - 18 - this.measure(head, 8, 700);
-      if (state.mapName && space >= 40) {
-        this.text(this.fit(state.mapName.toUpperCase(), space, 8, 700),
-          lx + lw - 6, ly + 6, { size: 8, weight: 700, color: DIM, align: 'right' });
-      }
-      roster.forEach((r, i) => {
-        this.text(`${r.slot + 1}  ${r.name.toUpperCase().slice(0, 16)}`, lx + 6, ly + 21 + i * 13, {
-          size: 8, color: CREAM,
-        });
-      });
-    }
+    /* the room section takes the sixth block when it is there, so START and its
+       hint are one row lower in a room and nothing above them moves */
+    const yRoom = state.room ? y[6] : 0;
+    const yPlay = y[state.room ? 7 : 6];
+    const yHint = y[state.room ? 8 : 7];
 
     /* ---- LOGO: two lines drop in, one after the other -------------------- */
     const l1 = this.stage(t, 0.02, 0.10, 3);
@@ -2037,6 +2032,33 @@ export class PixelUI {
       this.buttons.push({ ...this.bGarage });
     }
 
+    /* ---- ROOM: the caption row TRACK and CAR already wear -----------------
+       A ?room= link is a lobby, and the one thing to read in it is the code:
+       the label on the left, the head count in CAR's own 1/2 idiom, and the
+       code right-aligned in the value green the circuit name wears, so all
+       three right edges line up down the column. The line under it is only
+       ever the room telling you what it is doing: connecting, or full. */
+    const roomA = this.stage(t, 0.53, 0.10, 4);
+    if (state.room && roomA > 0) {
+      const code = state.room.toUpperCase();
+      this.text('ROOM', gx, yRoom + 1, { size: 8, color: HINT, spacing: 2 });
+      const codeW = this.measure(code, 8, 700, 1);
+      this.text(code, gridRight, yRoom + 1, {
+        size: 8, weight: 700, color: VALUE_GREEN, align: 'right', spacing: 1,
+      });
+      if (state.roomCap) {
+        this.text(`${state.racers ?? 1}/${state.roomCap}`, gridRight - codeW - 10, yRoom + 1, {
+          size: 8, weight: 700, color: CREAM, align: 'right', spacing: 1,
+        });
+      }
+      const status = state.roomFull ? 'ROOM FULL' : !state.connected ? 'CONNECTING…' : '';
+      if (status) {
+        this.text(status, gx, yRoom + 12, {
+          size: 8, weight: state.roomFull ? 700 : 400, color: state.roomFull ? ACCENT : HINT,
+        });
+      }
+    }
+
     /* ---- PLAY: a key, not a chip. It idles with a one-pixel breath ------ */
     const playA = this.stage(t, 0.56, 0.12, 3);
     if (playA > 0) {
@@ -2048,7 +2070,7 @@ export class PixelUI {
       this.bSolo.w = state.room ? 128 : 116;
       this.bSolo.h = playH + press.dh;
       this.bSolo.x = Math.round(state.room ? cx - this.bSolo.w / 2 : cx - 122);
-      this.bSolo.y = y[6] + settle + press.dy - breath;
+      this.bSolo.y = yPlay + settle + press.dy - breath;
       const b = this.bSolo;
       const shadow = hovered ? 4 : 2 + breath;
       pxRect(c, b.x + shadow, b.y + shadow, b.w, b.h, SHADOW);
@@ -2077,7 +2099,7 @@ export class PixelUI {
     const hintA = this.stage(t, 0.70, 0.1, 2);
     if (hintA > 0) {
       const on = (time % 1.2) < 0.85;
-      this.text('OR PRESS SPACE', cx, y[7], {
+      this.text('OR PRESS SPACE', cx, yHint, {
         size: 8, color: on ? CREAM : 'rgba(242,238,225,0.15)', align: 'center', spacing: 1,
       });
     }

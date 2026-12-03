@@ -75,6 +75,7 @@ test('HTTP and WS integrate room tickets, bearer accounts, origins and the live 
   const ws = connect('/api/ws?room=TEST&ticket=' + created.body.ticket);
   const [raw] = await once(ws, 'message'); const welcome = JSON.parse(raw);
   assert.equal(welcome.name, 'room_ace'); assert.equal(welcome.slot, 0);
+  assert.equal(welcome.cap, 2);
   const [stateRaw] = await once(ws, 'message');
   assert.equal(JSON.parse(stateRaw).t, 'states');
   const roster = await (await fetch(base + '/api/rooms?room=TEST')).json();

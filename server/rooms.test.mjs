@@ -44,6 +44,7 @@ test('roster owns unique ids and slots; full closes 4005 and a departure frees i
   assert.equal(new Set(s.rooms.roster(s.room).map((r) => r.id)).size, 2);
   const third = new Socket(); s.rooms.join(third, s.room); assert.equal(third.code, 4005);
   second.ws.close(1000);
+  assert.equal(s.rooms.summary(s.room).cap, 2);   // the title reads its head count against this
   const replacement = s.rooms.join(new Socket(), s.room);
   assert.equal(replacement.slot, 1);
   assert.equal(s.room.clients.size, 2);
