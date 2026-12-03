@@ -535,7 +535,10 @@ export class PixelUI {
     c.fillRect(tx + 8, ty + 27, tw - 14, 1);
     this.text('BEST', tx + 10, ty + 31, { size: 8, color: INKD });
     this.text(fmt(state.bestTime), tx + tw - 8, ty + 31, { size: 8, color: INK, align: 'right' });
-    this.drawPaceChip(state);
+    /* the PB chip is a solo instrument: it reads your stored best's pace, and a
+       room's race is the racers around you, not your own board time. Its slot in
+       this column is where the room chip docks instead. */
+    if (!state.room) this.drawPaceChip(state);
 
     const dw = 88, dh = 46, dx = this.w - dw - 8, dy = 34;
     const drifting = car.drifting;
@@ -776,7 +779,10 @@ export class PixelUI {
       c.globalAlpha = 1;
     }
 
-    if (state.room) this.drawRoomChip(state, 8);
+    /* the room chip is a lobby-and-race label, never a banner: docked under the
+       lap block it reads in the same corner column as everything else the race
+       keeps about itself, and the top of the screen stays track */
+    if (state.room) this.drawRoomChip(state, 66, 'left');
     if (state.toast) this.drawToast(state.toast, 78);
     if ((state.countdown ?? 0) > 0) {
       const n = Math.ceil(state.countdown!);
@@ -1750,18 +1756,22 @@ export class PixelUI {
     }
   }
 
-  private drawRoomChip(state: UiState, y: number) {
+  /* the room label: code, how many are racing, where you are. In the race it
+     docks left in the HUD column under the lap block, so it never sits over the
+     track; on the title screen it stays centred over the dimmed lockup. */
+  private drawRoomChip(state: UiState, y: number, align: 'left' | 'center' = 'center') {
     const label = state.roomFull ? `ROOM ${state.room} · ROOM FULL`
       : !state.connected ? `ROOM ${state.room} · CONNECTING…`
       : !state.started ? `ROOM ${state.room} · ${state.racers ?? 1} IN ROOM · SHARE THIS LINK`
       : `ROOM ${state.room}  ${state.racers ?? 1} RACING` +
         (state.place ? `  P${state.place}/${state.racers}` : '');
     const w = Math.ceil(this.measure(label, 8, 700)) + 14;
-    const x = Math.round((this.w - w) / 2);
+    const x = align === 'left' ? 8 : Math.round((this.w - w) / 2);
     pxRect(this.ctx, x, y, w, 16, SLAB);
     pxBorder(this.ctx, x, y, w, 16, state.connected ? LINE : ACCENT);
-    this.text(label, this.w / 2, y + 4, {
-      size: 8, weight: 700, color: state.connected ? CREAM : ACCENT, align: 'center',
+    this.text(label, align === 'left' ? x + 7 : this.w / 2, y + 4, {
+      size: 8, weight: 700, color: state.connected ? CREAM : ACCENT,
+      align: align === 'left' ? 'left' : 'center',
     });
   }
 
