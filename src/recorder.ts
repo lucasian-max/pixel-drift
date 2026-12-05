@@ -11,7 +11,8 @@
  */
 
 import type { Car, CarControls } from './car';
-import { browserLegacyLayoutId, layoutId } from './layout-id.mjs';
+import { layoutId } from './layout-id.mjs';
+import { legacyRecordingLayout } from './layout-cutover.mjs';
 
 export interface TrackPoint { x: number; z: number }
 
@@ -414,9 +415,16 @@ export class Recorder {
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
-  private isCurrentLayout(ep: Episode): boolean {
-    return Object.hasOwn(this.layouts, ep.mapId)
-      && this.layouts[ep.mapId] === (ep.layout ?? browserLegacyLayoutId(ep.mapId));
+  private isCurrentLayout(ep: Episode, requireTrace = false): boolean {
+    if (!Object.hasOwn(this.layouts, ep.mapId)) return false;
+    if (ep.layout != null) return this.layouts[ep.mapId] === ep.layout;
+    const stride = OBS_FIELDS.length;
+    const samples = Math.floor(ep.obs.length / stride);
+    const last = (samples - 1) * stride;
+    const trace: [number, number][] | undefined = ep.complete && samples >= 2
+      ? [[ep.obs[0], ep.obs[1]], [ep.obs[last], ep.obs[last + 1]]]
+      : undefined;
+    return this.layouts[ep.mapId] === legacyRecordingLayout(ep.mapId, trace, requireTrace);
   }
 
   private async currentTracks() {
@@ -513,22 +521,29 @@ export class Recorder {
 
   /** Upload one finished episode (automatic path). */
   async uploadEpisode(ep: Episode): Promise<{ episodes: number; bytes: number }> {
-    if (ep.uploaded || ep.player === 'guest' || !this.isCurrentLayout(ep)) return { episodes: 0, bytes: 0 };
+    if (!this.isPendingUpload(ep)) return { episodes: 0, bytes: 0 };
     if (!(await this.currentTracks()).has(ep.mapId)) return { episodes: 0, bytes: 0 };
     const jsonl = await this.buildJsonl([ep]);
     const out = await this.postRun(jsonl);
+    await this.markUploaded(ep);
+    return { episodes: out.episodes ?? 1, bytes: out.bytes ?? jsonl.length };
+  }
+
+  private isPendingUpload(ep: Episode): boolean {
+    return !ep.uploaded && ep.player !== 'guest' && ep.id !== this.current?.id && this.isCurrentLayout(ep, true);
+  }
+
+  private async markUploaded(ep: Episode): Promise<void> {
     ep.uploaded = true;
     this.completed = this.completed.filter((e) => e.id !== ep.id);
-    // persist the flag first, then free the browser; the server owns the lap
     await put(this.db, STORE_RUNS, ep);
-    await deleteOne(this.db, STORE_RUNS, ep.id);
-    return { episodes: out.episodes ?? 1, bytes: out.bytes ?? jsonl.length };
+    if (ep.layout != null) await deleteOne(this.db, STORE_RUNS, ep.id);
   }
 
   /** Retry any saved episode that has not reached the server yet. */
   async uploadPending(): Promise<{ episodes: number }> {
     const episodes = (await this.collectEpisodes())
-      .filter((ep) => !ep.uploaded && ep.player !== 'guest' && ep.id !== this.current?.id);
+      .filter((ep) => this.isPendingUpload(ep));
     let sent = 0;
     for (const ep of episodes) {
       try {
@@ -561,16 +576,11 @@ export class Recorder {
   /** Send locally stored episodes on the current layouts to the API as gzipped JSONL. */
   async upload(): Promise<{ episodes: number; bytes: number }> {
     const episodes = (await this.collectEpisodes())
-      .filter((ep) => !ep.uploaded && ep.player !== 'guest' && ep.id !== this.current?.id);
+      .filter((ep) => this.isPendingUpload(ep));
     if (episodes.length === 0) return { episodes: 0, bytes: 0 };
     const jsonl = await this.buildJsonl(episodes);
     const out = await this.postRun(jsonl);
-    for (const ep of episodes) {
-      ep.uploaded = true;
-      this.completed = this.completed.filter((e) => e.id !== ep.id);
-      await put(this.db, STORE_RUNS, ep);
-      await deleteOne(this.db, STORE_RUNS, ep.id);
-    }
+    for (const ep of episodes) await this.markUploaded(ep);
     return { episodes: out.episodes ?? episodes.length, bytes: out.bytes ?? jsonl.length };
   }
 }

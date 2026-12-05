@@ -20,9 +20,7 @@ import {
 } from './store.mjs';
 import { validateLap, mapNames } from './anticheat.mjs';
 import { legacyLayoutId } from '../src/layout-id.mjs';
-import { frostbiteTraceLayout } from './frostbite-cutover.mjs';
-import { formerMesaTraceLayout } from './mesa-cutover.mjs';
-import { sakuraTraceLayout } from './sakura-cutover.mjs';
+import { formerMesaTraceLayout, frostbiteTraceLayout, sakuraTraceLayout } from '../src/layout-cutover.mjs';
 import { readProof, checkProof } from './botguard.mjs';
 import { driftDiscount } from './drift.mjs';
 import { saveRun, listRuns, RUN_UPLOAD_LIMIT } from './runs.mjs';
