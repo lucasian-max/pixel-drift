@@ -17,7 +17,7 @@ import { PixelUI } from './pixelui';
 import { loadSheet, shadowPatch } from './stack';
 import { Sound } from './sound';
 import { account, apiFetch, clientLayouts, request } from './account';
-import { legacyLayoutId } from './layout-id.mjs';
+import { localBestKey, localBestKeys, readLocalBest } from './localBest';
 import { Net, gridPoint } from './net';
 import { isRoomCode, makeRoomCode, readRoomInvite, roomInviteUrl } from './roomCode';
 import type { LapTracePoint } from './account';
@@ -506,6 +506,7 @@ async function boot() {
   }, {
     fps: params.get('rec') === '120' ? 120 : 60,
     fetch: gamePixBuild ? apiFetch : undefined,
+    layouts: clientLayouts,
   });
   recorder.onEpisode = (ep) => {
     // every saved episode goes up, labelled complete/partial; guest laps stay local
@@ -847,32 +848,14 @@ async function boot() {
   } catch { /* private mode */ }
   /* honest lap floors: track metres (server/track-data.json) at the validator's
      top speed of 72 u/s, minus the same 0.85 mercy as the circuit gate. Any
-     stored best below them predates the gate and came from the
-     backwards-WORMHOLE trick — it is dropped, for every player, on load */
+     stored best below them predates the gate and is ignored on load */
   const LAP_FLOOR: Record<string, number> = { coast: 4230, alpine: 5000, sakura: 5490, mesa: 4740, interlagos: 18790 };
-  const localBestKey = (map: string) => `pixel-drift:best:${map}:${clientLayouts[map]}`;
-  const legacyBestKeys = (map: string) => [`pixel-drift:best:${map}`, `sprite-drift:best:${map}`];
-  const localBestKeys = (map: string) => [localBestKey(map),
-    ...(clientLayouts[map] === legacyLayoutId(map) ? legacyBestKeys(map) : [])];
   const localBest = (map: string) => {
     try {
-      for (const key of localBestKeys(map)) {
-        const value = Number(localStorage.getItem(key));
-        if (value > 0) return value;
-      }
+      return readLocalBest(localStorage, map, clientLayouts[map], LAP_FLOOR[map] ?? 0);
     } catch { /* private mode */ }
     return 0;
   };
-  for (const m of MAPS) {
-    const floor = LAP_FLOOR[m.id];
-    if (!floor) continue;
-    try {
-      for (const key of localBestKeys(m.id)) {
-        const v = Number(localStorage.getItem(key));
-        if (v > 0 && v * 1000 < floor) localStorage.removeItem(key);
-      }
-    } catch { /* private mode */ }
-  }
   let adminPanel = false;
   let adminConfirmUntil = 0;
   let adminUploadMsg = '';
@@ -1056,14 +1039,11 @@ async function boot() {
       car.setVariant(defaultCar);
       try { localStorage.setItem('pixel-drift:car', String(defaultCar)); } catch { /* private mode */ }
     } },
-    // wipes every map's local best, the current one included
+    // wipes local bests for each map's current layout
     { key: 'setting-reset', run: () => {
       try {
-        for (let i = localStorage.length - 1; i >= 0; i--) {
-          const key = localStorage.key(i);
-          if (key?.startsWith('pixel-drift:best:') || key?.startsWith('sprite-drift:best:')) {
-            localStorage.removeItem(key);
-          }
+        for (const map of MAPS) {
+          for (const key of localBestKeys(map.id, clientLayouts[map.id])) localStorage.removeItem(key);
         }
       } catch { /* private mode */ }
       bestTime = 0;
@@ -1324,7 +1304,7 @@ async function boot() {
   const track = world.track;
   let nearest = 0, progress = 0, lapTime = 0, started = false;
   let prevU = 0;
-  const bestKey = localBestKey(mapId);
+  const bestKey = localBestKey(mapId, clientLayouts[mapId]);
   let bestTime = localBest(mapId);
 
   /* ---- lap trace -----------------------------------------------------------

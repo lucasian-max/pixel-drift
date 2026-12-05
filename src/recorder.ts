@@ -11,6 +11,7 @@
  */
 
 import type { Car, CarControls } from './car';
+import { browserLegacyLayoutId, layoutId } from './layout-id.mjs';
 
 export interface TrackPoint { x: number; z: number }
 
@@ -20,6 +21,24 @@ export interface RunMap {
   roadHalf: number;
   start: { x: number; z: number; heading: number };
   track: TrackPoint[];
+}
+
+interface StoredTrack {
+  id: string;
+  mapId?: string;
+  layout?: string;
+  name: string;
+  roadHalf: number;
+  start: RunMap['start'];
+  points: [number, number][];
+}
+
+const trackKey = (map: string, layout: string) => `${map}:${layout}`;
+
+function withTrackLayout(track: StoredTrack) {
+  const mapId = track.mapId ?? track.id;
+  const layout = track.layout ?? layoutId(track.roadHalf, track.start, track.points);
+  return { ...track, id: trackKey(mapId, layout), mapId, layout };
 }
 
 export type Driver = 'human' | 'autopilot' | 'sim';
@@ -93,6 +112,7 @@ interface Episode {
   id: string;
   index: number;
   mapId: string;
+  layout?: string;
   carName: string;
   variant: number;
   power: string;
@@ -189,6 +209,8 @@ export class Recorder {
 
   private map: RunMap;
   private uploadFetch: (path: string, init: RequestInit) => Promise<Response>;
+  private track: ReturnType<typeof withTrackLayout>;
+  private layouts: Record<string, string>;
   private db: IDBDatabase | null = null;
   private ready: Promise<void>;
   private acc = 0;
@@ -196,7 +218,6 @@ export class Recorder {
   private current: Episode | null = null;
   private completed: Episode[] = [];
   private powerPulse = false;
-  private savedTracks = new Set<string>();
   private sessionLaps = 0;
   private sessionSamples = 0;
   /** timed input activity of the open lap, for LapProof */
@@ -207,8 +228,14 @@ export class Recorder {
   constructor(map: RunMap, opts: {
     fps?: number;
     fetch?: (path: string, init: RequestInit) => Promise<Response>;
+    layouts?: Record<string, string>;
   } = {}) {
     this.map = map;
+    this.track = withTrackLayout({
+      id: map.id, name: map.name, roadHalf: map.roadHalf, start: map.start,
+      points: map.track.map(({ x, z }) => [+x.toFixed(2), +z.toFixed(2)]),
+    });
+    this.layouts = { ...opts.layouts, [map.id]: this.track.layout };
     this.fps = opts.fps === 120 ? 120 : RUN_FPS;
     this.uploadFetch = opts.fetch ?? ((path, init) => fetch(path, init));
     this.ready = this.initStore();
@@ -221,7 +248,7 @@ export class Recorder {
   private async initStore(): Promise<void> {
     this.db = await openDb();
     await this.migrateLegacy();
-    await this.saveTrack();
+    await put(this.db, STORE_TRACKS, this.track);
   }
 
   /** Move runs recorded under the old Sprite Drift database name once. */
@@ -236,27 +263,15 @@ export class Recorder {
     const old = await openDb(LEGACY_DB_NAME);
     if (!old) return;
     const episodes = await readAll<Episode>(old, STORE_RUNS);
-    const tracks = await readAll<Record<string, unknown>>(old, STORE_TRACKS);
+    const tracks = await readAll<StoredTrack>(old, STORE_TRACKS);
     old.close();
     if (episodes.length === 0 && tracks.length === 0) {
       try { indexedDB.deleteDatabase(LEGACY_DB_NAME); } catch { /* ignore */ }
       return;
     }
     for (const ep of episodes) await put(this.db, STORE_RUNS, ep);
-    for (const track of tracks) await put(this.db, STORE_TRACKS, track);
+    for (const track of tracks) await put(this.db, STORE_TRACKS, withTrackLayout(track));
     try { indexedDB.deleteDatabase(LEGACY_DB_NAME); } catch { /* ignore */ }
-  }
-
-  private async saveTrack(): Promise<void> {
-    if (this.savedTracks.has(this.map.id)) return;
-    this.savedTracks.add(this.map.id);
-    await put(this.db, STORE_TRACKS, {
-      id: this.map.id,
-      name: this.map.name,
-      roadHalf: this.map.roadHalf,
-      start: this.map.start,
-      points: this.map.track.map((p) => [q2(p.x), q2(p.z)]),
-    });
   }
 
   /** A press of the power key that actually activated a power. */
@@ -271,6 +286,7 @@ export class Recorder {
       id: uid(),
       index: this.episodeIndex++,
       mapId: this.map.id,
+      layout: this.track.layout,
       carName: info.carName,
       variant: info.variant,
       power: info.power,
@@ -376,7 +392,7 @@ export class Recorder {
     if (!on) this.endLap(this.current?.lapMs ?? null, false);
   }
 
-  /** Everything recorded on this device, as one JSONL string. */
+  /** Runs on the current layouts, as one JSONL string. */
   async exportJsonl(): Promise<string> {
     return this.buildJsonl(await this.collectEpisodes());
   }
@@ -384,28 +400,32 @@ export class Recorder {
   private async collectEpisodes(): Promise<Episode[]> {
     await this.ready;
     const stored = await readAll<Episode>(this.db, STORE_RUNS);
+    const tracks = await this.currentTracks();
     const byId = new Map<string, Episode>();
     for (const ep of stored) byId.set(ep.id, ep);
     for (const ep of this.completed) byId.set(ep.id, ep);
     if (this.current) byId.set(this.current.id, { ...this.current, complete: false });
-    return [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return [...byId.values()]
+      .filter((ep) => tracks.has(ep.mapId) && this.isCurrentLayout(ep))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  private isCurrentLayout(ep: Episode): boolean {
+    return Object.hasOwn(this.layouts, ep.mapId)
+      && this.layouts[ep.mapId] === (ep.layout ?? browserLegacyLayoutId(ep.mapId));
+  }
+
+  private async currentTracks() {
+    await this.ready;
+    const savedTracks = await readAll<StoredTrack>(this.db, STORE_TRACKS);
+    return new Map([...savedTracks.map(withTrackLayout), this.track]
+      .filter((t) => Object.hasOwn(this.layouts, t.mapId) && this.layouts[t.mapId] === t.layout)
+      .map((t) => [t.mapId, t]));
   }
 
   private async buildJsonl(episodes: Episode[]): Promise<string> {
-    await this.ready;
-    const tracks = await readAll<{
-      id: string; name: string; roadHalf: number; start: RunMap['start']; points: number[][];
-    }>(this.db, STORE_TRACKS);
+    const tracks = await this.currentTracks();
     const usedMaps = new Set(episodes.map((e) => e.mapId));
-    if (usedMaps.has(this.map.id) && !tracks.some((t) => t.id === this.map.id)) {
-      tracks.push({
-        id: this.map.id,
-        name: this.map.name,
-        roadHalf: this.map.roadHalf,
-        start: this.map.start,
-        points: this.map.track.map((p) => [q2(p.x), q2(p.z)]),
-      });
-    }
 
     const lines: string[] = [];
     lines.push(JSON.stringify({
@@ -424,9 +444,9 @@ export class Recorder {
       },
       notes: 'steer +1 = left; power is a one-tick activation pulse; handbrake 0/1.',
     }));
-    for (const t of tracks) {
-      if (!usedMaps.has(t.id)) continue;
-      lines.push(JSON.stringify({ kind: 'track', ...t }));
+    for (const { mapId, layout, name, roadHalf, start, points } of tracks.values()) {
+      if (!usedMaps.has(mapId)) continue;
+      lines.push(JSON.stringify({ kind: 'track', id: mapId, layout, name, roadHalf, start, points }));
     }
 
     const O = OBS_FIELDS.length, A = ACT_FIELDS.length;
@@ -439,6 +459,7 @@ export class Recorder {
         id: ep.id,
         index,
         map: ep.mapId,
+        layout: this.layouts[ep.mapId],
         car: ep.carName,
         variant: ep.variant,
         power: ep.power,
@@ -488,7 +509,8 @@ export class Recorder {
 
   /** Upload one finished episode (automatic path). */
   async uploadEpisode(ep: Episode): Promise<{ episodes: number; bytes: number }> {
-    if (ep.uploaded || ep.player === 'guest') return { episodes: 0, bytes: 0 };
+    if (ep.uploaded || ep.player === 'guest' || !this.isCurrentLayout(ep)) return { episodes: 0, bytes: 0 };
+    if (!(await this.currentTracks()).has(ep.mapId)) return { episodes: 0, bytes: 0 };
     const jsonl = await this.buildJsonl([ep]);
     const out = await this.postRun(jsonl);
     ep.uploaded = true;
@@ -532,7 +554,7 @@ export class Recorder {
     return laps;
   }
 
-  /** Send every locally stored episode to the API as gzipped JSONL. */
+  /** Send locally stored episodes on the current layouts to the API as gzipped JSONL. */
   async upload(): Promise<{ episodes: number; bytes: number }> {
     const episodes = (await this.collectEpisodes())
       .filter((ep) => !ep.uploaded && ep.player !== 'guest' && ep.id !== this.current?.id);

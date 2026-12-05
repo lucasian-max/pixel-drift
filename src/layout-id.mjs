@@ -22,3 +22,8 @@ export const legacyLayoutIds = Object.freeze({
 export function legacyLayoutId(map) {
   return Object.hasOwn(legacyLayoutIds, map) ? legacyLayoutIds[map] : undefined;
 }
+
+// Untagged browser PBs and runs may predate Mesa's start-gate move.
+export function browserLegacyLayoutId(map) {
+  return map === 'mesa' ? 'c950717543920480' : legacyLayoutId(map);
+}
