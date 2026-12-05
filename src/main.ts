@@ -1521,6 +1521,7 @@ async function boot() {
           recorder.tick(STEP, car, controls, {
             progress: ((ti - startIdx + track.length) % track.length) / track.length,
             trackDist: Math.hypot(car.x - tp.x, car.z - tp.z),
+            timed: started && !devFrozen,
           });
         }
         if (devFrozen) acc = 0;   // a stepped frame leaves no remainder behind
