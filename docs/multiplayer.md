@@ -1,10 +1,14 @@
 # Multiplayer rooms
 
-Casual same-circuit racing. A room is a four-character code in the URL
-(`?room=FNXZ&map=alpine`); the title screen shows it so the link could be shared,
-and the map beside it is the circuit the room races on. The same code can be
-typed into the title's JOIN box: HOST and JOIN end in the same room state, and a
-valid code nobody holds opens the room on first join, as it always has.
+Casual same-circuit racing. Pick a track on the title screen, open **ONLINE**
+and select **Create Room**. In the lobby, send a friend the four-character
+room code or use **COPY INVITE LINK**. They can open that link directly or
+paste the code or link into **ONLINE** and select **Join**. The form looks up
+the room's current track, so the friend doesn't need to select it first.
+
+The lobby shows who has joined. Select **START RACE** to start the shared
+countdown, or **LEAVE ROOM** to return to solo. A direct room link has the form
+`?room=FNXZ&map=alpine` and can reopen an expired room on the track it names.
 
 ## Topology
 
@@ -75,13 +79,10 @@ The race's HUD keeps its corners for the race:
 - The minimap marks every other car on the same outline as a small cream ring
   (your own car keeps the red wedge), from the same smoothed pose the remote
   car is drawn at. Solo draws no rings.
-- The lobby is the menu, not an overlay on it. A `?room=` link adds one ROOM
-  section to the title column, between CAR's VIEW CAR link and START. The label
-  sits on the left and the head count (`1/2`, then `2/2`) ends on the column's
-  right edge. Below it, the room code sits inside the same four-place box JOIN
-  uses, in the circuit value green; the box ends on that same right edge.
-  `CONNECTING…` or `ROOM FULL` sits beside the box when needed. The room's box
-  is read-only: title keys still control the room, including START and circuits.
+- The lobby sits between the car controls and START RACE on the title. It
+  shows the room code, the racer count and the other racer's name when they
+  join. The lobby shows room errors in place and start is unavailable until
+  the connection is ready.
 - A room's title also drops the solo leaderboard panel (the header, the circuit
   subtitle and the top-10 rows): online, the title carries the room and the
   shared race, not the solo competition. The `ALL MAPS · L` chip that opens the
@@ -92,26 +93,17 @@ The race's HUD keeps its corners for the race:
 
 ## Host and join
 
-The solo title has two explicit doors: HOST beside PLAY, and JOIN beside the
-four-place code box. PLAY, the solo board panel and PB chip keep their behavior.
-
-- **HOST** picks four characters from the room alphabet and calls the same
-  `joinRoom(code)` as typed entry. Both navigate to `?room=CODE&map=...` with the
-  selected circuit; `Net.open()` then makes the authenticated `/api/rooms`
-  request and offers its single-use ticket to the WebSocket upgrade. Hosting
-  needs no separate preliminary create request. A valid unused code opens a
-  room on first join, as shared links always have.
-- **JOIN** gives the box the keys on click or Tab. Only the room alphabet
-  enters it (`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, no I/O/0/1, four places,
-  `src/roomCode.ts`); lowercase becomes uppercase. Backspace takes one back,
-  Enter joins a full code, and Escape clears the entry and lets go. The next
-  empty place blinks while focused. An empty field holds no key of its own:
-  the title's existing shortcuts still work.
-- **In the room**, the same box holds the full code for either racer to share,
-  along with the browser's unchanged `?room=CODE&map=...` link. ROOM keeps its
-  count and status, START starts the shared countdown, and every circuit card
-  still asks the room to switch maps. A typed code and an existing shared link
-  take the same ticketed path; the room's authoritative map still wins.
+- **ONLINE** (or **J**) opens the panel for creating or joining a room.
+- **Create Room** creates a code using the selected track; no separate create
+  request is needed. `Net.open()` requests a single-use ticket for the
+  WebSocket upgrade.
+- The join form accepts four characters
+  from the room alphabet (no I/O/0/1) or an invite link from the same game
+  site. It looks up the room before navigating and reports invalid, missing
+  or full rooms in the form.
+- **COPY INVITE LINK** shares the current room and track, without the host's
+  preview or car settings. The room's authoritative track still wins if it
+  has changed since the invite was shared.
 
 The borrowed pattern is an explicit create/join choice and a persistent lobby
 invitation: [skribbl](https://skribbl.io/) exposes Create Private Room and an
@@ -120,8 +112,7 @@ describes creating a room and sharing a link or QR code;
 [Jackbox](https://www.jackboxgames.com/how-to-play) displays the host's code for
 players to enter; [Kart Bros](https://kartbros.io/) calls its online choices Host
 or Join; [Mario Kart World](https://en-americas-support.nintendo.com/app/answers/detail/a_id/68610)
-separates Create Room and Search by Room ID. Pixel Drift keeps its own pixel
-labels, four places, value color and right edge, with no extra invitation copy.
+separates Create Room and Search by Room ID.
 
 ## Car contact
 

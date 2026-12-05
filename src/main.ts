@@ -16,9 +16,9 @@ import { Input } from './input';
 import { PixelUI } from './pixelui';
 import { loadSheet, shadowPatch } from './stack';
 import { Sound } from './sound';
-import { account } from './account';
+import { account, apiFetch, request } from './account';
 import { Net, gridPoint } from './net';
-import { isRoomCode, typeRoomCode, makeRoomCode } from './roomCode';
+import { isRoomCode, makeRoomCode, readRoomInvite, roomInviteUrl } from './roomCode';
 import type { LapTracePoint } from './account';
 import { appendTunnelBlink } from './lapTrace';
 import { GhostReplay } from './ghost';
@@ -36,6 +36,7 @@ const gamePix = sdk ? createGamePixBridge(sdk) : undefined;
 const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
 const uiCanvas = document.getElementById('ui') as HTMLCanvasElement;
 const bootError = document.getElementById('boot-error') as HTMLDivElement;
+const onlineDialog = document.querySelector<HTMLDialogElement>('#online')!;
 
 const BASE_HEIGHT = 360;
 
@@ -501,7 +502,10 @@ async function boot() {
     roadHalf: world.roadHalf,
     start: world.start,
     track: world.track,
-  }, { fps: params.get('rec') === '120' ? 120 : 60 });
+  }, {
+    fps: params.get('rec') === '120' ? 120 : 60,
+    fetch: gamePixBuild ? apiFetch : undefined,
+  });
   recorder.onEpisode = (ep) => {
     // every saved episode goes up, labelled complete/partial; guest laps stay local
     if (account.user && ep.player !== 'guest') {
@@ -648,7 +652,7 @@ async function boot() {
   let finished = false;
   let acc = 0;   // fixed-step carry; declared before begin so skip can clear it
   const begin = (fromRoom = false) => {
-    if (running || net.roomError) return;
+    if (running || net.roomError || (!fromRoom && roomParam && !net.connected)) return;
     // never carry a queued F/C/V/X/R press or a stored boost into a new run
     input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
     input.consumeReset();
@@ -668,7 +672,6 @@ async function boot() {
     camYaw = car.heading;
     setGantryBanner(true);
     adminPanel = false;
-    joinFocus = false;
     recorder.beginLap({ ...lapInfo(), launch: true });
     sound.start();
     /* the race brings the music with it: the map's own track, from silence */
@@ -679,13 +682,12 @@ async function boot() {
     }
   };
 
-  /* join by code: the same door the share link walks through. The URL names the
-     room, the room's own circuit wins on arrival, and a code nobody holds still
-     opens the room — the server creates it on first join, as it always has. */
-  const joinRoom = (code: string, { invite = false, hostCar }: { invite?: boolean; hostCar?: number } = {}) => {
+  const joinRoom = (code: string, { map = mapId, invite = false, hostCar }: {
+    map?: string; invite?: boolean; hostCar?: number;
+  } = {}) => {
     const url = new URL(location.href);
     url.searchParams.set('room', code.toUpperCase());
-    url.searchParams.set('map', mapId);
+    url.searchParams.set('map', map);
     if (hostCar !== undefined) url.searchParams.set('hostCar', String(hostCar));
     if (gamePixBuild) {
       if (invite) url.searchParams.set('gpInvite', '1');
@@ -701,6 +703,67 @@ async function boot() {
     url.searchParams.delete('gpInvite');
     location.href = url.toString();
   };
+  let inviteFeedback: 'copied' | 'manual' | undefined;
+  let inviteFeedbackUntil = 0;
+  const copyInvite = async () => {
+    const url = roomInviteUrl(new URL(location.href), roomParam, net.map);
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      inviteFeedback = 'copied';
+    } catch {
+      inviteFeedback = 'manual';
+    }
+    inviteFeedbackUntil = performance.now() / 1000 + 5;
+  };
+  const joinForm = onlineDialog.querySelector('form')!;
+  const inviteInput = joinForm.querySelector('input')!;
+  const joinStatus = joinForm.querySelector<HTMLElement>('.join-status')!;
+  const joinSubmit = joinForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  const onlineTrack = onlineDialog.querySelector('#online-track')!;
+  let joinAttempt = 0;
+  const showOnline = () => {
+    joinAttempt++;
+    joinSubmit.disabled = false;
+    inviteInput.readOnly = false;
+    joinStatus.textContent = '';
+    joinForm.reset();
+    onlineTrack.textContent = MAPS[mapIndex]?.name ?? mapId;
+    onlineDialog.showModal();
+  };
+  onlineDialog.addEventListener('keydown', (e) => e.stopPropagation());
+  onlineDialog.querySelector('#online-cancel')!.addEventListener('click', () => onlineDialog.close());
+  onlineDialog.querySelector('#create-room')!.addEventListener('click', () => {
+    onlineDialog.close();
+    joinRoom(makeRoomCode(), { hostCar: car.variant });
+  });
+  joinForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (joinSubmit.disabled) return;
+    const code = readRoomInvite(inviteInput.value, location.origin);
+    if (!code) {
+      joinStatus.textContent = 'Enter a valid 4-character code or an invite link from this site.';
+      inviteInput.focus();
+      return;
+    }
+    const attempt = ++joinAttempt;
+    joinSubmit.disabled = true;
+    inviteInput.readOnly = true;
+    joinStatus.textContent = 'Finding room…';
+    const result = await request<{ map: string; players: number; cap: number }>(`/api/rooms?room=${code}`, 'GET');
+    if (!onlineDialog.open || attempt !== joinAttempt) return;
+    const room = result.body;
+    if (result.ok && room && MAPS.some((m) => m.id === room.map)) {
+      if (room.players < room.cap) { joinRoom(code, { map: room.map }); return; }
+      joinStatus.textContent = 'Room is full. Ask your friend for another invite.';
+    } else {
+      joinStatus.textContent = result.status === 404
+        ? 'Room not found. Check the code or ask your friend to host.'
+        : 'Could not reach the room. Try again.';
+    }
+    joinSubmit.disabled = false;
+    inviteInput.readOnly = false;
+    inviteInput.focus();
+  });
   /* the chequer curtain closes over the circuit being left, and the navigation
      happens under it: the next page boots behind the same chequers and reveals
      from them, so a switch is cover → load → reveal, never load → cover →
@@ -730,10 +793,6 @@ async function boot() {
   let garage = false;
   let powerInfo = false;
   let settings = false;
-  /* join by code: what has been typed into the menu's JOIN row, and whether the
-     row has the keys. Typing is the entry, Enter joins, Escape lets go. */
-  let joinCode = '';
-  let joinFocus = false;
   /* the full-board modal: one circuit per page so names never truncate, with
      tabs (or A/D) flipping pages and the wheel scrolling the page's rows.
      Data is fetched fresh on open; a stale copy is fine until it lands, and
@@ -936,15 +995,13 @@ async function boot() {
     { key: 'solo', run: () => { begin(); fullBoardOpen = false; } },
     // the title's corner menu is the UI's own state: nothing here to switch
     { key: 'menu', run: () => ui.toggleMenu() },
-    // the JOIN row: a click puts the keys in the field, typing keeps them there
-    { key: 'join-code', run: () => { joinFocus = true; } },
+    { key: 'online', run: showOnline },
     { key: 'pick-map-', prefix: true, run: (id) => {
       const i = Math.min(MAPS.length - 1, Math.max(0, Number(id.slice(9)) || 0));
       if (i !== mapIndex) pickCircuit(i);
     } },
     { key: 'prev-car', run: () => cycleCar(-1) },
-    // HOST picks a code, then takes the very same ticketed join as the field.
-    { key: 'host', run: () => joinRoom(makeRoomCode(), { hostCar: car.variant }) },
+    { key: 'copy-invite', run: () => void copyInvite() },
     { key: 'leave-room', run: leaveRoom },
     { key: 'next-car', run: () => cycleCar(1) },
     { key: 'power-info', run: () => { powerInfo = !powerInfo; if (powerInfo) fullBoardOpen = false; } },
@@ -1079,18 +1136,34 @@ async function boot() {
     if (!document.hidden) refreshBoard();
   });
 
+  let invitePointer: number | undefined;
   addEventListener('pointerdown', (e) => {
-    if (loginForm.isOpen()) return;
+    if (loginForm.isOpen() || onlineDialog.open) return;
     const hit = ui.hit(e.clientX, e.clientY);
     if (!hit) return;
     if (running) {                 // mid-race the only wired chip is the menu
       if (hit === 'menu') backToTitle();
       return;
     }
+    if (hit === 'copy-invite' && e.pointerType !== 'mouse') {
+      if (e.isPrimary) invitePointer = e.pointerId;
+      return;
+    }
+    if (hit === 'online') e.preventDefault();
     ui.onAction?.(hit);   // only the PLAY button starts a race
   });
+  addEventListener('pointerup', (e) => {
+    if (e.pointerId !== invitePointer) return;
+    invitePointer = undefined;
+    if (!running && !loginForm.isOpen() && !onlineDialog.open && ui.hit(e.clientX, e.clientY) === 'copy-invite') {
+      ui.onAction?.('copy-invite');
+    }
+  });
+  addEventListener('pointercancel', (e) => {
+    if (e.pointerId === invitePointer) invitePointer = undefined;
+  });
   addEventListener('keydown', (e) => {
-    if (loginForm.isOpen()) return;   // the overlay owns its keys
+    if (loginForm.isOpen() || onlineDialog.open) return;
     /* session keys are single-shot: key auto-repeat would storm them */
     const fresh = !e.repeat;
     /* pause is handled here rather than in Input so a held key cannot toggle it on
@@ -1119,26 +1192,10 @@ async function boot() {
       if (e.code === 'Enter') { placeWormhole(); return; }
       return;   // while the wrap is open, other session keys wait
     }
-    /* the JOIN row on the title: Tab (or a click) gives it the keys, the room's
-       own alphabet is all it takes, Backspace takes one back, Enter joins a full
-       code and Escape lets go. An empty field holds nothing of its own, so every
-       key the title already answers to still reaches it. A code in progress
-       holds them all, M and C included, because those are code letters. */
-    if (!running && !roomParam && !garage && !fullBoardOpen && !settings && !powerInfo) {
-      if (fresh && e.code === 'Tab' && !joinFocus) { joinFocus = true; e.preventDefault(); return; }
-      if (joinFocus) {
-        if (e.code === 'Escape') { joinCode = ''; joinFocus = false; return; }
-        if (e.code === 'Backspace') {
-          joinCode = joinCode.slice(0, -1);
-          if (!joinCode) joinFocus = false;
-          return;
-        }
-        if (e.code === 'Enter' && isRoomCode(joinCode)) { joinRoom(joinCode); return; }
-        const typed = typeRoomCode(joinCode, e.key ?? '');
-        if (typed !== joinCode) { joinCode = typed; return; }
-        if (joinCode) return;   // a code in progress holds every other key
-        joinFocus = false;      // an empty field never holds a key of its own
-      }
+    if (fresh && e.code === 'KeyJ' && !running && !roomParam && !garage && !fullBoardOpen && !settings && !powerInfo) {
+      e.preventDefault();
+      showOnline();
+      return;
     }
     if (fresh && e.code === 'KeyM') { backToTitle(); return; }
     if (fresh && e.code === 'KeyC' && !started && !input.paused) { switchCarAtLine(); return; }
@@ -1377,7 +1434,10 @@ async function boot() {
     finished = false;
     countdownUntil = 0;
   };
-  if (!gamePix && roomParam) net.connect(roomParam, scene, world.start, mapId, joiningInvite);
+  const connectRoom = () => {
+    if (isRoomCode(roomParam)) net.connect(roomParam, scene, world.start, mapId, joiningInvite);
+  };
+  if (!gamePix) connectRoom();
   addEventListener('pagehide', () => {
     gamePix?.leaveRoom();
     net.disconnect();
@@ -1803,10 +1863,12 @@ async function boot() {
       car, lapTime: started ? lapTime : 0, bestTime, started: running,
       paused: input.paused, laps: net.connected ? net.myLap : laps,
       room: roomParam || undefined, racers: net.count, roomCap: net.cap,
-      joinCode, joinFocus,
+      roomPeers: roomParam && !running ? net.peerNames() : undefined,
+      roomError: roomParam && !isRoomCode(roomParam) ? 'INVALID ROOM CODE' : net.full ? 'ROOM IS FULL'
+        : net.reconnecting ? 'CONNECTION LOST · RETRYING' : undefined,
+      inviteFeedback: now < inviteFeedbackUntil ? inviteFeedback : undefined,
       connected: net.connected, roomFull: net.full,
       roomStatus: net.roomError || (badInvite ? 'BAD INVITE' : undefined),
-      canLeaveRoom: gamePixBuild && !!roomParam,
       gamePixRoom: !!gamePix,
       place: net.place, toast: net.notice && now < net.noticeUntil ? net.notice : undefined,
       remoteCars: roomParam ? net.remoteBodies() : undefined,
@@ -1926,7 +1988,7 @@ async function boot() {
     };
     if (!joiningInvite && !params.has('gpHandled') && gamePix.invite != null) applyInvite(gamePix.invite, true);
     gamePix.onInvite((invite) => applyInvite(invite));
-    if (roomParam) net.connect(roomParam, scene, world.start, mapId, joiningInvite);
+    connectRoom();
     gamePixReady = true;
     if (params.has('skip') || params.has('demo')) begin();
   }
