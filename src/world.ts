@@ -133,15 +133,6 @@ function frostbiteHeight(x: number, z: number) {
   return 2.6 * t * t;
 }
 
-function figure8(rx: number, rz: number, n = 64, phase = 0): [number, number][] {
-  const pts: [number, number][] = [];
-  for (let i = 0; i < n; i++) {
-    const t = phase + (i / n) * Math.PI * 2;
-    pts.push([rx * Math.sin(t), rz * Math.sin(2 * t)]);
-  }
-  return pts;
-}
-
 export const MAPS: MapDef[] = [
   {
     id: 'coast', name: 'Saltmarsh Coast', roadHalf: 4.4,
@@ -326,7 +317,14 @@ export const MAPS: MapDef[] = [
   },
   {
     id: 'sakura', name: 'Sakura Circuit', roadHalf: 4.2, smooth: true,
-    ctrl: figure8(58, 38, 72, 0.35),
+    ctrl: [
+      [-14, -14], [0, 0], [14, 14], [27, 26], [38, 34], [51, 39], [64, 40],
+      [74, 35], [77, 26], [73, 17], [64, 13], [54, 13],
+      [46, 11], [41, 5], [40, -4], [40, -14], [38, -23], [31, -27], [22, -23],
+      [14, -14], [0, 0], [-14, 14], [-30, 29], [-44, 40], [-56, 41], [-66, 34],
+      [-70, 22], [-64, 11], [-51, 4], [-44, -5], [-47, -16], [-51, -27],
+      [-45, -39], [-34, -42], [-23, -33],
+    ],
     palette: {
       grass: '#315b42', tones: ['#3c6e4e', '#244632', '#4c825f', '#1b3727', '#5d9572'],
       bladeA: '#7fb38a', bladeB: '#1c3a29',
@@ -334,26 +332,23 @@ export const MAPS: MapDef[] = [
       shoulder: '#6b6653', asphalt: '#41434a', grainA: '#646671', grainB: '#282a30',
       line: 'rgba(248,246,232,0.88)', kerbA: '#f2eee2', kerbB: '#c8463c',
     },
-    lake: { x: 0, z: -30, rx: 10, rz: 7 },
+    lake: { x: 37, z: -39, rx: 9, rz: 6 },
     trees: 'sakura', density: 1.15, tint: '#ffe2ef', petals: true,
     props: { trees: 190, rocks: 38, buildings: 0, lampStride: 42, rockScale: 1.1 },
     town: [],
     sky: '#9fbea7',
-    ferris: { x: -30, z: 0, rot: 0.2, scale: 1.15 },
-    torii: { x: 28, z: 0, rot: Math.PI / 2, scale: 1.1 },
-    pagoda: { x: 0, z: 30, rot: 0, scale: 0.8 },
+    ferris: { x: -32, z: 46, rot: 0.25, scale: 1.15 },
+    torii: { x: 38, z: 34, rot: Math.PI / 2 - Math.atan2(13, 24), scale: 1.1 },
+    pagoda: { x: 64, z: 27, rot: 0.12, scale: 0.8 },
     pondBridge: true,
     overpass: true,
     shoreReeds: true,
-    /* The figure eight leaves four wide corners off the track and a clearing
-       round the pond. The blossom grows in groves in the four corners and along
-       the two straights that feed the crossing, so the infield stays open lawn
-       and the pond keeps its petalled shore clear. */
     dressing: {
       rows: [
-        { near: [-40, -18], metres: 54, side: 1, offset: 9, step: 7 },
-        { near: [40, 18], metres: 54, side: -1, offset: 9, step: 7 },
-        { near: [6, -34], metres: 40, side: -1, offset: 10, step: 7.5 },
+        { near: [-47, -14], metres: 64, side: 1, offset: 7.3, step: 6.5 },
+        { near: [36, 33], metres: 48, side: -1, offset: 7.5, step: 6 },
+        { near: [50, 12], metres: 50, side: 1, offset: 8.5, step: 7 },
+        { near: [-31, 31], metres: 30, side: 1, offset: 7.5, step: 6.5 },
       ],
       groves: [
         { x: -58, z: -42, r: 12, n: 14 },
@@ -371,7 +366,10 @@ export const MAPS: MapDef[] = [
         { x: 62, z: 16, r: 5, n: 3, scale: 1.1 },
       ],
       open: [
-        { x: 0, z: -30, r: 17 },    // the pond and its shore
+        { x: 37, z: -39, r: 13 },  // the pond and its shore
+        { x: 64, z: 27, r: 8 },    // the pagoda court
+        { x: -32, z: 46, r: 8 },   // the ferris wheel plaza
+        { x: 38, z: 34, r: 9 },    // the gate and its posts
         { x: -16, z: 6, r: 12 },    // the infield of the crossing
       ],
     },
@@ -714,7 +712,7 @@ function dotted(ctx: CanvasRenderingContext2D, pts: P2[], color: string, width: 
   ctx.restore();
 }
 
-function paintGround(track: P2[], map: MapDef): HTMLCanvasElement {
+function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean): HTMLCanvasElement {
   const cv = document.createElement('canvas');
   cv.width = cv.height = PX;
   const g = cv.getContext('2d')!;
@@ -1213,6 +1211,25 @@ function paintGround(track: P2[], map: MapDef): HTMLCanvasElement {
     }
   }
 
+  if (map.petals) {
+    const petal = mulberry(4183);
+    for (const side of [-1, 1]) {
+      strokePath(g, offsetPath(track, side * (ROAD_HALF + 1.4)), 'rgba(214,130,163,0.38)', 2.5 * PPU);
+      for (let i = 0; i < track.length - 1; i++) {
+        const a = track[i], b = track[i + 1];
+        const count = Math.round(Math.hypot(b.x - a.x, b.z - a.z) * 30);
+        for (let k = 0; k < count; k++) {
+          const p = edgeAt(track, i, side * (ROAD_HALF + 0.85 + petal() ** 1.6 * 2));
+          const t = petal();
+          const x = (p.x + (b.x - a.x) * t + HALF_G) * PPU;
+          const y = (p.z + (b.z - a.z) * t + HALF_G) * PPU;
+          g.fillStyle = petal() < 0.4 ? 'rgba(255,219,231,0.78)' : 'rgba(240,155,187,0.65)';
+          g.fillRect(x | 0, y | 0, petal() < 0.5 ? 2 : 1, 1);
+        }
+      }
+    }
+  }
+
   strokePath(g, track, map.palette.shoulder, (ROAD_HALF * 2 + 1.6) * PPU);
   strokePath(g, track, map.palette.asphalt, ROAD_HALF * 2 * PPU);
 
@@ -1247,6 +1264,7 @@ function paintGround(track: P2[], map: MapDef): HTMLCanvasElement {
       const side = curvature(track, k) > 0 ? 1 : -1;
       const span = 13;
       const inner: P2[] = [], outer: P2[] = [];
+      if (Array.from({ length: 2 * span + 1 }, (_, s) => (k + s - span + n) % n).some(elevated)) continue;
       for (let s = -span; s <= span; s++) {
         const t = Math.abs(s) / span;
         const depth = 5.2 * (1 - t * t * t);
@@ -1287,14 +1305,27 @@ function paintGround(track: P2[], map: MapDef): HTMLCanvasElement {
     }
   }
 
-  strokePath(g, offsetPath(track, ROAD_HALF - 0.45), map.palette.line, 0.34 * PPU);
-  strokePath(g, offsetPath(track, -(ROAD_HALF - 0.45)), map.palette.line, 0.34 * PPU);
-
+  const gap = track.findIndex((_, i) => elevated(i));
+  const markRoad = (path: P2[], paint: (run: P2[], closed: boolean) => void) => {
+    if (gap < 0) { paint(path, true); return; }
+    let run: P2[] = [];
+    for (let step = 1; step <= path.length; step++) {
+      const i = (gap + step) % path.length;
+      if (elevated(i)) {
+        if (run.length > 1) paint(run, false);
+        run = [];
+      } else run.push(path[i]);
+    }
+  };
   for (const side of [1, -1]) {
-    const edge = offsetPath(track, side * (ROAD_HALF + 0.15));
-    strokePath(g, edge, map.palette.kerbA, 0.7 * PPU);
-    dotted(g, edge, map.palette.kerbB, 0.7 * PPU, 1.5 * PPU, 1.5 * PPU);
-
+    markRoad(offsetPath(track, side * (ROAD_HALF - 0.45)), (run, closed) =>
+      strokePath(g, run, map.palette.line, 0.34 * PPU, closed));
+  }
+  for (const side of [1, -1]) {
+    markRoad(offsetPath(track, side * (ROAD_HALF + 0.15)), (run, closed) => {
+      strokePath(g, run, map.palette.kerbA, 0.7 * PPU, closed);
+      dotted(g, run, map.palette.kerbB, 0.7 * PPU, 1.5 * PPU, 1.5 * PPU, closed);
+    });
   }
 
   /* Flag kerbs: the corners the gravel belongs to also swap the plain white
@@ -1305,20 +1336,21 @@ function paintGround(track: P2[], map: MapDef): HTMLCanvasElement {
     const flagY = '#f4c518', flagG = '#0e7f3c';
     let i = 0;
     while (i < n) {
-      if (Math.abs(curvature(track, i)) < 0.18) { i++; continue; }
+      if (elevated(i) || Math.abs(curvature(track, i)) < 0.18) { i++; continue; }
       const from = i;
-      while (i < n && Math.abs(curvature(track, i)) >= 0.18) i++;
+      while (i < n && !elevated(i) && Math.abs(curvature(track, i)) >= 0.18) i++;
       if (i - from < 10) continue;
       for (const side of [1, -1]) {
         const edge: P2[] = [];
-        for (let k = from; k <= i; k++) edge.push(edgeAt(track, k % n, side * (ROAD_HALF + 0.15)));
+        for (let k = from; k <= i && !elevated(k % n); k++) edge.push(edgeAt(track, k % n, side * (ROAD_HALF + 0.15)));
         strokePath(g, edge, flagY, 0.7 * PPU, false);
         dotted(g, edge, flagG, 0.7 * PPU, 1.5 * PPU, 1.5 * PPU, false);
       }
     }
   }
 
-  dotted(g, track, 'rgba(246,246,240,0.62)', 0.16 * PPU, 1.9 * PPU, 2.4 * PPU);
+  markRoad(track, (run, closed) =>
+    dotted(g, run, 'rgba(246,246,240,0.62)', 0.16 * PPU, 1.9 * PPU, 2.4 * PPU, closed));
 
   const si = straightestIndex(track, map.overpass ? 46 : 0);
   const s = track[si], s2 = track[(si + 3) % track.length];
@@ -1534,7 +1566,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   // Fig-eight overpass: one branch climbs a short bridge, the other passes
   // underneath; which branch rises is picked by x-tangent, not heading.
   let bridge: { cx: number; cz: number; dirx: number; dirz: number;
-    halfW: number; deckHalf: number; ramp: number; height: number; upperIdx: number } | null = null;
+    halfW: number; ramp: number; height: number; upperIdx: number } | null = null;
   const bridgeColliders: Collider[] = [];
   if (map.overpass) {
     const near: number[] = [];
@@ -1556,11 +1588,16 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const dir = t0.x >= t1.x ? t0 : t1;
     bridge = {
       cx: 0, cz: 0, dirx: dir.x, dirz: dir.z,
-      halfW: ROAD_HALF + 1.2, deckHalf: 0, ramp: 14.0, height: 3.4,
+      halfW: ROAD_HALF + 1.2, ramp: 14.0, height: 3.4,
       upperIdx: dir === t0 ? i0 : i1,
     };
   }
   const terrainHeight = map.snowGear ? frostbiteHeight : () => 0;
+  const onUpperBranch = (i: number) => {
+    if (!bridge) return false;
+    const d = Math.abs(i - bridge.upperIdx);
+    return Math.min(d, track.length - d) <= 70;
+  };
   const bridgeHeight = (along: number) => {
     if (!bridge) return 0;
     const a = Math.abs(along);
@@ -1570,12 +1607,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   };
   const groundAt = (x: number, z: number, heading: number, trackIdx?: number) => {
     if (!bridge) return terrainHeight(x, z);
-    if (trackIdx !== undefined) {
-      const n = track.length;
-      let d = trackIdx - bridge.upperIdx;
-      d = ((d + n / 2) % n + n) % n - n / 2;
-      if (Math.abs(d) > 70) return 0;
-    }
+    if (trackIdx !== undefined && !onUpperBranch(trackIdx)) return 0;
     const dx = x - bridge.cx, dz = z - bridge.cz;
     const along = dx * bridge.dirx + dz * bridge.dirz;
     const across = dx * -bridge.dirz + dz * bridge.dirx;
@@ -1635,7 +1667,11 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     return false;
   };
 
-  const canvas = paintGround(track, map);
+  const canvas = paintGround(track, map, (i) => {
+    const p = track[i];
+    return !!bridge && onUpperBranch(i)
+      && Math.abs((p.x - bridge.cx) * bridge.dirx + (p.z - bridge.cz) * bridge.dirz) < bridge.ramp;
+  });
   const groundTex = new THREE.CanvasTexture(canvas);
   groundTex.magFilter = THREE.NearestFilter;
   groundTex.minFilter = THREE.NearestFilter;
@@ -2570,8 +2606,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
 
     const stone = 0xa8adb3;
-    for (const sx of [-W / 2 + 0.58, W / 2 - 0.58]) {
-      for (const z of [-5.8, 5.8]) {
+    for (const sx of [-W / 2 + 0.30, W / 2 - 0.30]) {
+      for (const z of [-7.2, 7.2]) {
         const h = bridgeHeight(z);
         addBox(g, 0.58, h, 0.58, stone, sx, h / 2, z);
         const wx = bridge.cx + sx * bridge.dirz + z * bridge.dirx;
@@ -2666,7 +2702,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const g = new THREE.Group();
     g.position.set(t.x, 0, t.z);
     g.rotation.y = t.rot;
-    g.scale.setScalar(t.scale);
+    const postOffset = ROAD_HALF + 2.7;
+    g.scale.set(postOffset / 2.2, t.scale, t.scale);
     const red = 0xc8463c, ink = 0x1d1f24;
     addBox(g, 0.55, 6.0, 0.55, red, -2.2, 3.0, 0);
     addBox(g, 0.55, 6.0, 0.55, red, 2.2, 3.0, 0);
@@ -2676,7 +2713,13 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     addBox(g, 0.8, 0.25, 0.8, ink, -2.2, 0.12, 0);
     addBox(g, 0.8, 0.25, 0.8, ink, 2.2, 0.12, 0);
     group.add(g);
-    colliders.push({ x: t.x - 2.2, z: t.z, r: 0.7 }, { x: t.x + 2.2, z: t.z, r: 0.7 });
+    for (const side of [-1, 1]) {
+      colliders.push({
+        x: t.x + side * postOffset * Math.cos(t.rot),
+        z: t.z - side * postOffset * Math.sin(t.rot),
+        r: 0.7,
+      });
+    }
   }
 
   if (map.snowGear) {

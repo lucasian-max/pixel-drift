@@ -18,34 +18,34 @@ import { appendTunnelBlink } from '../src/lapTrace.ts';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DATA = JSON.parse(fs.readFileSync(path.join(here, 'track-data.json'), 'utf8'));
 const TRACK = DATA.coast;
-const PTS = TRACK.points;
-const N = PTS.length;
-const START = PTS.reduce(
-  (best, p, i) =>
-    Math.hypot(p[0] - TRACK.start.x, p[1] - TRACK.start.z) <
-    Math.hypot(PTS[best][0] - TRACK.start.x, PTS[best][1] - TRACK.start.z) ? i : best,
-  0,
-);
 
 const SAMPLE_MS = 200; // the client's lap trace interval
 const STEP = 2;        // metres between synthetic path points
 
 /** The centreline as a uniform path of STEP-metre samples from the line. */
-function lapPath() {
+function lapPath(track = TRACK) {
+  const points = track.points;
+  const n = points.length;
+  const start = points.reduce(
+    (best, p, i) =>
+      Math.hypot(p[0] - track.start.x, p[1] - track.start.z) <
+      Math.hypot(points[best][0] - track.start.x, points[best][1] - track.start.z) ? i : best,
+    0,
+  );
   const out = [];
-  let i = START;
+  let i = start;
   let travelled = 0;
-  for (let guard = 0; guard < N * 4 && travelled < TRACK.length - 0.3; guard++) {
-    const a = PTS[i];
-    const b = PTS[(i + 1) % N];
+  for (let guard = 0; guard < n * 4 && travelled < track.length - 0.3; guard++) {
+    const a = points[i];
+    const b = points[(i + 1) % n];
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (len < 1e-6) { i = (i + 1) % N; continue; }
+    if (len < 1e-6) { i = (i + 1) % n; continue; }
     for (let k = 0; k < len; k += STEP) {
       const f = k / len;
       out.push({ x: a[0] + (b[0] - a[0]) * f, z: a[1] + (b[1] - a[1]) * f, s: travelled + k });
     }
     travelled += len;
-    i = (i + 1) % N;
+    i = (i + 1) % n;
   }
   return out;
 }
@@ -138,6 +138,21 @@ test('clean full-throttle lap passes', () => {
     const v = validateLap('coast', lap.ms, lap.trace);
     assert.equal(v.ok, true, `${speed} u/s: ${v.reason}`);
   }
+});
+
+test('Sakura lap validates through both branches of the overpass', () => {
+  const path = lapPath(DATA.sakura);
+  const trace = [];
+  for (const p of path) {
+    const t = Math.round(p.s / 22 * 1000);
+    if (trace.length && t - trace.at(-1).t < SAMPLE_MS) continue;
+    trace.push({ x: p.x, z: p.z, t });
+  }
+  const finish = path.at(-1);
+  const ms = Math.round(finish.s / 22 * 1000);
+  if (trace.at(-1).t !== ms) trace.push({ x: finish.x, z: finish.z, t: ms });
+  const v = validateLap('sakura', ms, trace);
+  assert.equal(v.ok, true, v.reason);
 });
 
 test('clean lap with a marked WORMHOLE placement passes', () => {
