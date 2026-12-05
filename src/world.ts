@@ -5,7 +5,7 @@ import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosit
 import { layoutId } from './layout-id.mjs';
 
 /* All five are set from the active map in buildWorld. A map may widen its
-   playfield (the Interlagos lap is 1.6 km and needs 400 units across); maps
+   playfield (Interlagos needs 250 units across); maps
    that declare nothing keep the 172 x 172 world, the 180 unit painted ground
    and the 2048 px texture they always had. */
 export let WORLD = 172;
@@ -484,18 +484,11 @@ export const MAPS: MapDef[] = [
     },
   },
   {
-    id: 'interlagos', name: 'Interlagos', roadHalf: 3.4, smooth: true,
+    id: 'interlagos', name: 'Interlagos', roadHalf: 3.8, smooth: true,
     // The real Autódromo José Carlos Pace, from OpenStreetMap ways: 4.29 km of
     // survey centreline assembled, smoothed and fitted to 160 control points
-    // (0.97 units of reproduction error), scaled to a 1.59 km lap and turned
-    // into its own 400-unit playfield so the genuine shape survives at the
-    // game's road width. Every non-adjacent stretch stays 18.97 m clear,
-    // including the Ferradura and Pinheirinho folds, which is why the four
-    // tightest ones were opened by 4-5 units as the survey points came in.
-    // The circuit sits between two lakes: a long one inside the loop and a
-    // small one beside the Descida do Lago, with the palms and the stands of
-    // a São Paulo park circuit around it.
-    world: 400,
+    // with the tightest folds opened for the game's road width.
+    world: 250,
     ctrl: [
       [-118.34, 69.83], [-119.11, 59.96], [-120.72, 50.12], [-121.73, 40.20], [-121.75, 30.24], [-120.50, 20.35], [-118.79, 10.53],
       [-116.71, 0.77], [-114.44, -8.93], [-114.21, -18.88], [-113.78, -28.81], [-110.93, -38.36], [-108.06, -47.91], [-105.30, -57.49],
@@ -520,7 +513,7 @@ export const MAPS: MapDef[] = [
       [9.40, 185.63], [-0.08, 188.70], [-9.99, 188.38], [-19.84, 186.80], [-29.65, 184.99], [-39.33, 182.68], [-48.66, 179.15],
       [-57.75, 175.05], [-66.77, 170.80], [-75.59, 166.16], [-83.82, 160.53], [-91.37, 154.04], [-97.76, 146.42], [-102.69, 137.77],
       [-105.94, 128.35], [-108.35, 118.68], [-110.43, 108.92], [-112.24, 99.12], [-114.10, 89.32], [-116.13, 79.56],
-    ],
+    ].map(([x, z]): [number, number] => [x * 0.62, z * 0.62]),
     palette: {
       grass: '#557a3a', tones: ['#608549', '#476b35', '#759a53', '#3a5b2c', '#8aad60'],
       bladeA: '#a9c76b', bladeB: '#36542c',
@@ -528,25 +521,20 @@ export const MAPS: MapDef[] = [
       shoulder: '#7c6a4e', asphalt: '#43444c', grainA: '#6c6d77', grainB: '#2c2d34',
       line: 'rgba(240,236,216,0.86)', kerbA: '#f2eee4', kerbB: '#c8463c',
     },
-    // Three lakes, all of them close enough to the road to be seen from a
-    // corner: the big one inside the loop, one on the inside of the last two
-    // corners and one on the outside of the Senna S run out. Interlagos means
-    // "between the lakes" and the ground should say so.
+    // The big lake meets the Descida do Lago and the opposite straight;
+    // the smaller lakes mark Junção and the run out of the Senna S.
     lakes: [
-      { x: -26, z: -106, rx: 48, rz: 32 },
-      { x: 62, z: -88, rx: 26, rz: 17 },
-      { x: 104, z: 118, rx: 28, rz: 21 },
+      { x: -23, z: -55, rx: 30, rz: 26 },
+      { x: 39, z: -52, rx: 14, rz: 11 },
+      { x: 64, z: 76, rx: 15, rz: 12 },
     ],
-    // the park jetty on the big lake, walking out from the rim the west
-    // straight runs beside: the shore the lap is named for becomes a place
-    // instead of a patch of blue
-    jetty: { x: -72, z: -119, rot: 1.3, len: 11 },
+    jetty: { x: -17, z: -27, rot: -2.93, len: 9 },
     trees: 'palm', density: 1.05, tint: '#ffeccb',
-    props: { trees: 1120, rocks: 300, buildings: 8, lampStride: 20, rockScale: 1.2 },
+    props: { trees: 500, rocks: 120, buildings: 8, lampStride: 30, rockScale: 1.2 },
     // the pit block on the inside of the main straight, facing the stands
     town: [
-      [84.5, -26.2], [88.1, -12.5], [91.8, 1.3], [95.6, 14.9],
-      [99.3, 28.7], [103.2, 42.4], [107.1, 56.2], [110.1, 66.3],
+      [47, -15], [49, -6.5], [51.5, 2.3], [54, 11],
+      [56.5, 19.5], [59, 28], [61.5, 36.5], [64, 43],
     ],
     // late afternoon in São Paulo: the sun is low and warm and the haze takes
     // the edge off the green
@@ -558,29 +546,23 @@ export const MAPS: MapDef[] = [
     groves: true,
     mown: true,
     redEarth: true,
-    /* The palm rows are the one thing this circuit is known by from the air, so
-       they are placed by hand along the main straight and the run out of the
-       Senna S rather than left to the grove scatter. The park between the
-       lakes stays the open lawn the grove pass already gives it. The hand
-       groves below anchor the three lake shores the lap reads by: the jetty
-       landing on the big lake, both ends of the tyre wall on the lake bend,
-       and the far rim of the run-out lake. */
     dressing: {
       rows: [
-        { near: [121, 20], metres: 150, side: -1, offset: 11, step: 9, palm: true },
-        { near: [121, 20], metres: 150, side: 1, offset: 11, step: 9, palm: true },
-        { near: [-100, 116], metres: 90, side: 1, offset: 10, step: 9, palm: true },
+        { near: [66, 10], metres: 68, side: -1, offset: 7.5, step: 5.5, palm: true },
+        { near: [45, 56], metres: 38, side: -1, offset: 8.5, step: 5.5, palm: true },
+        { near: [-61, -50], metres: 80, side: 1, offset: 8, step: 5.5, palm: true },
+        { near: [-63, 86], metres: 49, side: 1, offset: 8.5, step: 6, palm: true },
       ],
       groves: [
-        { x: -77, z: -115, r: 4.5, n: 6, palm: true },  // the jetty landing, big lake
-        { x: -63, z: -134, r: 4.5, n: 5, palm: true },  // the south end of its tyre wall
-        { x: 76, z: -100, r: 4, n: 4, palm: true },     // the lake bend wall, north end
-        { x: 70, z: -67, r: 4, n: 4, palm: true },      // and its south end, off the descent
-        { x: 104, z: 146, r: 5, n: 5, palm: true },     // the far rim of the run-out lake
+        { x: -11, z: -26, r: 4.5, n: 7, palm: true },
+        { x: -43, z: -81, r: 5, n: 6, palm: true },
+        { x: 36, z: -67, r: 5, n: 5, palm: true },
+        { x: 40, z: -37, r: 4.5, n: 5, palm: true },
+        { x: 73, z: 66, r: 4.5, n: 6, palm: true },
       ],
       open: [
-        { x: -26, z: -60, r: 34 },     // the infield lawn inside the loop
-        { x: 30, z: 60, r: 26 },
+        { x: -10, z: -41, r: 12 },
+        { x: 18, z: 37, r: 15 },
       ],
     },
   },
@@ -2284,19 +2266,12 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
 
   if (map.armco) {
     const pieces: { x: number; z: number; rot: number; len: number }[] = [];
-    /* A rail every ~2 units of centreline however long the lap is. Each piece
-       runs between two offset points rather than sitting on one point at a
-       fixed length: on the inside of a hairpin a straight 4.65 rail aimed
-       along the tangent swings across the tarmac, and this circuit is 1.59 km
-       of one tight corner after another. */
-    let lapLen = 0;
-    for (let i = 0; i < track.length; i++) {
-      const a = track[i], b = track[(i + 1) % track.length];
-      lapLen += Math.hypot(b.x - a.x, b.z - a.z);
-    }
-    const stride = Math.max(1, Math.round((2 * (track.length - 1)) / (lapLen || 1)));
-    for (let i = 0; i < track.length; i += stride) {
-      const i2 = (i + stride) % track.length;
+    const stride = Math.max(1, Math.round((2 * (track.length - 1)) / lapLen));
+    const capHalfWidth = 0.09;
+    const tyreHalfDiagonal = defs.tyres.worldW / Math.SQRT2;
+    const overlap = 0.06;
+    for (let i = 0; i < track.length - 1; i += stride) {
+      const i2 = Math.min(i + stride, track.length - 1) % (track.length - 1);
       for (const side of [-1, 1]) {
         const a = edgeAt(track, i, side * (ROAD_HALF + 1.15));
         const b = edgeAt(track, i2, side * (ROAD_HALF + 1.15));
@@ -2307,14 +2282,21 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         const dx = b.x - a.x, dz = b.z - a.z;
         const len = Math.hypot(dx, dz);
         if (len < 0.3) continue;
+        if (tyres.some((t) => {
+          const along = THREE.MathUtils.clamp(
+            ((t.x - a.x) * dx + (t.z - a.z) * dz) / (len * len), -overlap, 1 + overlap,
+          );
+          const clearance = tyreHalfDiagonal * t.scale + capHalfWidth;
+          return (t.x - a.x - dx * along) ** 2 + (t.z - a.z - dz * along) ** 2 < clearance ** 2;
+        })) continue;
         pieces.push({
           x: (a.x + b.x) / 2, z: (a.z + b.z) / 2,
-          rot: Math.atan2(dx, dz), len: len * 1.12,
+          rot: Math.atan2(dx, dz), len: len * (1 + 2 * overlap),
         });
       }
     }
     const railGeo = new THREE.BoxGeometry(0.12, 0.46, 1);
-    const capGeo = new THREE.BoxGeometry(0.18, 0.08, 1);
+    const capGeo = new THREE.BoxGeometry(2 * capHalfWidth, 0.08, 1);
     const rails = new THREE.InstancedMesh(railGeo, basic(0xb9bec4), pieces.length);
     const caps = new THREE.InstancedMesh(capGeo, basic(0xeef0ec), pieces.length);
     const dummy = new THREE.Object3D();
@@ -2327,7 +2309,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       dummy.position.y = 0.66;
       dummy.updateMatrix();
       caps.setMatrixAt(i, dummy.matrix);
-      if (i % 3 === 0) colliders.push({ x: p.x, z: p.z, r: 0.8 });
+      colliders.push({ x: p.x, z: p.z, r: 0.8 });
     });
     rails.instanceMatrix.needsUpdate = true;
     caps.instanceMatrix.needsUpdate = true;
@@ -3121,10 +3103,10 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   const si = startIndex(track, map);
   const start = trackStart(track, si);
 
-  {
+  const addGantry = (x: number, z: number, heading: number, sector = false) => {
     const g = new THREE.Group();
     const ink = 0x2a2d33;
-    const span = (ROAD_HALF + 1.6) * 2;
+    const span = (ROAD_HALF + (map.id === 'interlagos' ? 2.1 : 1.6)) * 2;
     for (const side of [-1, 1]) {
       addBox(g, 0.28, 5.2, 0.28, ink, side * (span / 2 - 0.14), 2.6, 0);
       addBox(g, 0.7, 0.18, 0.7, ink, side * (span / 2 - 0.14), 0.09, 0);
@@ -3149,7 +3131,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       c2.fillStyle = '#ffce00'; c2.fillRect(0, 10, 256, 3); c2.fillRect(0, 45, 256, 3);
       c2.fillStyle = '#ffce00';
       c2.font = 'bold 21px monospace';
-      c2.fillText('INTERLAGOS', 128, 35);
+      c2.fillText(sector ? 'RETA OPOSTA' : 'INTERLAGOS', 128, 35);
     } else {
       c2.font = 'bold 16px monospace';
       c2.fillText('PIXEL DRIFT', 128, 34);
@@ -3170,9 +3152,14 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       g.add(banner);
     }
 
-    g.position.set(start.x, terrainHeight(start.x, start.z), start.z);
-    g.rotation.y = start.heading;
+    g.position.set(x, terrainHeight(x, z), z);
+    g.rotation.y = heading;
     group.add(g);
+  };
+  addGantry(start.x, start.z, start.heading);
+  if (map.id === 'interlagos') {
+    const p = track[450], q = track[456];
+    addGantry(p.x, p.z, Math.atan2(p.x - q.x, p.z - q.z), true);
   }
 
   /* The Senna S kerb: the corner the circuit is known by is the one place on
