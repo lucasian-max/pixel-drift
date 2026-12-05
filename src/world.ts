@@ -78,6 +78,9 @@ export interface MapDef {
   lakes?: { x: number; z: number; rx: number; rz: number }[];
   /** playfield side in units; the ground texture grows to match. Default 172 */
   world?: number;
+  /** metres of painted ground past the playfield on each side (default 4), for
+      water that runs off the edge: the zoomed-out camera sees its far shore */
+  groundPad?: number;
   tint?: string;
   trees?: 'pine' | 'palm' | 'mixed' | 'sakura';
   town?: [number, number][];
@@ -164,6 +167,8 @@ export const MAPS: MapDef[] = [
     },
     // the open sea down the east side, its waterline 8 m off the pit straight
     lake: { x: 92, z: -22, rx: 20, rz: 54 },
+    // the sea reaches x 118, past the 86 m edge: paint out to its far shore
+    groundPad: 36,
     // and the harbour basin the hairpin wraps round, joining it at the point
     lakes: [{ x: 58, z: -75.5, rx: 20, rz: 9 }],
     trees: 'mixed', density: 1,
@@ -1646,9 +1651,10 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   ]);
   ROAD_HALF = map.roadHalf ?? 4.4;
   WORLD = map.world ?? 172;
-  GX = WORLD + 8;
-  // a wide playfield needs more pixels per unit or the ground goes soft
-  PX = WORLD > 300 ? 3072 : 2048;
+  GX = WORLD + 2 * (map.groundPad ?? 4);
+  // a wide playfield needs more pixels per unit or the ground goes soft; a
+  // padded one keeps the default 2048 px over 180 m so its pixel art holds
+  PX = WORLD > 300 ? 3072 : Math.round((2048 * GX) / 180);
   HALF_G = GX / 2;
   PPU = PX / GX;
   HALF = WORLD / 2;
