@@ -8,6 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { OBS_FIELDS, Recorder } from '../src/recorder.ts';
 import { BOTGUARD, checkProof, readProof } from './botguard.mjs';
 import { auditPlayers, scanJsonlText } from './scripts/audit-bots.mjs';
 
@@ -38,6 +39,42 @@ test('a human proof is accepted', () => {
   // 11912ms at the recorder's 60Hz is 714 samples
   const verdict = checkProof({ samples: 715, steer: 312, throttle: 604 }, 11912);
   assert.equal(verdict.state, 'human');
+});
+
+test('the recorder keeps the launch but only timed input counts toward proof', async () => {
+  const recorder = new Recorder({
+    id: 'coast', name: 'Saltmarsh Coast', roadHalf: 4.4,
+    start: { x: 0, z: 0, heading: 0 }, track: [],
+  });
+  const info = { carName: 'PEARL GT', variant: 0, power: 'PEARL DRIFT' };
+  const car = Object.fromEntries(OBS_FIELDS.map((field) => [field, 0]));
+  const drive = (seconds, timed, steer = 0, throttle = 0) => {
+    for (let i = 0; i < 120 * seconds; i++) {
+      recorder.tick(1 / 120, car, { steer, throttle, handbrake: false }, {
+        progress: 0, trackDist: 0, timed,
+      });
+    }
+  };
+
+  recorder.beginLap({ ...info, launch: true });
+  drive(8, false);
+  drive(1, false, 1, 1);
+  recorder.beginLap(info);
+  drive(4, true, 1, 1);
+  drive(16, true, 0, 1);
+  const proof = recorder.lapProof();
+  assert.deepEqual(proof, { samples: 1200, steer: 240, throttle: 1200 });
+  assert.equal(checkProof(readProof(proof), 20000).state, 'human');
+
+  const episode = new Promise((resolve) => { recorder.onEpisode = resolve; });
+  recorder.endLap(20000, true);
+  const saved = await episode;
+  assert.equal(saved.launch, true);
+  assert.equal(saved.obs.length / OBS_FIELDS.length, 1740);
+
+  recorder.beginLap(info);
+  drive(12, true, 1, 1);
+  assert.deepEqual(recorder.lapProof(), { samples: 720, steer: 720, throttle: 720 });
 });
 
 test('a human proof that lifted and coasted a little is accepted', () => {
