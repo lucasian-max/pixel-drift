@@ -100,6 +100,9 @@ export class Net {
   notice = '';
   noticeUntil = 0;
   onWelcome?: (slot: number) => void;
+  onRoomChange?: () => void;
+  racing = false;
+  roomError = '';
   onFinish?: () => void;
   onRematch?: () => void;
   onStart?: (ms: number) => void;
@@ -141,25 +144,38 @@ export class Net {
   private closed = true;
   private wantStart = false;
 
-  connect(room: string, scene: THREE.Scene, start: GridStart, map = 'coast') {
+  private inviting = false;
+
+  connect(room: string, scene: THREE.Scene, start: GridStart, map = 'coast', invite = false) {
     this.room = room.toUpperCase();
     this.map = map;
     this.scene = scene;
     this.start = start;
     this.closed = false;
+    this.inviting = invite;
     this.open();
   }
 
   private async open() {
     if (this.closed || !this.room) return;
     const attempt = ++this.attempt;
-    const joined = await request<{ room: string; map: string; ticket: string }>(
-      '/api/rooms', 'POST', { room: this.room, map: this.map },
+    const joined = await request<{ room: string; map: string; ticket: string; error?: string }>(
+      '/api/rooms', 'POST', { room: this.room, map: this.map, ...(this.inviting && { invite: true }) },
     );
     if (this.closed || attempt !== this.attempt) return;
-    if (!joined.ok || !joined.body?.ticket) { this.scheduleRetry(); return; }
-    const url = new URL('/api/ws', API_BASE || location.origin);
-    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    if (!joined.ok || !joined.body?.ticket) {
+      if (this.inviting) this.rejectInvite(joined.body?.error);
+      else this.scheduleRetry();
+      return;
+    }
+    if (this.inviting && this.onMap && joined.body.map !== this.map) {
+      this.onMap(joined.body.map);
+      return;
+    }
+    const wsPath = import.meta.env.MODE === 'gamepix' && import.meta.env.VITE_GAMEPIX_WS_URL;
+    const url = new URL(wsPath || '/api/ws', API_BASE || location.origin);
+    if (url.protocol === 'https:') url.protocol = 'wss:';
+    if (url.protocol === 'http:') url.protocol = 'ws:';
     url.searchParams.set('room', this.room);
     // the circuit rides the upgrade as well as the create: a join that has to
     // open the room itself (a shared link taken with a cookie, no ticket) lands
@@ -177,11 +193,13 @@ export class Net {
       let msg: { t?: string } & Record<string, unknown>;
       try { msg = JSON.parse(String(ev.data)); } catch { return; }
       this.handle(msg);
+      this.onRoomChange?.();
     };
     ws.onclose = (event) => {
       if (this.ws !== ws) return;
       this.full = event.code === 4005;
       this.connected = false;
+      this.racing = false;
       this.id = '';
       this.count = 0;
       this.cap = 0;
@@ -196,9 +214,16 @@ export class Net {
       this.clearRemotes();
       if (this.ws === ws) this.ws = null;
       this.onDisconnect?.();
-      if (!this.full) this.scheduleRetry();
+      if (this.inviting) this.rejectInvite(event.reason);
+      else if (!this.full) this.scheduleRetry();
     };
     ws.onerror = () => { /* close follows */ };
+  }
+
+  private rejectInvite(reason?: string) {
+    this.roomError = reason === 'room_full' ? 'ROOM FULL'
+      : reason === 'race_in_progress' ? 'RACE STARTED'
+      : reason === 'room_gone' ? 'ROOM CLOSED' : 'JOIN FAILED';
   }
 
   private scheduleRetry() {
@@ -212,6 +237,7 @@ export class Net {
 
   private handle(msg: { t?: string } & Record<string, unknown>) {
     if (msg.t === 'welcome') {
+      this.inviting = false;
       this.connected = true;
       this.full = false;
       this.reconnecting = false;
@@ -219,6 +245,7 @@ export class Net {
       this.id = typeof msg.id === 'string' ? msg.id : '';
       this.count = Number(msg.count) || 1;
       this.cap = Number(msg.cap) || this.cap;
+      this.racing = Boolean(msg.racing);
       this.myLap = 0;
       this.best = (msg.best as { name: string; ms: number } | null) ?? null;
       this.winner = (msg.winner as { id: string; name: string; ms: number } | null) ?? null;
@@ -252,6 +279,7 @@ export class Net {
       const list = Array.isArray(msg.racers) ? (msg.racers as NetState[]) : [];
       this.count = Number(msg.count) || list.length;
       this.cap = Number(msg.cap) || this.cap;
+      this.racing = Boolean(msg.racing);
       this.topLap = list.reduce((m, r) => Math.max(m, Math.round(Number(r.lap) || 0)), 0);
       this.best = (msg.best as { name: string; ms: number } | null) ?? null;
       this.lapsToFinish = Number(msg.laps) || this.lapsToFinish;
@@ -312,6 +340,7 @@ export class Net {
       return;
     }
     if (msg.t === 'start') {
+      this.racing = true;
       this.wantStart = false;
       this.emitStart(Number(msg.ms) || 0);
       return;
@@ -464,9 +493,9 @@ export class Net {
   }
 
   /** Ask the server to restart the room (or just this car before a finish). */
-  resetRace() {
+  resetRace(toLobby = false) {
     if (!this.connected || !this.ws) return;
-    try { this.ws.send(JSON.stringify({ t: 'reset' })); } catch { /* dropped */ }
+    try { this.ws.send(JSON.stringify({ t: 'reset', ...(toLobby && { lobby: true }) })); } catch { /* dropped */ }
   }
 
   /** Call every frame. `self` is null on the title screen (lobby only). */
