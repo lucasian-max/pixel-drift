@@ -63,7 +63,8 @@ async function verifyTurnstile(token) {
   }
 }
 
-const BODY_LIMIT_BYTES = 32768; // lap traces (kept for replays) need the headroom
+const BODY_LIMIT_BYTES = 32768;
+const LAP_BODY_LIMIT_BYTES = 1024 * 1024; // up to 10,000 trace points plus lap metadata
 const AUTH_WINDOW_MS = 60_000; // 10 signup/login attempts per IP per 60s
 const AUTH_MAX = 10;
 const MAP_RE = /^[a-z0-9_-]{1,32}$/; // must match Store's map validation
@@ -200,14 +201,14 @@ function readRawBody(req, limit) {
   });
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, limit = BODY_LIMIT_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let received = 0;
     let overflow = false;
     req.on('data', (chunk) => {
       received += chunk.length;
-      if (received > BODY_LIMIT_BYTES) {
+      if (received > limit) {
         overflow = true;
         chunks.length = 0; // keep draining, stop buffering
         return;
@@ -217,7 +218,7 @@ function readJsonBody(req) {
     req.on('end', () => {
       if (overflow) {
         return reject(
-          new StoreError(413, 'payload_too_large', `JSON body must be under ${BODY_LIMIT_BYTES} bytes`),
+          new StoreError(413, 'payload_too_large', `JSON body must be under ${limit} bytes`),
         );
       }
       if (received === 0) return resolve({});
@@ -300,7 +301,7 @@ async function handle(req, res, pathname, embed = false) {
     // every lap came back 405 — keep the verbs in the same block
     if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
     if (!user) return send(res, 401, { error: 'unauthorized' });
-    const body = await readJsonBody(req);
+    const body = await readJsonBody(req, LAP_BODY_LIMIT_BYTES);
     const map = typeof body.map === 'string' ? body.map : DEFAULT_MAP;
     const layout = store.layoutFor(map);
     const tracedLegacyLayout = map === 'alpine' ? frostbiteTraceLayout

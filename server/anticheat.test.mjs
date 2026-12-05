@@ -20,7 +20,8 @@ import { legacySakuraLayout, sakuraTraceLayout } from './sakura-cutover.mjs';
 import { browserLegacyLayoutId, layoutId, legacyLayoutId } from '../src/layout-id.mjs';
 import { localBestKey, readLocalBest } from '../src/localBest.ts';
 import { Recorder } from '../src/recorder.ts';
-import { appendTunnelBlink } from '../src/lapTrace.ts';
+import { appendTunnelBlink, recordLapSample } from '../src/lapTrace.ts';
+import { LAP_TRACE_SAMPLE_MS, MAX_LAP_TIME_MS, MAX_LAP_TRACE_POINTS } from '../src/lap-limits.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DATA = JSON.parse(fs.readFileSync(path.join(here, 'track-data.json'), 'utf8'));
@@ -608,6 +609,56 @@ test('the shorter Interlagos circuit accepts a full lap', () => {
   trace.push({ x: path.at(-1).x, z: path.at(-1).z, t: ms });
   const v = validateLap('interlagos', ms, trace);
   assert.equal(v.ok, true, v.reason);
+});
+
+test('slow Interlagos laps retain valid full traces, even at the lap time limit', () => {
+  const { path, total } = course(DATA.interlagos);
+  for (const ms of [184650, MAX_LAP_TIME_MS]) {
+    const trace = [];
+    const powerTime = LAP_TRACE_SAMPLE_MS * 211 - 100;
+    const blinkTime = LAP_TRACE_SAMPLE_MS * 213 - 100;
+    const blinkDistance = 4;
+    const atTime = (t) => {
+      const distance = (total - blinkDistance) * t / ms + (t > blinkTime ? blinkDistance : 0);
+      let lo = 0, hi = path.length - 1;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (path[mid].s <= distance) lo = mid;
+        else hi = mid;
+      }
+      const a = path[lo], b = path[hi];
+      const f = (distance - a.s) / (b.s - a.s);
+      return { x: +(a.x + (b.x - a.x) * f).toFixed(2), z: +(a.z + (b.z - a.z) * f).toFixed(2), t };
+    };
+    for (let t = 0; t < ms; t += 50) {
+      const p = atTime(t);
+      if (t === powerTime) trace.push({ ...p, e: 'power' });
+      else if (t === blinkTime) appendTunnelBlink(trace, p, { ...atTime(t + 0.001), t });
+      else recordLapSample(trace, t, p.x, p.z, -2.18, 0);
+    }
+    trace.push(atTime(ms));
+    assert.ok(trace.length > 600 && trace.length <= MAX_LAP_TRACE_POINTS);
+    assert.equal(trace[0].t, 0);
+    assert.equal(trace[1].t, LAP_TRACE_SAMPLE_MS);
+    const verdict = validateLap('interlagos', ms, trace);
+    assert.equal(verdict.ok, true, `${ms}ms: ${verdict.reason}`);
+    const compact = Store.prototype._shortTrace(trace);
+    const blink = compact.findIndex((p) => p[4] === 'blink');
+    const departure = atTime(blinkTime);
+    assert.deepEqual(compact[blink - 1], [departure.x, departure.z, blinkTime, null]);
+    assert.ok(compact.some((p) => p[2] === powerTime && p[4] === 'power'));
+    assert.equal(compact[0][2], 0);
+    assert.equal(compact.at(-1)[2], ms);
+    if (ms === 184650) {
+      const truncated = [trace[0], ...trace.filter((p) => p.t >= 35300)];
+      assert.equal(validateLap('interlagos', ms, truncated).reason, 'incomplete circuit');
+    }
+  }
+});
+
+test('lap validation rejects traces over the point limit', () => {
+  const trace = Array(MAX_LAP_TRACE_POINTS + 1).fill(clean.trace[0]);
+  assert.equal(validateLap('coast', clean.ms, trace).reason, 'lap trace too long');
 });
 
 function alpineAt(s) {

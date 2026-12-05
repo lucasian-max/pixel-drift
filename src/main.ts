@@ -21,7 +21,8 @@ import { localBestKey, localBestKeys, readLocalBest } from './localBest';
 import { Net, gridPoint } from './net';
 import { isRoomCode, makeRoomCode, readRoomInvite, roomInviteUrl } from './roomCode';
 import type { LapTracePoint } from './account';
-import { appendTunnelBlink } from './lapTrace';
+import { appendTunnelBlink, recordLapSample } from './lapTrace';
+import { MAX_LAP_TIME_MS } from './lap-limits.mjs';
 import { GhostReplay } from './ghost';
 import { traceDriftCombo, driftBonusMs } from './drift';
 import { Recorder } from './recorder';
@@ -1313,7 +1314,6 @@ async function boot() {
      the lap. */
   let lapTrace: LapTracePoint[] = [];
   let lastTrace: LapTracePoint[] = [];
-  let traceIn = 0;
   let warning = '';
   let warningUntil = 0;
   let notice = '';
@@ -1339,7 +1339,6 @@ async function boot() {
   };
   const resetTrace = () => {
     lapTrace = [];
-    traceIn = 0;
   };
 
   let startIdx = 0;
@@ -1654,12 +1653,12 @@ async function boot() {
           if (fired && !car.power.aim) {
             recorder.markPower();
             recorder.noteEvent('power');
-            if (started) {
+            const t = Math.round(lapTime * 1000);
+            if (started && t <= MAX_LAP_TIME_MS) {
               // WORMHOLE lands the car instantly: mark the placement frame so
               // the server can tell an aimed placement from a forged teleport
               const mark = car.power.blink ? 'blink' : 'power';
-              lapTrace.push({ x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), s: +car.slip.toFixed(2), t: Math.round(lapTime * 1000), e: mark });
-              if (lapTrace.length > 600) lapTrace.splice(1, 1);
+              lapTrace.push({ x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), s: +car.slip.toFixed(2), t, e: mark });
             }
           }
         }
@@ -1726,12 +1725,7 @@ async function boot() {
 
     // samples the replay trace; the server validates it on submit
     if (started && !raceHeld && !input.paused && !devFrozen) {
-      traceIn -= dt;
-      if (traceIn <= 0) {
-        traceIn = 0.2;
-        lapTrace.push({ x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), s: +car.slip.toFixed(2), t: Math.round(lapTime * 1000) });
-        if (lapTrace.length > 600) lapTrace.splice(1, 1);
-      }
+      recordLapSample(lapTrace, Math.round(lapTime * 1000), car.x, car.z, car.heading, car.slip);
     }
 
     if (crossed && !finished && countdown <= 0 && running) {
