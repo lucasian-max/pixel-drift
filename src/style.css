@@ -54,6 +54,44 @@ html, body {
 #game { cursor: grab; }
 #game:active { cursor: grabbing; }
 
+#join-room {
+  width: min(410px, calc(100vw - 28px));
+  max-height: calc(100dvh - 28px);
+  padding: 22px;
+  border: 2px solid #f2eee1;
+  background: #292931;
+  color: #f2eee1;
+  box-shadow: 5px 5px #14161a;
+  font: 14px/1.45 Silkscreen, ui-monospace, monospace;
+}
+#join-room::backdrop { background: rgba(12, 14, 18, .75); }
+#join-room h2 { margin: 0 0 18px; font-size: 24px; }
+#join-room input {
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px;
+  color: inherit;
+  background: #14161a;
+  border: 1px solid #949298;
+  font: 16px ui-monospace, monospace;
+  user-select: text;
+}
+#join-room input::placeholder { color: #aaa7a3; }
+#join-room p { margin: 10px 0 0; }
+#join-room .join-status { min-height: 2.9em; color: #ffc1ad; }
+#join-room .join-actions { display: flex; justify-content: end; gap: 10px; margin-top: 14px; }
+#join-room button {
+  padding: 7px 10px;
+  color: inherit;
+  background: #32323b;
+  border: 1px solid #f2eee1;
+  font: inherit;
+  cursor: pointer;
+}
+#join-room button[type="submit"] { background: #a2372e; }
+#join-room button:disabled { opacity: .6; cursor: wait; }
+#join-room :focus-visible { outline: 2px solid #f2eee1; outline-offset: 2px; }
+
 #boot-error {
   display: none;
   position: fixed;

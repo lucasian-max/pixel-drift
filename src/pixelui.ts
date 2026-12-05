@@ -7,8 +7,6 @@ import { MAPS } from './world';
 /* the live drift combo's worth in clock: the drift box prices the slide in
    time, and the lap bar names the cut it bought when the lap lands */
 import { driftBonusMs, DRIFT_BONUS_CAP_MS } from './drift';
-/* the join-by-code field's four places and its alphabet live with its rules */
-import { ROOM_CODE_LENGTH } from './roomCode';
 
 const CREAM = '#f2eee1';
 const INK = '#14161a';
@@ -32,11 +30,6 @@ const MAP_ACCENTS: Record<string, string> = {
 };
 const mapAccent = (id: string | undefined) => (id && MAP_ACCENTS[id]) || ACCENT;
 export { mapAccent };
-
-/* the menu's value green: the ink the circuit name on the TRACK row already
-   wears, kept as one constant so a value that is not a circuit — the room code
-   — can read as a value in the same colour instead of inventing a second one */
-const VALUE_GREEN = MAP_ACCENTS.interlagos;
 
 const DIM = 'rgba(242,238,225,0.55)';
 const INKD = 'rgba(20,22,26,0.55)';
@@ -79,10 +72,9 @@ export interface UiState {
   /** how many seats the room has: the ROOM row reads `racers/roomCap` the way
       CAR reads `01/03` */
   roomCap?: number;
-  /** the join-by-code field: what has been typed so far (room alphabet, four
-      places), and whether it has the keys */
-  joinCode?: string;
-  joinFocus?: boolean;
+  roomPeers?: string[];
+  roomError?: string;
+  inviteFeedback?: 'copied' | 'manual';
   /** the other cars in a room, at their smoothed positions: the minimap marks
       each of them so a shared circuit reads as a race, not a lap. Absent solo. */
   remoteCars?: { x: number; z: number }[];
@@ -213,7 +205,7 @@ export type HitId = 'prev-car' | 'next-car' | 'host' | 'solo' | 'login' | 'logou
   | 'settings' | `setting-${string}`
   | 'retry'
   | 'board-all' | 'fullboard-close' | `fb-map-${string}` | `pick-map-${string}`
-  | 'join-code';
+  | 'join-room' | 'copy-invite' | 'leave-room';
 
 interface Button { id: HitId; x: number; y: number; w: number; h: number; label: string }
 
@@ -1871,17 +1863,16 @@ export class PixelUI {
     const logoH = logoSize * 2 + 2;
     const carRowH = 24;
     const linkH = 11;
-    const roomH = 29;   // ROOM and its count, then the code box and status
-    const joinH = 14;   // JOIN and the same four-place box a room wears
+    const roomH = 39;
+    const joinH = 10;
     const playH = 28;
     const hintH = 9;
 
     /* the slack is not shared evenly: a group is a caption and its content, so
        the gaps inside a group stay tight and the gaps between groups take the
        space — that is what makes it read as four things instead of eight.
-       One row sits between CAR's link and START either way: a room's ROOM
-       caption and code box, or the JOIN field that joins one. Both are sections of this
-       column, never overlays. */
+       The space between the car and the main buttons shows either the lobby
+       or the heading over the multiplayer buttons. */
     const blocks = [logoH, 10, gridH, 10, carRowH, linkH, state.room ? roomH : joinH, playH, hintH];
     const weights = [2.2, 0.4, 1.8, 0.35, 0.6, 1.9, 0.6, 0.7, 0.5];
     const top = 22, bottom = h - 34;
@@ -2037,48 +2028,34 @@ export class PixelUI {
       this.buttons.push({ ...this.bGarage });
     }
 
-    /* ---- HOST / JOIN: the same code box on either side of the door --------
-       JOIN gives the four places the keys; in a room they hold the code to
-       share. ROOM keeps its count on the column's right edge, with the status
-       beside the box below it. The box itself ends on that same edge. */
-    const codeA = this.stage(t, 0.53, 0.10, 4);
-    if (codeA > 0) {
-      const inRoom = !!state.room;
-      const focused = !inRoom && !!state.joinFocus;
-      const typed = (state.room || state.joinCode || '').toUpperCase();
-      const lit = focused || (!inRoom && hot === 'join-code');
-      this.text(inRoom ? 'ROOM' : 'JOIN', gx, yExtra + 1, {
-        size: 8, color: lit ? CREAM : HINT, spacing: 2,
-      });
-      if (inRoom && state.roomCap) {
-        this.text(`${state.racers ?? 1}/${state.roomCap}`, gridRight, yExtra + 1, {
-          size: 8, weight: 700, color: CREAM, align: 'right', spacing: 1,
+    const titleButton = (id: HitId, label: string, x: number, y: number, w: number, h: number, size: number) => {
+      pxRect(c, x + 2, y + 2, w, h, SHADOW);
+      pxRect(c, x, y, w, h, SLAB);
+      pxBorder(c, x, y, w, h, hot === id ? CREAM : LINE);
+      this.text(label, x + w / 2, y + (h - size) / 2, { size, weight: 700, color: CREAM, align: 'center' });
+      this.buttons.push({ id, label, x, y, w, h });
+    };
+    const soloW = Math.floor(colW * 0.27);
+    const multiX = gx + soloW + 5;
+    const multiW = gridRight - multiX;
+    if (this.stage(t, 0.53, 0.10, 4) > 0) {
+      if (state.room) {
+        this.text(`ROOM CODE ${state.room.slice(0, 4)}`, gx, yExtra, { size: 9, weight: 700, color: CREAM });
+        if (state.roomCap) this.text(`${state.racers}/${state.roomCap} RACERS`, gridRight, yExtra, {
+          size: 9, weight: 700, color: CREAM, align: 'right',
         });
-      }
-      const cell = 7;
-      const fieldW = ROOM_CODE_LENGTH * cell + 8;
-      const fieldX = gridRight - fieldW;
-      const fieldY = inRoom ? yExtra + 12 : yExtra - 3;
-      pxRect(c, fieldX, fieldY, fieldW, 15, SLAB);
-      pxBorder(c, fieldX, fieldY, fieldW, 15, lit ? CREAM : LINE);
-      for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
-        const ch = typed[i];
-        const next = focused && i === typed.length;
-        const blink = next && (time * 2) % 1 < 0.5;
-        this.text(ch ?? '–', fieldX + 4 + i * cell + cell / 2, fieldY + 4, {
-          size: 8, weight: 700, align: 'center',
-          color: ch ? VALUE_GREEN : next ? (blink ? CREAM : 'rgba(242,238,225,0.45)') : 'rgba(242,238,225,0.4)',
-        });
-      }
-      if (inRoom) {
-        const status = state.roomFull ? 'ROOM FULL' : !state.connected ? 'CONNECTING…' : '';
-        if (status) {
-          this.text(status, gx, fieldY + 4, {
-            size: 8, weight: state.roomFull ? 700 : 400, color: state.roomFull ? ACCENT : HINT,
-          });
-        }
+        const peer = state.roomPeers?.[0];
+        const status = state.roomError ?? (!state.connected ? 'CONNECTING TO ROOM…'
+          : state.inviteFeedback === 'manual' ? 'SHARE THE LINK IN YOUR ADDRESS BAR'
+          : peer ? `YOU + ${peer.toUpperCase().slice(0, 18)}` : 'WAITING FOR A FRIEND');
+        this.text(status, gx, yExtra + 12, { size: 8, color: state.roomError ? '#ffc1ad' : HINT });
+        if (state.connected) titleButton('copy-invite', state.inviteFeedback === 'copied' ? 'LINK COPIED' : 'COPY INVITE LINK',
+          gx, yExtra + 24, 124, 15, 8);
+        titleButton('leave-room', 'LEAVE ROOM', gridRight - 90, yExtra + 24, 90, 15, 8);
       } else {
-        this.buttons.push({ id: 'join-code', x: gx, y: fieldY, w: colW, h: 15, label: 'JOIN' });
+        this.text('MULTIPLAYER', multiX + multiW / 2, yExtra, {
+          size: 8, weight: 700, color: HINT, spacing: 1, align: 'center',
+        });
       }
     }
 
@@ -2089,41 +2066,37 @@ export class PixelUI {
       const settle = Math.round((1 - playA) * 8);
       const breath = (time * 1.8) % 2 < 1 ? 0 : 1;
       const hovered = hot === this.bSolo.id;
-      this.bSolo.label = state.room ? 'START' : 'PLAY';
-      this.bSolo.w = state.room ? 128 : 116;
+      const canStart = !state.room || state.connected;
+      this.bSolo.label = state.room ? 'START RACE' : 'PLAY SOLO';
+      this.bSolo.w = state.room ? 128 : soloW;
       this.bSolo.h = playH + press.dh;
-      this.bSolo.x = Math.round(state.room ? cx - this.bSolo.w / 2 : cx - 122);
+      this.bSolo.x = Math.round(state.room ? cx - this.bSolo.w / 2 : gx);
       this.bSolo.y = yPlay + settle + press.dy - breath;
       const b = this.bSolo;
       const shadow = hovered ? 4 : 2 + breath;
       pxRect(c, b.x + shadow, b.y + shadow, b.w, b.h, SHADOW);
-      pxRect(c, b.x, b.y, b.w, b.h, hovered ? '#e6604e' : ACCENT);
+      pxRect(c, b.x, b.y, b.w, b.h, canStart ? (hovered ? '#e6604e' : ACCENT) : SLAB);
       c.fillStyle = CREAM;
       c.fillRect(b.x, b.y, b.w, 1);
       c.fillRect(b.x, b.y + b.h - 1, b.w, 1);
       c.fillRect(b.x, b.y + 1, 1, b.h - 2);
       c.fillRect(b.x + b.w - 1, b.y + 1, 1, b.h - 2);
-      this.text(b.label, b.x + b.w / 2, b.y + 7, {
-        size: 16, weight: 700, color: CREAM, align: 'center',
+      const labelSize = state.room ? 15 : 8;
+      this.text(b.label, b.x + b.w / 2, b.y + (b.h - labelSize) / 2, {
+        size: labelSize, weight: 700, color: canStart ? CREAM : HINT, align: 'center',
       });
-      this.buttons.push({ ...b });
+      if (canStart) this.buttons.push({ ...b });
       if (!state.room) {
-        const host: Button = { id: 'host', label: 'HOST', x: cx + 6, y: b.y, w: 116, h: b.h };
-        pxRect(c, host.x + 2, host.y + 2, host.w, host.h, SHADOW);
-        pxRect(c, host.x, host.y, host.w, host.h, SLAB);
-        pxBorder(c, host.x, host.y, host.w, host.h, hot === 'host' ? CREAM : LINE);
-        this.text(host.label, host.x + host.w / 2, host.y + 7, {
-          size: 16, weight: 700, color: CREAM, align: 'center',
-        });
-        this.buttons.push(host);
+        const hostW = Math.floor((multiW - 5) / 2);
+        titleButton('host', 'HOST ROOM', multiX, b.y, hostW, b.h, 10);
+        titleButton('join-room', 'JOIN ROOM', multiX + hostW + 5, b.y, multiW - hostW - 5, b.h, 10);
       }
     }
 
     const hintA = this.stage(t, 0.70, 0.1, 2);
-    if (hintA > 0) {
-      const on = (time % 1.2) < 0.85;
-      this.text('OR PRESS SPACE', cx, yHint, {
-        size: 8, color: on ? CREAM : 'rgba(242,238,225,0.15)', align: 'center', spacing: 1,
+    if (hintA > 0 && (!state.room || state.connected)) {
+      this.text(state.room ? 'SPACE TO START' : 'HOST ON THIS TRACK · J TO JOIN', cx, yHint, {
+        size: 8, color: HINT, align: 'center', spacing: 1,
       });
     }
 

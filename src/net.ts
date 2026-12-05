@@ -77,6 +77,7 @@ export class Net {
   room = '';
   map = 'coast';
   full = false;
+  reconnecting = false;
   /** how many seats the room has, from the server: the title's ROOM row reads
       `count/cap` the way the CAR row reads `01/03` */
   cap = 0;
@@ -132,6 +133,9 @@ export class Net {
     return out;
   }
   private known = new Map<string, string>();   // id -> name, for join/leave notices
+  peerNames(): string[] {
+    return [...this.known.values()];
+  }
   private sendIn = 0;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private closed = true;
@@ -199,6 +203,7 @@ export class Net {
 
   private scheduleRetry() {
     if (this.closed || this.retry) return;
+    this.reconnecting = true;
     this.retry = setTimeout(() => {
       this.retry = null;
       this.open();
@@ -209,6 +214,7 @@ export class Net {
     if (msg.t === 'welcome') {
       this.connected = true;
       this.full = false;
+      this.reconnecting = false;
       this.map = String(msg.map || this.map);
       this.id = typeof msg.id === 'string' ? msg.id : '';
       this.count = Number(msg.count) || 1;
@@ -497,6 +503,7 @@ export class Net {
     this.wantStart = false;
     if (this.retry) { clearTimeout(this.retry); this.retry = null; }
     this.connected = false;
+    this.reconnecting = false;
     this.id = '';
     this.count = 0;
     this.cap = 0;

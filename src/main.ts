@@ -16,9 +16,9 @@ import { Input } from './input';
 import { PixelUI } from './pixelui';
 import { loadSheet, shadowPatch } from './stack';
 import { Sound } from './sound';
-import { account } from './account';
+import { account, request } from './account';
 import { Net, gridPoint } from './net';
-import { isRoomCode, typeRoomCode, makeRoomCode } from './roomCode';
+import { isRoomCode, makeRoomCode, readRoomInvite, roomInviteUrl } from './roomCode';
 import type { LapTracePoint } from './account';
 import { buildGhostModel, sampleGhost, ghostEvents } from './ghost';
 import { GhostFx } from './ghostFx';
@@ -29,6 +29,7 @@ import { installDevKit } from './devkit';
 const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
 const uiCanvas = document.getElementById('ui') as HTMLCanvasElement;
 const bootError = document.getElementById('boot-error') as HTMLDivElement;
+const joinDialog = document.querySelector<HTMLDialogElement>('#join-room')!;
 
 const BASE_HEIGHT = 360;
 
@@ -630,7 +631,7 @@ async function boot() {
   let finished = false;
   let acc = 0;   // fixed-step carry; declared before begin so skip can clear it
   const begin = (fromRoom = false) => {
-    if (running) return;
+    if (running || (!fromRoom && roomParam && !net.connected)) return;
     // never carry a queued F/C/V/X/R press or a stored boost into a new run
     input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
     input.consumeReset();
@@ -649,7 +650,6 @@ async function boot() {
     camYaw = car.heading;
     setGantryBanner(true);
     adminPanel = false;
-    joinFocus = false;
     recorder.beginLap({ ...lapInfo(), launch: true });
     sound.start();
     /* the race brings the music with it: the map's own track, from silence */
@@ -663,13 +663,73 @@ async function boot() {
   /* join by code: the same door the share link walks through. The URL names the
      room, the room's own circuit wins on arrival, and a code nobody holds still
      opens the room — the server creates it on first join, as it always has. */
-  const joinRoom = (code: string, hostCar?: number) => {
+  const joinRoom = (code: string, map = mapId, hostCar?: number) => {
     const url = new URL(location.href);
     url.searchParams.set('room', code.toUpperCase());
-    url.searchParams.set('map', mapId);
+    url.searchParams.set('map', map);
     if (hostCar !== undefined) url.searchParams.set('hostCar', String(hostCar));
     location.href = url.toString();
   };
+  const leaveRoom = () => {
+    const url = new URL(location.href);
+    url.searchParams.delete('room');
+    location.href = url.toString();
+  };
+  let inviteFeedback: 'copied' | 'manual' | undefined;
+  let inviteFeedbackUntil = 0;
+  const copyInvite = async () => {
+    const url = roomInviteUrl(new URL(location.href), roomParam, net.map);
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      inviteFeedback = 'copied';
+    } catch {
+      inviteFeedback = 'manual';
+    }
+    inviteFeedbackUntil = performance.now() / 1000 + 5;
+  };
+  const joinForm = joinDialog.querySelector('form')!;
+  const inviteInput = joinDialog.querySelector('input')!;
+  const joinStatus = joinDialog.querySelector<HTMLElement>('.join-status')!;
+  const joinSubmit = joinDialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  let joinAttempt = 0;
+  const showJoin = () => {
+    joinAttempt++;
+    joinSubmit.disabled = false;
+    inviteInput.readOnly = false;
+    joinStatus.textContent = '';
+    joinForm.reset();
+    joinDialog.showModal();
+  };
+  joinDialog.addEventListener('keydown', (e) => e.stopPropagation());
+  joinDialog.querySelector('button[type="button"]')!.addEventListener('click', () => joinDialog.close());
+  joinForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (joinSubmit.disabled) return;
+    const code = readRoomInvite(inviteInput.value, location.origin);
+    if (!code) {
+      joinStatus.textContent = 'Enter a valid 4-character code or an invite link from this site.';
+      inviteInput.focus();
+      return;
+    }
+    const attempt = ++joinAttempt;
+    joinSubmit.disabled = true;
+    inviteInput.readOnly = true;
+    joinStatus.textContent = 'Finding room…';
+    const result = await request<{ map: string; players: number; cap: number }>(`/api/rooms?room=${code}`, 'GET');
+    if (!joinDialog.open || attempt !== joinAttempt) return;
+    const room = result.body;
+    if (result.ok && room && MAPS.some((m) => m.id === room.map)) {
+      if (room.players < room.cap) { joinRoom(code, room.map); return; }
+      joinStatus.textContent = 'Room is full. Ask your friend for another invite.';
+    } else {
+      joinStatus.textContent = result.status === 404
+        ? 'Room not found. Check the code or ask your friend to host.'
+        : 'Could not reach the room. Try again.';
+    }
+    joinSubmit.disabled = false;
+    inviteInput.readOnly = false;
+    inviteInput.focus();
+  });
   /* the chequer curtain closes over the circuit being left, and the navigation
      happens under it: the next page boots behind the same chequers and reveals
      from them, so a switch is cover → load → reveal, never load → cover →
@@ -699,10 +759,6 @@ async function boot() {
   let garage = false;
   let powerInfo = false;
   let settings = false;
-  /* join by code: what has been typed into the menu's JOIN row, and whether the
-     row has the keys. Typing is the entry, Enter joins, Escape lets go. */
-  let joinCode = '';
-  let joinFocus = false;
   /* the full-board modal: one circuit per page so names never truncate, with
      tabs (or A/D) flipping pages and the wheel scrolling the page's rows.
      Data is fetched fresh on open; a stale copy is fine until it lands, and
@@ -905,15 +961,16 @@ async function boot() {
     { key: 'solo', run: () => { begin(); fullBoardOpen = false; } },
     // the title's corner menu is the UI's own state: nothing here to switch
     { key: 'menu', run: () => ui.toggleMenu() },
-    // the JOIN row: a click puts the keys in the field, typing keeps them there
-    { key: 'join-code', run: () => { joinFocus = true; } },
+    { key: 'join-room', run: showJoin },
     { key: 'pick-map-', prefix: true, run: (id) => {
       const i = Math.min(MAPS.length - 1, Math.max(0, Number(id.slice(9)) || 0));
       if (i !== mapIndex) pickCircuit(i);
     } },
     { key: 'prev-car', run: () => cycleCar(-1) },
     // HOST picks a code, then takes the very same ticketed join as the field.
-    { key: 'host', run: () => joinRoom(makeRoomCode(), car.variant) },
+    { key: 'host', run: () => joinRoom(makeRoomCode(), mapId, car.variant) },
+    { key: 'copy-invite', run: () => void copyInvite() },
+    { key: 'leave-room', run: leaveRoom },
     { key: 'next-car', run: () => cycleCar(1) },
     { key: 'power-info', run: () => { powerInfo = !powerInfo; if (powerInfo) fullBoardOpen = false; } },
     { key: 'board-all', run: () => openFullBoard() },
@@ -1034,17 +1091,18 @@ async function boot() {
   });
 
   addEventListener('pointerdown', (e) => {
-    if (loginForm.isOpen()) return;
+    if (loginForm.isOpen() || joinDialog.open) return;
     const hit = ui.hit(e.clientX, e.clientY);
     if (!hit) return;
     if (running) {                 // mid-race the only wired chip is the menu
       if (hit === 'menu') backToTitle();
       return;
     }
+    if (hit === 'join-room') e.preventDefault();
     ui.onAction?.(hit);   // only the PLAY button starts a race
   });
   addEventListener('keydown', (e) => {
-    if (loginForm.isOpen()) return;   // the overlay owns its keys
+    if (loginForm.isOpen() || joinDialog.open) return;
     /* session keys are single-shot: key auto-repeat would storm them */
     const fresh = !e.repeat;
     /* pause is handled here rather than in Input so a held key cannot toggle it on
@@ -1073,26 +1131,10 @@ async function boot() {
       if (e.code === 'Enter') { placeWormhole(); return; }
       return;   // while the wrap is open, other session keys wait
     }
-    /* the JOIN row on the title: Tab (or a click) gives it the keys, the room's
-       own alphabet is all it takes, Backspace takes one back, Enter joins a full
-       code and Escape lets go. An empty field holds nothing of its own, so every
-       key the title already answers to still reaches it. A code in progress
-       holds them all, M and C included, because those are code letters. */
-    if (!running && !roomParam && !garage && !fullBoardOpen && !settings && !powerInfo) {
-      if (fresh && e.code === 'Tab' && !joinFocus) { joinFocus = true; e.preventDefault(); return; }
-      if (joinFocus) {
-        if (e.code === 'Escape') { joinCode = ''; joinFocus = false; return; }
-        if (e.code === 'Backspace') {
-          joinCode = joinCode.slice(0, -1);
-          if (!joinCode) joinFocus = false;
-          return;
-        }
-        if (e.code === 'Enter' && isRoomCode(joinCode)) { joinRoom(joinCode); return; }
-        const typed = typeRoomCode(joinCode, e.key ?? '');
-        if (typed !== joinCode) { joinCode = typed; return; }
-        if (joinCode) return;   // a code in progress holds every other key
-        joinFocus = false;      // an empty field never holds a key of its own
-      }
+    if (fresh && e.code === 'KeyJ' && !running && !roomParam && !garage && !fullBoardOpen && !settings && !powerInfo) {
+      e.preventDefault();
+      showJoin();
+      return;
     }
     if (fresh && e.code === 'KeyM') { backToTitle(); return; }
     if (fresh && e.code === 'KeyC' && !started && !input.paused) { switchCarAtLine(); return; }
@@ -1313,7 +1355,8 @@ async function boot() {
     countdownUntil = performance.now() + Math.max(0, ms);
   };
   net.onDisconnect = () => { finished = false; countdownUntil = 0; };
-  if (roomParam) net.connect(roomParam, scene, world.start, mapId);
+  const invalidRoom = !!roomParam && !isRoomCode(roomParam);
+  if (roomParam && !invalidRoom) net.connect(roomParam, scene, world.start, mapId);
   addEventListener('pagehide', () => net.disconnect());
 
   /* C before the lap timer starts: swap cars without leaving the map. The
@@ -1762,7 +1805,10 @@ async function boot() {
       car, lapTime: started ? lapTime : 0, bestTime, started: running,
       paused: input.paused, laps: net.connected ? net.myLap : laps,
       room: roomParam || undefined, racers: net.count, roomCap: net.cap,
-      joinCode, joinFocus,
+      roomPeers: roomParam && !running ? net.peerNames() : undefined,
+      roomError: invalidRoom ? 'INVALID ROOM CODE' : net.full ? 'ROOM IS FULL'
+        : net.reconnecting ? 'CONNECTION LOST · RETRYING' : undefined,
+      inviteFeedback: now < inviteFeedbackUntil ? inviteFeedback : undefined,
       connected: net.connected, roomFull: net.full,
       place: net.place, toast: net.notice && now < net.noticeUntil ? net.notice : undefined,
       remoteCars: roomParam ? net.remoteBodies() : undefined,
