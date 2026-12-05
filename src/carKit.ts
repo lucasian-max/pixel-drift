@@ -118,12 +118,19 @@ export interface WheelArch {
 
 /** Split a convex polygon at a plane, retaining its winding on both sides. */
 function splitPolygon(poly: THREE.Vector3[], plane: THREE.Plane) {
+  const epsilon = 1e-8;
+  const distances = poly.map(p => plane.distanceToPoint(p));
+  // Previous pockets leave vertices exactly on a shared x-plane. Those vertices
+  // belong to BOTH halves of a crossing polygon, not just the inside half.
+  if (distances.every(d => d <= epsilon)) return { inside: [], outside: poly };
+  if (distances.every(d => d >= -epsilon)) return { inside: poly, outside: [] };
   const inside: THREE.Vector3[] = [], outside: THREE.Vector3[] = [];
   for (let i = 0; i < poly.length; i++) {
     const a = poly[i], b = poly[(i + 1) % poly.length];
-    const da = plane.distanceToPoint(a), db = plane.distanceToPoint(b);
-    (da >= 0 ? inside : outside).push(a);
-    if ((da > 0 && db < 0) || (da < 0 && db > 0)) {
+    const da = distances[i], db = distances[(i + 1) % poly.length];
+    if (da >= -epsilon) inside.push(a);
+    if (da <= epsilon) outside.push(a);
+    if ((da > epsilon && db < -epsilon) || (da < -epsilon && db > epsilon)) {
       const p = a.clone().lerp(b, da / (da - db));
       inside.push(p); outside.push(p);
     }
