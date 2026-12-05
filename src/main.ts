@@ -16,7 +16,8 @@ import { Input } from './input';
 import { PixelUI } from './pixelui';
 import { loadSheet, shadowPatch } from './stack';
 import { Sound } from './sound';
-import { account, apiFetch, request } from './account';
+import { account, apiFetch, clientLayouts, request } from './account';
+import { localBestKey, localBestKeys, readLocalBest } from './localBest';
 import { Net, gridPoint } from './net';
 import { isRoomCode, makeRoomCode, readRoomInvite, roomInviteUrl } from './roomCode';
 import type { LapTracePoint } from './account';
@@ -505,6 +506,7 @@ async function boot() {
   }, {
     fps: params.get('rec') === '120' ? 120 : 60,
     fetch: gamePixBuild ? apiFetch : undefined,
+    layouts: clientLayouts,
   });
   recorder.onEpisode = (ep) => {
     // every saved episode goes up, labelled complete/partial; guest laps stay local
@@ -846,19 +848,14 @@ async function boot() {
   } catch { /* private mode */ }
   /* honest lap floors: track metres (server/track-data.json) at the validator's
      top speed of 72 u/s, minus the same 0.85 mercy as the circuit gate. Any
-     stored best below them predates the gate and came from the
-     backwards-WORMHOLE trick — it is dropped, for every player, on load */
-  const LAP_FLOOR: Record<string, number> = { coast: 4230, alpine: 5000, sakura: 4840, mesa: 4740, interlagos: 18790 };
-  for (const m of MAPS) {
-    const floor = LAP_FLOOR[m.id];
-    if (!floor) continue;
+     stored best below them predates the gate and is ignored on load */
+  const LAP_FLOOR: Record<string, number> = { coast: 4230, alpine: 5000, sakura: 5490, mesa: 4740, interlagos: 18790 };
+  const localBest = (map: string) => {
     try {
-      for (const key of [`pixel-drift:best:${m.id}`, `sprite-drift:best:${m.id}`]) {
-        const v = Number(localStorage.getItem(key));
-        if (v > 0 && v * 1000 < floor) localStorage.removeItem(key);
-      }
+      return readLocalBest(localStorage, map, clientLayouts[map], LAP_FLOOR[map] ?? 0);
     } catch { /* private mode */ }
-  }
+    return 0;
+  };
   let adminPanel = false;
   let adminConfirmUntil = 0;
   let adminUploadMsg = '';
@@ -1042,14 +1039,13 @@ async function boot() {
       car.setVariant(defaultCar);
       try { localStorage.setItem('pixel-drift:car', String(defaultCar)); } catch { /* private mode */ }
     } },
-    // wipes every map's local best, the current one included
+    // wipes local bests for each map's current layout
     { key: 'setting-reset', run: () => {
-      for (const m of MAPS) {
-        try {
-          localStorage.removeItem(`pixel-drift:best:${m.id}`);
-          localStorage.removeItem(`sprite-drift:best:${m.id}`);
-        } catch { /* private mode */ }
-      }
+      try {
+        for (const map of MAPS) {
+          for (const key of localBestKeys(map.id, clientLayouts[map.id])) localStorage.removeItem(key);
+        }
+      } catch { /* private mode */ }
       bestTime = 0;
       note('BESTS CLEARED');
     } },
@@ -1308,10 +1304,8 @@ async function boot() {
   const track = world.track;
   let nearest = 0, progress = 0, lapTime = 0, started = false;
   let prevU = 0;
-  const bestKey = `pixel-drift:best:${mapId}`;
-  let bestTime = Number(
-    localStorage.getItem(bestKey) ?? localStorage.getItem(`sprite-drift:best:${mapId}`) ?? 0,
-  ) || 0;
+  const bestKey = localBestKey(mapId, clientLayouts[mapId]);
+  let bestTime = localBest(mapId);
 
   /* ---- lap trace -----------------------------------------------------------
      Samples are kept for the on-screen replay and the local trace API; the
@@ -1925,10 +1919,7 @@ async function boot() {
         // never submitted): fall back to the local lap records.
         const maps = MAPS.map((m) => {
           const server = account.bests?.[m.id];
-          const local = Number(
-            localStorage.getItem(`pixel-drift:best:${m.id}`)
-              ?? localStorage.getItem(`sprite-drift:best:${m.id}`) ?? 0,
-          ) || 0;
+          const local = localBest(m.id);
           return { map: m.id.toUpperCase(), best: server != null ? server / 1000 : local };
         });
         const bests = maps.filter((m) => m.best > 0).map((m) => m.best);
