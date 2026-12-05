@@ -11,7 +11,6 @@
  */
 
 import type { Car, CarControls } from './car';
-import { apiFetch } from './account';
 
 export interface TrackPoint { x: number; z: number }
 
@@ -189,6 +188,7 @@ export class Recorder {
   onEpisode?: (ep: Episode) => void;
 
   private map: RunMap;
+  private uploadFetch: (path: string, init: RequestInit) => Promise<Response>;
   private db: IDBDatabase | null = null;
   private ready: Promise<void>;
   private acc = 0;
@@ -204,9 +204,13 @@ export class Recorder {
   private lapSteer = 0;
   private lapThrottle = 0;
 
-  constructor(map: RunMap, opts: { fps?: number } = {}) {
+  constructor(map: RunMap, opts: {
+    fps?: number;
+    fetch?: (path: string, init: RequestInit) => Promise<Response>;
+  } = {}) {
     this.map = map;
     this.fps = opts.fps === 120 ? 120 : RUN_FPS;
+    this.uploadFetch = opts.fetch ?? ((path, init) => fetch(path, init));
     this.ready = this.initStore();
   }
 
@@ -471,7 +475,7 @@ export class Recorder {
     } catch {
       /* send plain JSONL */
     }
-    const upload = import.meta.env.MODE === 'gamepix' ? apiFetch : fetch;
+    const upload = this.uploadFetch;
     const res = await upload('/api/runs', {
       method: 'POST',
       credentials: 'same-origin',

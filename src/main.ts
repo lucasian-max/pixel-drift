@@ -16,7 +16,7 @@ import { Input } from './input';
 import { PixelUI } from './pixelui';
 import { loadSheet, shadowPatch } from './stack';
 import { Sound } from './sound';
-import { account, request } from './account';
+import { account, apiFetch, request } from './account';
 import { Net, gridPoint } from './net';
 import { isRoomCode, makeRoomCode, readRoomInvite, roomInviteUrl } from './roomCode';
 import type { LapTracePoint } from './account';
@@ -502,7 +502,10 @@ async function boot() {
     roadHalf: world.roadHalf,
     start: world.start,
     track: world.track,
-  }, { fps: params.get('rec') === '120' ? 120 : 60 });
+  }, {
+    fps: params.get('rec') === '120' ? 120 : 60,
+    fetch: gamePixBuild ? apiFetch : undefined,
+  });
   recorder.onEpisode = (ep) => {
     // every saved episode goes up, labelled complete/partial; guest laps stay local
     if (account.user && ep.player !== 'guest') {
