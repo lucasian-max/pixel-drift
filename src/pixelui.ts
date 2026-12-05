@@ -2052,8 +2052,10 @@ export class PixelUI {
         });
         const peer = state.roomPeers?.[0];
         const roomProblem = state.roomError ?? state.roomStatus;
+        const manualInvite = state.gamePixRoom ? 'SHARE ROOM CODE OR INVITE IN GAMEPIX'
+          : window.parent !== window ? 'SHARE THE ROOM CODE' : 'SHARE THE LINK IN YOUR ADDRESS BAR';
         const status = roomProblem ?? (!state.connected ? 'CONNECTING TO ROOM…'
-          : state.inviteFeedback === 'manual' ? 'SHARE THE LINK IN YOUR ADDRESS BAR'
+          : state.inviteFeedback === 'manual' ? manualInvite
           : peer ? `YOU + ${peer.toUpperCase().slice(0, 18)}`
           : state.gamePixRoom ? 'INVITE IN GAMEPIX' : 'WAITING FOR A FRIEND');
         this.text(status, gx, yExtra + 12, { size: 8, color: roomProblem ? '#ffc1ad' : HINT });
