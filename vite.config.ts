@@ -19,7 +19,18 @@ export default defineConfig(({ mode }) => ({
       transformIndexHtml: {
         order: 'pre',
         handler: () => [
-          { tag: 'script', children: "window.GamePixConfig = { lifecycle: 'manual' };", injectTo: 'head-prepend' },
+          { tag: 'script', children: `
+window.GamePixConfig = { lifecycle: 'manual' };
+try {
+  // The SDK wraps Storage.prototype, including calls on sessionStorage.
+  const storage = window.sessionStorage;
+  window.pixelDriftSession = {
+    getItem: storage.getItem.bind(storage),
+    setItem: storage.setItem.bind(storage),
+    removeItem: storage.removeItem.bind(storage)
+  };
+} catch {}
+`, injectTo: 'head-prepend' },
           { tag: 'script', attrs: { src: 'https://integration.gamepix.com/sdk/v3/gamepix.sdk.js' }, injectTo: 'head-prepend' },
           { tag: 'div', attrs: { id: 'gamepix-loading', role: 'status', style: 'position:fixed;inset:0;z-index:10;display:grid;place-items:center;background:#15181a;color:#f2eee1;font:16px monospace' }, children: 'LOADING PIXEL DRIFT…', injectTo: 'body' },
         ],
