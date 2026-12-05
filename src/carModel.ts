@@ -86,7 +86,6 @@ export function buildCarModel(variant = 0): THREE.Group {
     well: shell.lam(0x0c0d10),
     tyre: shell.lam(0x141414),
     gold: shell.lam(0xc49a2c),
-    lamp: shell.lam(0xe4f4ee, { emissive: 0x344943 }),
     amber: shell.lam(0xf0a030, { emissive: 0x402000 }),
     teal: shell.decal(pal.a),
     magenta: shell.decal(pal.b),
@@ -151,11 +150,6 @@ export function buildCarModel(variant = 0): THREE.Group {
   for (const s of [1, -1]) {
     const l = box(0.18, 0.03, 0.08, M.amber, s * 0.4, 0.43, 2.1);
     l.rotation.x = 0.38;
-    box(0.30, 0.075, 0.03, M.dark, s * 0.50, 0.280, 2.305); // fascia driving lamp
-    box(0.24, 0.050, 0.02, M.lamp, s * 0.50, 0.280, 2.320);
-    box(0.33, 0.14, 0.24, M.dark, s * 0.48, 0.63, 1.72); // raised pop-up headlight
-    box(0.28, 0.028, 0.22, M.cream, s * 0.48, 0.71, 1.72);
-    box(0.26, 0.09, 0.025, M.lamp, s * 0.48, 0.635, 1.85);
   }
 
   // ---------- Tail: black bar, red lights, diffuser ----------
