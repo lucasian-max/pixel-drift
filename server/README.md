@@ -1,16 +1,16 @@
 # Pixel Drift API
 
-Accounts and the solo leaderboard for the game. Dependency-free Node HTTP
-(`node:http`, `node:crypto`, `node:fs`).
+Accounts, the solo leaderboard, and multiplayer rooms for the game. Uses Node
+HTTP (`node:http`, `node:crypto`, `node:fs`) and `ws` for multiplayer.
 
 - **Listen address:** `127.0.0.1:8790` (localhost only; Vite proxies `/api` to
   it, and the Cloudflare tunnel fronts Vite).
 - **Data:** `server/data/db.json` (created on first run, gitignored).
 - **Log:** one line per request — `METHOD path STATUS ms`.
 
-Multiplayer rooms and their WebSocket transport are **archived**, not part of
-this build. The complete implementation is on the `multiplayer` branch and the
-`multiplayer-archive` tag; see [docs/multiplayer.md](../docs/multiplayer.md).
+Multiplayer rooms use `/api/rooms` to issue room tickets and `/api/ws` for
+WebSocket connections. See [docs/multiplayer.md](../docs/multiplayer.md) for
+room behavior and the protocol.
 
 ## Run
 
@@ -27,11 +27,11 @@ It flushes pending writes and exits cleanly on SIGINT/SIGTERM.
 
 ## Wire it into Vite
 
-`vite.config.ts` proxies `/api` to the local API:
+`vite.config.ts` proxies `/api` and WebSocket upgrades to the local API:
 
 ```ts
 // vite.config.ts
-proxy: { '/api': { target: 'http://127.0.0.1:8790', changeOrigin: true } },
+proxy: { '/api': { target: 'http://127.0.0.1:8790', changeOrigin: true, ws: true } },
 ```
 
 Point a dev server at another host with

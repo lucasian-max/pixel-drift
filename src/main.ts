@@ -417,9 +417,11 @@ async function boot() {
   /* arrived from a circuit switch: the boot curtain is up. Drop the marker so a
      refresh lands clean, and keep the flag for the reveal below the fold */
   const covered = params.has('cover');
-  if (covered) {
+  const hostCar = roomParam ? params.get('hostCar') : null;
+  if (covered || hostCar !== null) {
     const clean = new URL(location.href);
     clean.searchParams.delete('cover');
+    clean.searchParams.delete('hostCar');
     history.replaceState(null, '', clean);
   }
   /* the curtain must never outlive the boot: a thrown build, a hang in the
@@ -468,9 +470,8 @@ async function boot() {
     const savedCar = Number(localStorage.getItem('pixel-drift:car'));
     if (Number.isInteger(savedCar) && savedCar >= 0 && savedCar < CAR_NAMES.length) defaultCar = savedCar;
   } catch { /* private mode */ }
-  const entryCar = Number(params.get('car') ?? 0);
+  const entryCar = Number(hostCar ?? params.get('car') ?? defaultCar);
   car.setVariant(Number.isFinite(entryCar) ? entryCar : 0);
-  if (!params.has('car')) car.setVariant(defaultCar);
   scene.add(car.group);
   const aimUI = createWormAimRing(CAR_POWERS.find((p) => p.blink)?.blink ?? 22);
   scene.add(aimUI.group);
@@ -683,10 +684,11 @@ async function boot() {
   /* join by code: the same door the share link walks through. The URL names the
      room, the room's own circuit wins on arrival, and a code nobody holds still
      opens the room — the server creates it on first join, as it always has. */
-  const joinRoom = (code: string, invite = false) => {
+  const joinRoom = (code: string, { invite = false, hostCar }: { invite?: boolean; hostCar?: number } = {}) => {
     const url = new URL(location.href);
     url.searchParams.set('room', code.toUpperCase());
     url.searchParams.set('map', mapId);
+    if (hostCar !== undefined) url.searchParams.set('hostCar', String(hostCar));
     if (gamePixBuild) {
       if (invite) url.searchParams.set('gpInvite', '1');
       else url.searchParams.delete('gpInvite');
@@ -742,7 +744,7 @@ async function boot() {
   let fullBoardData: Record<string, { rank: number; username: string; ms: number }[]> | null = null;
   let fullBoardLoading = false;
   let fullScroll = 0;
-  let fullPage = 0;
+  let fullPage = mapIndex;
   const loadFullBoard = () => {
     fullBoardData = null;
     fullBoardLoading = true;
@@ -757,7 +759,7 @@ async function boot() {
     if (powerInfo) powerInfo = false;
     fullBoardOpen = true;
     fullScroll = 0;
-    fullPage = 0;
+    fullPage = mapIndex;
     loadFullBoard();
   };
   /* the player's ghost preference: on until they switch it off in SETTINGS,
@@ -944,7 +946,7 @@ async function boot() {
     } },
     { key: 'prev-car', run: () => cycleCar(-1) },
     // HOST picks a code, then takes the very same ticketed join as the field.
-    { key: 'host', run: () => joinRoom(makeRoomCode()) },
+    { key: 'host', run: () => joinRoom(makeRoomCode(), { hostCar: car.variant }) },
     { key: 'leave-room', run: leaveRoom },
     { key: 'next-car', run: () => cycleCar(1) },
     { key: 'power-info', run: () => { powerInfo = !powerInfo; if (powerInfo) fullBoardOpen = false; } },
@@ -1935,7 +1937,7 @@ async function boot() {
       if (!code) { badInvite = true; return; }
       badInvite = false;
       if (!atStartup) {
-        if (code !== roomParam || net.roomError) joinRoom(code, true);
+        if (code !== roomParam || net.roomError) joinRoom(code, { invite: true });
         return;
       }
       roomParam = code;
