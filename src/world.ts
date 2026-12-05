@@ -116,8 +116,9 @@ export interface MapDef {
   jetty?: { x: number; z: number; rot: number; len: number };
   /** flat-topped rock plateaus standing out in the desert */
   mesas?: { x: number; z: number; r: number; h: number; rot: number }[];
-  /** saguaro cactus families */
-  cacti?: { x: number; z: number; rot: number; scale: number }[];
+  rockArch?: { near: [number, number] };
+  /** cactus families, with optional saguaro anchors */
+  cacti?: { x: number; z: number; rot: number; scale: number; saguaro?: boolean }[];
   /** saltmarsh: a working quay of creosote mooring posts with cream caps
    *  marching through the shallows of the lake shore the circuit runs beside */
   pylonWall?: boolean;
@@ -367,15 +368,13 @@ export const MAPS: MapDef[] = [
     },
   },
   {
-    id: 'mesa', name: 'Mirage Mesa', roadHalf: 3.4, smooth: true,
+    id: 'mesa', name: 'Mirage Mesa', roadHalf: 3.7, smooth: true,
     // A desert serpentine with room to breathe: four lanes 21.7 m apart, one
     // shallow rounded gate per lane (a ~55 m run-up per swing, so the gates
     // flow instead of pinching), two hairpins at the east end and a single 15 m
     // carousel closing the loop down the west edge, 401 m around. Every
     // non-adjacent part of the loop stays 18 m clear, where the six-lane layout
     // this replaced closed to 8 m at the hairpin bulges and read as crossovers.
-    // The half width stays 3.4: 18 m of clearance still leaves 11 m of open
-    // ground between lane edges, and a wider road would spend it.
     ctrl: [
       [4.36, -33.49], [10.34, -33.37], [13.32, -33.1], [19.3, -32.64], [25.28, -32.54], [28.52, -32.04],
       [31.47, -30.59], [33.85, -28.33], [35.45, -25.46], [36.11, -22.24], [35.78, -18.97], [34.48, -15.95],
@@ -407,54 +406,40 @@ export const MAPS: MapDef[] = [
     props: { trees: 170, rocks: 76, buildings: 0, lampStride: 52, rockScale: 1.4 },
     town: [],
     sky: '#e8c49a',
-    /* Mirage Mesa is read from the carousel and the two hairpins, so that is
-       where the dressing is: a cactus garden on the outside of the carousel, a
-       rock garden in the pocket between the hairpins, a palm oasis in the
-       middle of the infield, and bare desert everywhere else. The buttes stand
-       on the horizon the circuit turns around, never on the racing surface. */
+    lake: { x: -18, z: 0, rx: 5.1, rz: 3.6 },
+    shoreReeds: true,
+    rockArch: { near: [-25, -32.4] },
     mesas: [
-      { x: -72, z: -34, r: 17, h: 7, rot: 0.3 },
-      { x: 62, z: -56, r: 12, h: 5.5, rot: 0.9 },
-      { x: -46, z: 58, r: 11, h: 4.5, rot: -0.4 },
-      { x: 66, z: 34, r: 9, h: 4, rot: 0.2 },
+      { x: -63.8, z: -17, r: 4.8, h: 5.7, rot: 0.3 },  // west carousel
+      { x: 35, z: 0, r: 3.8, h: 4.8, rot: -0.4 },     // east hairpin pocket
     ],
     cacti: [
-      { x: -62, z: 6, rot: 0.4, scale: 1.15 },
-      { x: -60, z: -2, rot: 2.1, scale: 0.9 },
-      { x: -64, z: -1, rot: 1.2, scale: 1.35 },
-      { x: -58, z: 8, rot: 3.4, scale: 0.8 },
-      { x: -65, z: 9, rot: 0.9, scale: 1.05 },
-      { x: 30, z: 40, rot: 1.7, scale: 1.1 },
-      { x: 35, z: 43, rot: 0.2, scale: 0.85 },
-      { x: 39, z: 38, rot: 2.6, scale: 1.25 },
-      { x: 26, z: 44, rot: 3.9, scale: 0.95 },
-      { x: 6, z: -48, rot: 0.7, scale: 1.2 },
-      { x: 12, z: -52, rot: 2.9, scale: 0.9 },
-      { x: 1, z: -54, rot: 1.4, scale: 1.05 },
-      { x: 56, z: -4, rot: 2.2, scale: 1.0 },
-      { x: 60, z: 2, rot: 0.5, scale: 0.8 },
+      { x: -62.6, z: 1, rot: 0.4, scale: 1.15 },
+      { x: -63.4, z: 4, rot: 2.1, scale: 0.9 },
+      { x: -64.8, z: 3, rot: 1.2, scale: 1.35 },
+      { x: -62.5, z: 7, rot: 3.4, scale: 1.05 },
+      { x: 26, z: 44, rot: 1.7, scale: 1.1, saguaro: true },
+      { x: 29, z: 45, rot: 0.2, scale: 0.85 },
+      { x: 32, z: 44, rot: 2.6, scale: 1.25, saguaro: true },
+      { x: 34, z: 43, rot: 3.9, scale: 0.95 },
+      { x: 11, z: -45, rot: 0.7, scale: 1.2, saguaro: true },
+      { x: 15, z: -44, rot: 2.9, scale: 0.9 },
+      { x: 17, z: -46, rot: 1.4, scale: 1.25, saguaro: true },
+      { x: 19, z: -45, rot: 2.2, scale: 1.0 },
     ],
     dressing: {
       rows: [
-        // palms down the outside of the main straight, the only shade in sight
-        { near: [4, 32], metres: 76, side: -1, offset: 10, step: 9, palm: true },
+        { near: [-10, 34], metres: 54, side: -1, offset: 7.5, step: 8, palm: true },
       ],
       groves: [
-        { x: -14, z: -52, r: 8, n: 9, palm: true },    // the oasis in the infield
-        { x: 16, z: -46, r: 5, n: 5, palm: true },
-        { x: 44, z: -20, r: 6, n: 6, palm: true },     // and shade on the east hairpin
-        { x: -34, z: 48, r: 7, n: 7, palm: true },
+        { x: -12, z: 0, r: 3.6, n: 10, palm: true },
+        { x: -20, z: -4, r: 1.8, n: 5, palm: true },
+        { x: -19, z: 4.6, r: 2.3, n: 5, palm: true },
       ],
       beds: [
-        { x: -20, z: -30, r: 9, n: 9, scale: 1.7 },    // the rock garden in the carousel
-        { x: 44, z: -8, r: 10, n: 8, scale: 1.5 },
-        { x: -54, z: 22, r: 8, n: 6, scale: 1.9 },     // the big slabs at the carousel exit
-        { x: 12, z: 52, r: 9, n: 6, scale: 1.4 },
-      ],
-      open: [
-        { x: -70, z: 40, r: 20 },     // bare desert, the mesa's own floor
-        { x: 24, z: -66, r: 16 },
-        { x: 0, z: 6, r: 14 },        // the middle of the loop stays clean
+        { x: -38, z: -44, r: 5, n: 6, scale: 1.7 },
+        { x: 47, z: 0, r: 6, n: 7, scale: 1.5 },
+        { x: -54, z: 22, r: 8, n: 6, scale: 1.9 },
       ],
     },
   },
@@ -2308,9 +2293,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       g.rotation.y = c.rot;
       g.scale.setScalar(c.scale);
       const seed = hsh(i * 7919 + 13);
-      /* Which species this placement is: a stable hash of the index, so the
-         garden is mixed and still the same garden on every load. */
-      const kind = hsh(i * 2654435761 + 19) % 3;
+      const kind = c.saguaro ? 0 : hsh(i * 2654435761 + 19) % 3;
       if (kind === 0) {
         // the saguaro the map is known for: two arms, set at different heights
         // and reaching in different directions, so no camera angle gets both
@@ -2371,14 +2354,13 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     });
   }
 
-  /* Buttes: stepped strata with a talus skirt, standing out in the desert. The
-     map is named for them and until now it had none. */
+  /* Buttes: stepped strata with a talus skirt. */
   if (map.mesas) {
     for (const m of map.mesas) {
       const g = new THREE.Group();
       g.position.set(m.x, 0, m.z);
       g.rotation.y = m.rot;
-      const strata = [0xc08a5a, 0xb2794a, 0xc99465, 0xa96f43];
+      const strata = [0xb56645, 0x9f5038, 0xc67c52, 0xb16342];
       const tiers = 4;
       const band = m.h / tiers;
       for (let i = 0; i < tiers; i++) {
@@ -2390,7 +2372,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         addBox(g, m.r * 2 * wx, band, m.r * 1.55 * wz, strata[i % strata.length],
           (i % 2 ? -0.05 : 0.06) * m.r, band * (i + 0.5), (i % 2 ? 0.05 : -0.06) * m.r);
       }
-      addBox(g, m.r * 2 * 0.72, 0.5, m.r * 1.55 * 0.72, 0xd8a877, 0, m.h + 0.25, 0);
+      addBox(g, m.r * 2 * 0.72, 0.5, m.r * 1.55 * 0.72, 0xd79566, 0, m.h + 0.25, 0);
       /* talus: the scree apron the rock has shed, with a few slabs come loose.
          The racing surface is sacred ground, and the road band is the union of
          discs around the centreline samples — so a piece is clear exactly when
@@ -2433,6 +2415,43 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         });
       }
     }
+  }
+
+  if (map.rockArch) {
+    const i = nearestIndex(...map.rockArch.near);
+    const p = track[i];
+    const edge = edgeAt(track, i, 1);
+    const g = new THREE.Group();
+    g.name = 'rockArch';
+    g.position.set(p.x, 0, p.z);
+    g.rotation.y = Math.atan2(p.z - edge.z, edge.x - p.x);
+    const foot = ROAD_HALF + 5.3;
+    const slab = (points: [number, number][], depth: number, face: number, sides: number) => {
+      const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth, bevelSegments: 1, bevelThickness: 0.24, bevelSize: 0.24, steps: 1,
+      });
+      geo.translate(0, 0, -depth / 2);
+      g.add(new THREE.Mesh(geo, [basic(face), basic(sides)]));
+    };
+    slab([
+      [-foot - 2.3, 0], [-foot - 1.7, 3.7], [-foot - 0.6, 6.2], [-6.4, 7.9],
+      [-2.2, 8.3], [1.8, 7.8], [5.9, 8.1], [foot + 0.5, 6.7],
+      [foot + 1.6, 3.5], [foot + 2, 0], [foot - 1.8, 0], [foot - 1.5, 3.2],
+      [5.6, 5.5], [2.6, 6.1], [-2.9, 5.9], [-5.8, 5.2],
+      [-foot + 1.5, 3.1], [-foot + 1.7, 0],
+    ], 3.6, 0xad5b40, 0xc37b54);
+    slab([
+      [-foot - 0.15, 6.3], [-6.5, 8], [-2.25, 8.35], [1.8, 7.9],
+      [5.95, 8.15], [foot + 0.3, 6.85], [6.1, 7.2], [1.75, 7.05], [-3.1, 7.4],
+    ], 3.8, 0xc98158, 0xd79566);
+    for (const side of [-1, 1]) {
+      const base = edgeAt(track, i, side * foot);
+      colliders.push({ ...base, r: 2.2 });
+      shadows.push({ ...base, rot: g.rotation.y, scale: 1.8 });
+      addBox(g, 4.2, 0.75, 4.4, 0xa2583c, side * foot, 0.375, 0);
+    }
+    group.add(g);
   }
 
   if (map.ferris) {
