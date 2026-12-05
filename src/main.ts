@@ -20,8 +20,7 @@ import { account } from './account';
 import { Net, gridPoint } from './net';
 import { isRoomCode, typeRoomCode, makeRoomCode } from './roomCode';
 import type { LapTracePoint } from './account';
-import { buildGhostModel, sampleGhost, ghostEvents } from './ghost';
-import { GhostFx } from './ghostFx';
+import { GhostReplay } from './ghost';
 import { traceDriftCombo, driftBonusMs } from './drift';
 import { Recorder } from './recorder';
 import { installDevKit } from './devkit';
@@ -510,13 +509,10 @@ async function boot() {
      The map's best lap replayed as a see-through body, paced by the running
      lap clock. Gated: visible while the server makes the feature public or
      for an admin session. ?ghost=0 is the owner's kill switch, ?ghost=1
-     forces it on for visual probes. Built once, on the first visible frame. */
+     forces it on for visual probes. */
   const ghostParam = params.get('ghost');
   const ghostAllowed = () => ghostParam !== '0' && (ghostParam === '1' || (devOn('ghost') && playerGhost));
-  let ghostModel: THREE.Group | null = null;
-  let ghostFx: GhostFx | null = null;   // the ghost shows its powers, not a chip
-  let ghostEventsSeen = 0;               // power marks the ghost clock has passed
-  let ghostBurst = 0;                    // seconds of activation flash left
+  const ghost = new GhostReplay(scene);
   const shadowDummy = new THREE.Object3D();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 600);
   const PITCH = THREE.MathUtils.degToRad(50);
@@ -940,7 +936,7 @@ async function boot() {
     { key: 'setting-music', run: () => music.toggle() },
     { key: 'setting-ghost', run: () => {
       playerGhost = !playerGhost;
-      ghostEventsSeen = 0;
+      ghost.resetEffects();
       try { localStorage.setItem(GHOST_KEY, playerGhost ? '1' : '0'); } catch { /* private mode */ }
     } },
     { key: 'setting-board', run: () => {
@@ -1724,37 +1720,7 @@ async function boot() {
       if (!a || !b) return null;
       return Math.atan2(-(b.x - a.x), -(b.z - a.z));
     };
-    const ghostPowers = ghostShown ? ghostEvents(ghostLap!.trace) : [];
-    if (ghostShown) {
-      const g = ghostLap!;
-      const gv = typeof g.variant === 'number' ? g.variant : 0;
-      if (!ghostModel) {
-        ghostModel = buildGhostModel(gv);
-        ghostFx = new GhostFx(ghostModel, gv);
-        scene.add(ghostModel);
-      }
-      const s = sampleGhost(g.trace, lapTime * 1000, ghostTangent);
-      ghostModel.visible = s !== null;
-      if (s) {
-        /* the ghost rides the same ground the car does — on the overpass the
-           record climbed, it climbs too, instead of driving under the bridge */
-        ghostModel.position.set(s.x, world.groundAt ? world.groundAt(s.x, s.z, s.heading) : 0, s.z);
-        ghostModel.rotation.y = s.heading;
-      }
-      // the record's powers replay on the ghost body itself: the clock inside
-      // a mark's window lights the rig up, a freshly crossed mark flashes it
-      const tMs = lapTime * 1000;
-      const hold = (CAR_POWERS[gv]?.duration ?? 0) * 1000;
-      const on = ghostPowers.some((ev) =>
-        tMs >= ev.t && tMs < ev.t + (ev.e === 'blink' ? 500 : hold));
-      const passed = ghostPowers.filter((ev) => ev.t <= tMs).length;
-      if (passed > ghostEventsSeen) ghostBurst = 0.38;
-      ghostEventsSeen = passed;
-      ghostFx?.update(dt, on, ghostBurst);
-    } else if (ghostModel) {
-      ghostModel.visible = false;
-    }
-    ghostBurst = Math.max(0, ghostBurst - dt);
+    ghost.update(ghostShown ? ghostLap : null, lapTime * 1000, dt, ghostTangent, world.groundAt);
 
     renderer.render(scene, camera);
     devkit?.update(now * 1000, renderer.info.render.calls, renderer.info.render.triangles);
@@ -1878,7 +1844,7 @@ async function boot() {
     get trace() { return lapTrace; },
     get lastTrace() { return lastTrace; },
     get warning() { return warning; },
-    get ghost() { return ghostModel; },
+    get ghost() { return ghost.model; },
     get ghostOn() { return ghostAllowed(); },
   };
   /* dev toolkit (?dev=1): the same gate that built the panel guards these —

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import net from 'node:net';
 import { WebSocket } from 'ws';
@@ -123,4 +123,17 @@ test('HTTP and WS integrate room tickets, bearer accounts, origins and the live 
   assert.equal((await post('/api/rooms', { room: 'NO01' })).status, 400);
   assert.equal((await fetch(base + '/api/rooms?room=NO01')).status, 400);
   assert.equal((await fetch(base + '/api/rooms?room=ZZZZ')).status, 404);
+
+  await t.test('a saved course record returns the same ghost as a board read', async () => {
+    const { mapId: map, ms, trace } = JSON.parse(
+      readFileSync(new URL('./fixtures/rejections/clean-lap.json', import.meta.url), 'utf8'),
+    );
+    const saved = await post('/api/times', { map, ms, trace, car: 'GROUP B', variant: 1 }, auth.body.token);
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.times[0].rank, 1);
+    assert.equal(saved.body.ghost.variant, 1);
+    assert.ok(saved.body.ghost.trace.length > 1);
+    const board = await (await fetch(base + '/api/times?map=' + map)).json();
+    assert.deepEqual(saved.body.ghost, board.ghost);
+  });
 });

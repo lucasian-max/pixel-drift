@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+import { PointLight, Scene } from 'three';
+import { Store } from '../server/store.mjs';
+
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier.startsWith('.') && !/\.[cm]?[jt]s$/.test(specifier)) {
+      try { return next(`${specifier}.ts`, context); } catch { /* fall through */ }
+    }
+    return next(specifier, context);
+  },
+});
+
+const { GhostReplay, sampleGhost } = await import('../src/ghost.ts');
+
+test('a saved lap immediately updates the active map ghost from the POST response', async (t) => {
+  globalThis.location = { hostname: 'localhost' };
+  t.after(() => { delete globalThis.location; });
+  const { account } = await import('../src/account.ts');
+  account.user = { username: 'driver' };
+  const ghost = { username: 'driver', ms: 12000, variant: 1, trace: [[0, 0, 0], [0, 1, 200]] };
+  const fetch = t.mock.method(globalThis, 'fetch', async (path, options) => {
+    assert.equal(path, '/api/times');
+    assert.equal(options.method, 'POST');
+    return Response.json({ times: [{ rank: 1, username: 'driver', ms: 12000 }], features: { ghost: true }, ghost });
+  });
+  assert.equal((await account.submitLap(12000, [], 'coast')).rank, 1);
+  assert.deepEqual(account.ghost, ghost);
+  assert.equal(account.features.ghost, true);
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('a different record car replaces and disposes the ghost body and power rig', (t) => {
+  globalThis.document = { createElement: () => ({
+    getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} }),
+  }) };
+  t.after(() => { delete globalThis.document; });
+  const scene = new Scene();
+  const replay = new GhostReplay(scene);
+  const trace = [[0, 0, 0, 0, 'power'], [0, 1, 200, 0]];
+  const record = { username: 'driver', ms: 12000, variant: 0, trace };
+  replay.update(record, 100, 0);
+  const pearl = replay.model;
+  const light = (model) => model.children.find((object) => object instanceof PointLight);
+  assert.equal(light(pearl).color.getHex(), 0x9ff5e8);
+  const body = pearl.getObjectByName('body');
+  const material = body.material[0];
+  const glow = pearl.children.find((object) => object.material?.map).material.map;
+  const disposals = [body.geometry, material, glow].map((object) => t.mock.method(object, 'dispose'));
+
+  replay.update({ ...record, ms: 11000, variant: null, car: 'GROUP B' }, 100, 0);
+  const rally = replay.model;
+  assert.notEqual(rally, pearl);
+  assert.deepEqual(scene.children, [rally]);
+  assert.equal(pearl.parent, null);
+  assert.ok(disposals.every((dispose) => dispose.mock.callCount() === 1));
+  assert.equal(light(rally).color.getHex(), 0xffe14a);
+  assert.ok(light(rally).intensity > 0);
+  replay.update({ ...record, ms: 10000, variant: 1 }, 100, 0);
+  assert.equal(replay.model, rally);
+});
+
+test('Tunnel playback snaps at a blink even when long-trace compaction drops its neighbors', () => {
+  const trace = Array.from({ length: 500 }, (_, i) => ({
+    x: i < 153 ? 2 : 22 + (i - 153), z: 3, h: 0, t: i * 200,
+  }));
+  trace[153].t = trace[152].t;
+  trace[153].e = 'blink';
+  const blinkTime = trace[153].t;
+  const compact = Store.prototype._shortTrace(trace);
+  const blink = compact.findIndex((point) => point[4] === 'blink');
+  assert.ok(compact[blink - 1][2] < blinkTime);
+  assert.ok(compact[blink + 1][2] > trace[154].t);
+  for (const line of [trace, compact]) {
+    assert.deepEqual(sampleGhost(line, blinkTime - 1), { x: 2, z: 3, heading: 0 });
+    assert.deepEqual(sampleGhost(line, blinkTime), { x: 22, z: 3, heading: 0 });
+    assert.ok(sampleGhost(line, blinkTime + 100).x > 22);
+  }
+});

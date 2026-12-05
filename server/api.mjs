@@ -225,6 +225,11 @@ function readJsonBody(req) {
     req.on('error', () => reject(new StoreError(400, 'read_error', 'could not read request body')));
   });
 }
+function boardFor(map, user, times = store.topTimes(map)) {
+  const ghost = store.featureVisible('ghost', user) ? store.ghostFor(map) : null;
+  return { map, times, features: store.features(), ...(ghost ? { ghost } : {}) };
+}
+
 async function handle(req, res, pathname, embed = false) {
   if (!KNOWN_PATHS.has(pathname)) {
     return send(res, 404, { error: 'not_found' });
@@ -274,14 +279,7 @@ async function handle(req, res, pathname, embed = false) {
         return send(res, 200, { all: boards, features: store.features() });
       }
       const map = asked && MAP_RE.test(asked) ? asked : DEFAULT_MAP;
-      const board = { map, times: store.topTimes(map), features: store.features() };
-      // the ghost is payload, not just a flag: only a player who may see the
-      // feature receives the line, so a hidden feature leaks nothing
-      if (store.featureVisible('ghost', user)) {
-        const ghost = store.ghostFor(map);
-        if (ghost) board.ghost = ghost;
-      }
-      return send(res, 200, board);
+      return send(res, 200, boardFor(map, user));
     }
     // one path, two verbs: the GET handling returns above, so anything still
     // here is a submit. The full-board split once made this unreachable —
@@ -341,7 +339,7 @@ async function handle(req, res, pathname, embed = false) {
     );
     // every submit answers with the player's own board-validated bests, so
     // the stats page reads anticheat data instead of local guesses
-    return send(res, 200, { times, bests: store.bestsFor(user.id) });
+    return send(res, 200, { ...boardFor(map, user, times), bests: store.bestsFor(user.id) });
   }
 
   if (pathname === '/api/runs') {
