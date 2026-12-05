@@ -2612,7 +2612,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     g.name = 'rockArch';
     g.position.set(p.x, 0, p.z);
     g.rotation.y = Math.atan2(p.z - edge.z, edge.x - p.x);
-    const foot = ROAD_HALF + 5.3;
+    const foot = ROAD_HALF + 5.9;
     const roof = new THREE.Group();
     roof.name = 'rockArchRoof';
     g.add(roof);

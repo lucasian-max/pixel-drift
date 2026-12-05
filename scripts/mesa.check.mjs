@@ -29,7 +29,7 @@ globalThis.document = {
 globalThis.requestAnimationFrame = queueMicrotask;
 
 const { buildWorld, MAPS } = await import('../src/world.ts');
-const { Car } = await import('../src/car.ts');
+const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
@@ -60,6 +60,15 @@ test('Mirage Mesa landmarks frame the road without spilling into its runoff', ()
   const belowArch = arch.localToWorld(new Vector3(0, 1, 0));
   assert.ok(new Raycaster(belowArch, new Vector3(0, 1, 0)).intersectObject(arch).length > 0,
     'arch must span the centerline above the car');
+  const feet = world.colliders.filter(({ x, z, r }) => {
+    const local = arch.worldToLocal(new Vector3(x, 0, z));
+    return Math.abs(local.z) < 0.25 && Math.abs(local.x) < 13 && r >= 2;
+  });
+  assert.equal(feet.length, 2, 'both arch feet must have colliders');
+  for (const { x, z, r } of feet) {
+    const clearance = fromTrack(x, z) - r - CAR_COLLISION_RADIUS;
+    assert.ok(clearance >= runoff, `arch foot leaves only ${clearance.toFixed(2)} m of runoff clearance`);
+  }
 });
 
 test('Mirage Mesa fades the arch roof on approach and exit, not the supports', () => {
