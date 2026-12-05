@@ -29,7 +29,7 @@ test('a rolling drift builds combo at slip * dt * 12, then bleeds off', () => {
   ];
   const combo = traceDriftCombo(trace);
   assert.ok(Math.abs(combo - 8.8) < 1e-9, `expected 8.8, got ${combo}`);
-  assert.equal(driftBonusMs(combo), 44);
+  assert.equal(driftBonusMs(combo), 0);
 });
 
 test('no slip, no speed, no combo', () => {
@@ -65,15 +65,18 @@ test("a PEARL DRIFT mark opens the x3.5 combo window", () => {
   assert.equal(DRIFT_POWER[2], null);                // TUNNEL neither
 });
 
-test('the bonus is capped, and never undercuts the trusted-time floor', () => {
+test('the lap-clock drift discount is disabled for all cars', () => {
   const trace = [];
   for (let t = 0; t <= 20000; t += 200) trace.push(roll(t, 8, t * 0.075));
   const combo = traceDriftCombo(trace);
   assert.ok(Math.abs(combo - 1920) < 1e-6, `20 s at slip 8 must bank 1920 points, got ${combo}`);
-  assert.equal(driftBonusMs(combo), DRIFT_BONUS_CAP_MS);
-  assert.equal(driftDiscount(5000, trace, null), 2000);
-  assert.equal(driftDiscount(2500, trace, null), 1500);       // keeps 1000 ms on the clock
-  assert.equal(driftDiscount(1200, trace, null), 200);
+  assert.equal(DRIFT_MS_PER_POINT, 0);
+  assert.equal(DRIFT_BONUS_CAP_MS, 0);
+  assert.equal(driftBonusMs(combo), 0);
+  for (const variant of [0, 1, 2, null]) {
+    assert.equal(driftDiscount(5000, trace, variant), 0);
+    assert.equal(driftDiscount(40000, trace, variant), 0);
+  }
 });
 
 test('a trace without slip samples earns nothing (the old client)', () => {
@@ -118,21 +121,19 @@ test('the power table pins to src/powers.ts', () => {
 
 /* ---- the store side: the board ranks the discount, the journal the drive --- */
 
-test('the board ranks the discounted time, the journal keeps the raw clock', () => {
+test('the board ranks the raw lap clock with zero drift discount', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sprite-drift-'));
   const store = new Store(path.join(dir, 'db.json'));
   const u = { id: 'u-drift', username: 'drifter' };
   const trace = [roll(0, 0, 0), roll(200, 4, 3), roll(400, 4, 6), roll(600, 0, 9)];
-  const bonus = driftBonusMs(traceDriftCombo(trace));
+  const bonus = driftDiscount(40000, trace, 0);
+  assert.equal(bonus, 0);
   store.submitTime(u, 40000 - bonus, 'coast', trace, null, 'PEARL GT', 0, { rawMs: 40000, bonusMs: bonus });
   const board = store.topTimes('coast');
-  assert.equal(board[0].ms, 40000 - bonus);
-  assert.ok(bonus > 0, 'the fixture must actually drift');
+  assert.equal(board[0].ms, 40000);
   const lap = store.db.laps.find((l) => l.username === 'drifter');
   assert.equal(lap.rawMs, 40000);
-  assert.equal(lap.bonusMs, bonus);
-  assert.ok(lap.ms < lap.rawMs, 'the journal entry ranks the discounted time');
-  // the repeated-lap guard still judges the clock the car drove
+  assert.equal(lap.bonusMs, 0);
+  assert.equal(lap.ms, lap.rawMs);
   assert.equal(store.identicalLapCount(u.id, 'coast', 40000), 1);
-  assert.equal(store.identicalLapCount(u.id, 'coast', 40000 - bonus), 0);
 });

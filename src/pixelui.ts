@@ -575,7 +575,7 @@ export class PixelUI {
     const bw = dw - 12;
     c.fillStyle = drifting ? 'rgba(242,238,225,0.2)' : SEG_OFF;
     c.fillRect(dx + 6, dy + 39, bw, 3);
-    if (worth > 0) {
+    if (worth > 0 && DRIFT_BONUS_CAP_MS > 0) {
       c.fillStyle = drifting ? CREAM : DIM;
       c.fillRect(dx + 6, dy + 39, Math.max(1, Math.round((bw * worth) / DRIFT_BONUS_CAP_MS)), 3);
     }

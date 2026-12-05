@@ -10,14 +10,14 @@ export const DRIFT_SLIP_MIN = 2.4;       // src/car.ts: this much slip is a drif
 export const DRIFT_SPEED_MIN = 5;        // src/car.ts: and only above this speed
 export const DRIFT_GAIN = 12;            // src/car.ts: slip * dt * 12
 export const DRIFT_DECAY = 26;           // src/car.ts: the combo bleeds off fast
-export const DRIFT_MS_PER_POINT = 5;     // one combo point buys 5 ms of clock
-export const DRIFT_BONUS_CAP_MS = 2000;  // the slide can never buy more than this
+export const DRIFT_MS_PER_POINT = 0;     // drift score is HUD-only; no lap-clock discount
+export const DRIFT_BONUS_CAP_MS = 0;     // disabled for all cars
 
 /** The powers' drift-score multipliers, by car variant, the one number the
  * trace cannot carry: a 'power' mark says a power fired, and only this table
  * says which fires earn combo faster. Pinned to src/powers.ts by the test. */
 export const DRIFT_POWER = [
-  { mult: 3.5, durationMs: 5000 },  // PEARL DRIFT
+  { mult: 3.5, durationMs: 4000 },  // PEARL DRIFT
   null,                            // THUNDERCLAP: no drift multiplier
   null,                            // TUNNEL: no drift multiplier
 ];

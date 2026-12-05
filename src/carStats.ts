@@ -22,15 +22,28 @@ export interface CarStats {
 }
 
 export const CAR_STATS: CarStats[] = [
-  // PEARL GT — the tidy one: best grip, quickest lock. The price is its drift
-  // power taking the longest to come back, which is the whole point of the car.
-  { top: 31, accel: 24, grip: 1.16, steer: 1.08, power: 1.15 },
-  // GROUP B — the loud one: nobody else has this top end or this launch, and
-  // nobody else slides this much either. Point it before you squeeze it.
+  // PEARL GT — the tidy one: best grip, quickest lock, and close to Group B on
+  // raw tarmac pace so clean lines stay competitive.
+  { top: 32.5, accel: 25.5, grip: 1.16, steer: 1.08, power: 1.05 },
+  // GROUP B — the loud one: highest top end and launch, lowest grip. Point it
+  // before you squeeze it.
   { top: 33, accel: 26, grip: 0.78, steer: 0.88, power: 1.00 },
-  // DUNE RUNNER — slower on its own wheels because the tunnel does the
-  // travelling; planted grip, and the biggest power in the game.
-  { top: 28, accel: 21, grip: 1.08, steer: 0.97, power: 0.90 },
+  // DUNE RUNNER — rally chassis: competitive tarmac pace, off-road surface
+  // immunity, and the tunnel placement with an exit surge.
+  { top: 30.5, accel: 24, grip: 1.08, steer: 0.97, power: 0.90 },
+];
+
+export interface OffRoadStats {
+  /** off-road speed & acceleration factor (0.62 = standard grass penalty) */
+  surface: number;
+  /** off-road rolling drag (2.1 = standard grass bog) */
+  drag: number;
+}
+
+export const CAR_OFFROAD: OffRoadStats[] = [
+  { surface: 0.62, drag: 2.1 },  // PEARL GT
+  { surface: 0.62, drag: 2.1 },  // GROUP B
+  { surface: 0.92, drag: 0.8 },  // DUNE RUNNER — rips across sand/grass kerbs
 ];
 
 /**
