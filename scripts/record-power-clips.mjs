@@ -182,6 +182,11 @@ for (const clip of clips) {
       '-framerate', '30', '-i', join(frames, '%04d.png'), '-an', '-c:v', 'libvpx-vp9',
       '-crf', '30', '-b:v', '0', '-row-mt', '1', '-pix_fmt', 'yuv420p', output], { stdio: 'inherit' });
     if (encode.status !== 0) throw new Error('ffmpeg video encoding failed');
+    // H.264 covers browsers without VP9/WebM decoding support.
+    const mp4 = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y',
+      '-i', output, '-an', '-c:v', 'libx264', '-crf', '23', '-pix_fmt', 'yuv420p',
+      '-movflags', '+faststart', output.replace('.webm', '.mp4')], { stdio: 'inherit' });
+    if (mp4.status !== 0) throw new Error('ffmpeg MP4 encoding failed');
     const poster = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y',
       '-i', join(frames, '0060.png'), '-frames:v', '1', '-q:v', '3', output.replace('.webm', '.jpg')],
     { stdio: 'inherit' });

@@ -11,6 +11,7 @@ export class GaragePowerClips {
   private readonly video = document.createElement('video');
   private readonly status = document.createElement('span');
   private selected = -1;
+  private fallback = false;
   private active = false;
   private readonly canvas: HTMLCanvasElement;
 
@@ -19,7 +20,7 @@ export class GaragePowerClips {
     this.panel.id = 'garage-power-clip';
     this.panel.setAttribute('aria-hidden', 'true');
     this.panel.style.cssText = 'position:fixed;display:none;overflow:hidden;pointer-events:none;' +
-      'z-index:1;background:#292e36;color:#f2eee1;';
+      'z-index:1;background:#292e36 center/cover no-repeat;color:#f2eee1;';
     this.video.id = 'garage-power-video';
     this.video.muted = this.video.defaultMuted = true;
     this.video.autoplay = this.video.loop = this.video.playsInline = true;
@@ -29,13 +30,18 @@ export class GaragePowerClips {
     this.status.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;' +
       'font-family:Silkscreen,monospace;';
     this.video.addEventListener('loadeddata', () => {
-      if (this.video.currentSrc !== this.sources[this.selected]) return;
+      if (this.video.currentSrc !== this.source()) return;
       this.video.style.visibility = 'visible';
       this.status.textContent = '';
     });
     this.video.addEventListener('error', () => {
       this.video.style.visibility = 'hidden';
-      this.status.textContent = 'VIDEO UNAVAILABLE';
+      if (!this.fallback) {
+        this.fallback = true;
+        this.video.src = this.source();
+        this.video.load();
+        this.play();
+      } else this.status.textContent = 'VIDEO UNAVAILABLE';
     });
     this.panel.append(this.video, this.status);
     document.body.append(this.panel);
@@ -51,6 +57,10 @@ export class GaragePowerClips {
 
   private play() {
     void this.video.play().catch(() => { /* a later user gesture retries */ });
+  }
+
+  private source() {
+    return this.fallback ? this.sources[this.selected].replace(/\.webm$/, '.mp4') : this.sources[this.selected];
   }
 
   place(rect: WindowRect | null, variant: number) {
@@ -72,10 +82,12 @@ export class GaragePowerClips {
     const ci = ((variant % this.sources.length) + this.sources.length) % this.sources.length;
     if (ci !== this.selected) {
       this.selected = ci;
+      this.fallback = !this.video.canPlayType('video/webm; codecs="vp9"');
       this.video.style.visibility = 'hidden';
       this.status.textContent = 'LOADING VIDEO';
       this.video.poster = this.sources[ci].replace(/\.webm$/, '.jpg');
-      this.video.src = this.sources[ci];
+      this.panel.style.backgroundImage = `url("${this.video.poster}")`;
+      this.video.src = this.source();
       this.video.load();
       this.play();
     } else if (!wasActive) this.play();
