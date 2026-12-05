@@ -25,6 +25,11 @@ import { appendTunnelBlink } from '../src/lapTrace.ts';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DATA = JSON.parse(fs.readFileSync(path.join(here, 'track-data.json'), 'utf8'));
 const TRACK = DATA.coast;
+const LAYOUT_FIXTURE = {
+  id: 'fixture', name: 'Fixture Circuit', roadHalf: 4,
+  start: { x: 0, z: 0, heading: 0 },
+  points: [[0, 0], [0, 40], [40, 40], [40, 0], [0, 0]],
+};
 
 test('game and validator agree on every layout ID', async () => {
   const vite = await createServer({ configFile: false, server: { middlewareMode: true, ws: false } });
@@ -43,9 +48,10 @@ test('legacy laps stay on unchanged layouts and a slower new PB leaves history i
   const trace = [{ x: 1, z: 2, t: 0 }, { x: 1, z: 2, t: 23000 }];
   const old = { userId: user.id, username: user.username, map: 'mesa', ms: 20000, trace: [[1, 2, 0], [1, 2, 20000]] };
   fs.writeFileSync(db, JSON.stringify({ times: [old], laps: [old] }));
-  const unchanged = new Store(db);
-  const changedLayout = layoutId(DATA.mesa.roadHalf + 0.1, DATA.mesa.start, DATA.mesa.points);
-  const changed = new Store(db, { ...trackLayoutIds(), mesa: changedLayout });
+  const unchangedLayouts = { mesa: legacyLayoutId('mesa') };
+  const unchanged = new Store(db, unchangedLayouts);
+  const changedLayout = layoutId(LAYOUT_FIXTURE.roadHalf + 0.1, LAYOUT_FIXTURE.start, LAYOUT_FIXTURE.points);
+  const changed = new Store(db, { mesa: changedLayout });
   t.after(() => {
     changed.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -74,7 +80,7 @@ test('legacy laps stay on unchanged layouts and a slower new PB leaves history i
   assert.deepEqual(changed.db.times, [old]);
   assert.deepEqual(changed.db.laps, [old]);
   changed.flush();
-  const reloaded = new Store(db, { ...trackLayoutIds(), mesa: legacyLayoutId('mesa') });
+  const reloaded = new Store(db, unchangedLayouts);
   assert.deepEqual(reloaded.ghostFor('mesa').trace, old.trace);
 });
 
@@ -135,19 +141,20 @@ test('local bests use only the current layout without removing history', () => {
     [localBestKey('alpine', layouts.alpine), '23'],
   ]);
   const storage = { getItem: (key) => values.get(key) ?? null };
+  const changedLayout = layoutId(LAYOUT_FIXTURE.roadHalf + 0.1, LAYOUT_FIXTURE.start, LAYOUT_FIXTURE.points);
   assert.equal(readLocalBest(storage, 'mesa', browserLegacyLayoutId('mesa'), 4740), 14);
   assert.equal(readLocalBest(storage, 'interlagos', layouts.interlagos, 11650), 0);
   assert.equal(readLocalBest(storage, 'alpine', layouts.alpine, 5000), 23);
-  assert.equal(readLocalBest(storage, 'mesa', layouts.mesa, 4740), 0);
+  assert.equal(readLocalBest(storage, 'mesa', changedLayout, 4740), 0);
   assert.equal(values.size, 5);
 });
 
 test('recorder saves new geometry beside old geometry and exports only current runs', async (t) => {
-  const map = { id: 'coast', name: TRACK.name, roadHalf: TRACK.roadHalf + 0.1, start: TRACK.start,
-    track: TRACK.points.map(([x, z]) => ({ x, z })) };
-  const layout = layoutId(map.roadHalf, map.start, TRACK.points);
-  const old = { id: 'coast', name: TRACK.name, roadHalf: TRACK.roadHalf, start: TRACK.start, points: TRACK.points };
-  const episode = { id: 'old-run', mapId: 'coast', createdAt: '2026-01-01', obs: [], act: [] };
+  const old = LAYOUT_FIXTURE;
+  const { id, name, roadHalf, start, points } = old;
+  const map = { id, name, roadHalf: roadHalf + 0.1, start, track: points.map(([x, z]) => ({ x, z })) };
+  const layout = layoutId(map.roadHalf, start, points);
+  const episode = { id: 'old-run', mapId: id, createdAt: '2026-01-01', obs: [], act: [] };
   const stores = { tracks: new Map([[old.id, old]]), episodes: new Map([[episode.id, episode]]) };
   const db = {
     transaction(store) {
@@ -184,10 +191,10 @@ test('recorder saves new geometry beside old geometry and exports only current r
   const records = (await recorder.exportJsonl()).trim().split('\n').map((line) => JSON.parse(line));
   const tracks = records.filter((row) => row.kind === 'track');
   const episodes = records.filter((row) => row.kind === 'episode');
-  assert.deepEqual(tracks.map((row) => [row.id, row.layout, row.roadHalf]), [['coast', layout, map.roadHalf]]);
-  assert.deepEqual(episodes.map((row) => [row.map, row.layout]), [['coast', layout]]);
-  assert.deepEqual(stores.tracks.get('coast'), old);
-  assert.equal(stores.tracks.get(`coast:${layout}`).layout, layout);
+  assert.deepEqual(tracks.map((row) => [row.id, row.layout, row.roadHalf]), [[id, layout, map.roadHalf]]);
+  assert.deepEqual(episodes.map((row) => [row.map, row.layout]), [[id, layout]]);
+  assert.deepEqual(stores.tracks.get(id), old);
+  assert.equal(stores.tracks.get(`${id}:${layout}`).layout, layout);
   assert.deepEqual(stores.episodes.get('old-run'), episode);
 });
 
