@@ -82,7 +82,6 @@ export function buildCarModel(variant = 0): THREE.Group {
     cream: shell.lam(pal.body),
     dark: shell.lam(0x17191f),
     glass: shell.lam(0x203c50),
-    glint: shell.decal(0x739ba9),
     well: shell.lam(0x0c0d10),
     tyre: shell.lam(0x141414),
     gold: shell.lam(0xc49a2c),
@@ -107,7 +106,6 @@ export function buildCarModel(variant = 0): THREE.Group {
   const cabin = shell.hull(CABIN, [M.glass], new Set());
   cabin.name = 'cabin';
   car.add(outline(cabin, 1.012));
-  shell.deckStrip(CABIN, -0.40, -0.25, 0.55, -0.20, M.glint, 0.007);
 
   for (const s of [1, -1] as const) {
     beam(new THREE.Vector3(s * 0.73, 0.655, 0.64), new THREE.Vector3(s * 0.59, 0.935, -0.25), 0.05, M.cream); // A-pillar
