@@ -80,7 +80,6 @@ export function buildRallyCar(): THREE.Group {
     red: shell.lam(RED),
     ink: shell.lam(INK),
     glass: shell.lam(GLASS),
-    glint: shell.decal(0x7eabb7),
     tyre: shell.lam(TYRE),
     silver: shell.lam(SILVER),
     amber: shell.lam(AMBER, { emissive: 0x402000 }),
@@ -106,7 +105,6 @@ export function buildRallyCar(): THREE.Group {
   const cabin = shell.hull(CABIN, [M.glass], new Set());
   cabin.name = 'cabin';
   shell.car.add(outline(cabin, 1.022));
-  shell.deckStrip(CABIN, -0.40, -0.25, 0.56, 0.23, M.glint, 0.007);
 
   for (const side of [1, -1] as const) {
     beam(new THREE.Vector3(side * 0.80, 0.80, 0.62), new THREE.Vector3(side * 0.62, 1.28, 0.18), 0.060, M.white); // A-pillar

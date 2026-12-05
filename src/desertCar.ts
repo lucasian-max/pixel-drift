@@ -82,7 +82,6 @@ export function buildDesertCar(): THREE.Group {
     cream: shell.lam(CREAM),
     ink: shell.lam(INK),
     glass: shell.lam(GLASS),
-    glint: shell.decal(0x87b3b2),
     tyre: shell.lam(TYRE),
     gold: shell.lam(GOLD, { emissive: 0x1c1000 }),
     amber: shell.lam(AMBER, { emissive: 0x402000 }),
@@ -117,7 +116,6 @@ export function buildDesertCar(): THREE.Group {
   const cabin = shell.hull(CABIN, [M.glass], new Set());
   cabin.name = 'cabin';
   shell.car.add(outline(cabin, 1.022));
-  shell.deckStrip(CABIN, -0.43, -0.27, 0.84, -0.08, M.glint, 0.007);
 
   for (const side of [1, -1] as const) {
     // One frame: A post -> rail -> C post, all landing on y 1.30, uniform 0.075 width.
