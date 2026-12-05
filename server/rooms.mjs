@@ -69,9 +69,15 @@ export class Rooms {
     }
     return null;
   }
-  ticket(room, user) {
+  inviteProblem(room) {
+    if (!room?.clients.size) return { code: 4006, error: 'room_gone' };
+    if (room.clients.size >= MAX_RACERS) return { code: 4005, error: 'room_full' };
+    if (room.startAt && !room.finished) return { code: 4007, error: 'race_in_progress' };
+    return null;
+  }
+  ticket(room, user, invite = false) {
     const ticket = randomBytes(24).toString('hex');
-    this.tickets.set(ticket, { code: room.code, user, expires: this.now() + 30000 });
+    this.tickets.set(ticket, { code: room.code, user, invite, expires: this.now() + 30000 });
     return ticket;
   }
   consumeTicket(ticket, code) {
@@ -148,6 +154,10 @@ export class Rooms {
         for (const racer of room.clients.values()) this.resetClient(room, racer, true);
         this.broadcast(room, { t: 'rematch', laps: LAPS });
         this.broadcast(room, { t: 'start', ms: COUNTDOWN });
+      } else if (msg.lobby === true && room.clients.size === 1 && room.startAt) {
+        room.startAt = 0;
+        room.best = null;
+        this.resetClient(room, c, true);
       } else this.resetClient(room, c);
       return;
     }

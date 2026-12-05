@@ -196,6 +196,24 @@ test('reset clears teleport history and lap window; client lap counts are ignore
   assert.equal(s.c.lap, 1); assert.equal(s.room.finished, false);
 });
 
+test('returning to the lobby makes a solo race inviteable without cancelling a shared race', () => {
+  const s = setup(); start(s); lap(s);
+  assert.equal(s.rooms.inviteProblem(s.room).error, 'race_in_progress');
+  s.rooms.message(s.room, s.c, { t: 'reset', lobby: true });
+  assert.equal(s.rooms.inviteProblem(s.room), null);
+  assert.equal(s.rooms.summary(s.room).racing, false);
+  assert.equal(s.c.bestLapMs, 0);
+  assert.equal(s.room.best, null);
+
+  const guest = s.rooms.join(new Socket(), s.room);
+  start(s);
+  const at = s.room.startAt;
+  s.rooms.message(s.room, s.c, { t: 'reset', lobby: true });
+  assert.equal(s.room.startAt, at);
+  assert.equal(s.room.clients.size, 2);
+  assert.equal(guest.ws.frames.at(-1).t, 'start');
+});
+
 test('empty TTL starts at last departure; tickets expire, are room-bound and single-use', () => {
   const s = setup();
   const ticket = s.rooms.ticket(s.room, { username: 'ace' });

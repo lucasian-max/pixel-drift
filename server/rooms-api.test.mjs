@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { on, once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import net from 'node:net';
@@ -16,7 +16,7 @@ test('HTTP and WS integrate room tickets, bearer accounts, origins and the live 
   const api = spawn(process.execPath, ['server/api.mjs'], {
     cwd: fileURLToPath(new URL('../', import.meta.url)),
     env: { ...process.env, SPRITE_API_PORT: String(port), SPRITE_DATA_DIR: data,
-      CORS_ORIGINS: 'https://html.itch.zone', SPRITE_ADMINS: '' },
+      CORS_ORIGINS: 'https://html.itch.zone', GAMEPIX_ORIGINS: 'https://arcade.example', SPRITE_ADMINS: '' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let logs = '';
@@ -136,4 +136,29 @@ test('HTTP and WS integrate room tickets, bearer accounts, origins and the live 
     const board = await (await fetch(base + '/api/times?map=' + map)).json();
     assert.deepEqual(saved.body.ghost, board.ghost);
   });
+
+  const arcade = 'https://arcade.example';
+  const arcadePreflight = await fetch(base + '/api/rooms', { method: 'OPTIONS', headers: { Origin: arcade } });
+  assert.equal(arcadePreflight.headers.get('Access-Control-Allow-Origin'), arcade);
+  const invite = (room) => post('/api/rooms', { room, invite: true });
+  assert.deepEqual(await invite('ZZZZ'), { status: 404, body: { error: 'room_gone' } });
+  assert.equal((await fetch(base + '/api/rooms?room=ZZZZ')).status, 404, 'an invite cannot create a room');
+  assert.deepEqual(await invite('TEST'), { status: 409, body: { error: 'room_full' } });
+
+  const openInvite = await invite('ALPN');
+  assert.equal(openInvite.status, 200);
+  assert.equal(openInvite.body.map, 'sakura');
+  const guest = connect('/api/ws?room=ALPN&ticket=' + openInvite.body.ticket, arcade);
+  assert.match(JSON.parse((await once(guest, 'message'))[0]).name, /^GUEST/);
+
+  const staleInvite = await invite('CKKK');
+  assert.equal(staleInvite.status, 200);
+  const roomMessages = on(cookie, 'message');
+  cookie.send(JSON.stringify({ t: 'start' }));
+  for await (const [frame] of roomMessages) {
+    if (JSON.parse(frame).t === 'start') break;
+  }
+  assert.deepEqual(await invite('CKKK'), { status: 409, body: { error: 'race_in_progress' } });
+  const stale = connect('/api/ws?room=CKKK&ticket=' + staleInvite.body.ticket, arcade);
+  assert.equal((await once(stale, 'close'))[0], 4007, 'joinability is checked again at the upgrade');
 });

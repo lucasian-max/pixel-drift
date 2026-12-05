@@ -70,15 +70,17 @@ const PENDING_KEY = 'pixel-drift:pending-laps';
    token is also kept here and offered as a Bearer on every call. The cookie
    still leads wherever it works; the token is what carries the embed. */
 const SESSION_KEY = 'pixel-drift:session-token';
+const gamePixBuild = import.meta.env.MODE === 'gamepix';
+const sessionStorageForBuild = () => gamePixBuild ? sessionStorage : localStorage;
 let sessionToken: string | null = null;
 const rememberSession = (token: string | null) => {
   sessionToken = token;
   try {
-    if (token) localStorage.setItem(SESSION_KEY, token);
-    else localStorage.removeItem(SESSION_KEY);
+    if (token) sessionStorageForBuild().setItem(SESSION_KEY, token);
+    else sessionStorageForBuild().removeItem(SESSION_KEY);
   } catch { /* private mode: the token lives in memory alone */ }
 };
-try { sessionToken = localStorage.getItem(SESSION_KEY); } catch { /* private mode */ }
+try { sessionToken = sessionStorageForBuild().getItem(SESSION_KEY); } catch { /* private mode */ }
 const PENDING_MAX = 8;   // a session's worth; older laps age out first
 
 function readPending(): PendingLap[] {
@@ -138,21 +140,26 @@ let noApi = false;
    host the API will not answer cross-origin reads as offline, exactly like
    the static mirror always did. */
 const SAME_ORIGIN_HOSTS = ['drift.lucasian.tech', 'drift.iammridul.me', 'iammridul.me', 'devdrift.lucasian.tech', 'localhost', '127.0.0.1'];
-export const API_BASE = SAME_ORIGIN_HOSTS.includes(location.hostname) ? '' : 'https://drift.lucasian.tech';
+export const API_BASE = gamePixBuild
+  ? (import.meta.env.VITE_GAMEPIX_API_URL || 'https://drift.lucasian.tech').replace(/\/+$/, '')
+  : SAME_ORIGIN_HOSTS.includes(location.hostname) ? '' : 'https://drift.lucasian.tech';
+
+export function apiFetch(path: string, init: RequestInit): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (sessionToken) headers.set('Authorization', `Bearer ${sessionToken}`);
+  return fetch(`${API_BASE}${path}`, {
+    ...init, headers,
+    credentials: gamePixBuild ? 'omit' : API_BASE ? 'include' : 'same-origin',
+  });
+}
 
 /** fetch wrapper: resolves for every outcome, rejects nothing. status 0 = network. */
 export async function request<T>(path: string, method: 'GET' | 'POST', body?: unknown): Promise<Read<T>> {
   if (noApi) return { ok: false, status: 0 };
   try {
-    const r = await fetch(`${API_BASE}${path}`, {
+    const r = await apiFetch(path, {
       method,
-      /* cross-origin fetches only carry the session with 'include', and the
-         API answers credentials for the game's own embeds alone */
-      credentials: API_BASE ? 'include' : 'same-origin',
-      headers: {
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-        ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
-      },
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (r.status === 204) return { ok: true, status: 204 };

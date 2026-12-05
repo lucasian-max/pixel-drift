@@ -11,7 +11,21 @@ const apiTarget = process.env.SPRITE_API || 'http://127.0.0.1:8790';
 // toolkit inert.
 const devPipeline = process.env.DRIFT_DEV === '1';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  ...(mode === 'gamepix' && {
+    base: './',
+    plugins: [{
+      name: 'gamepix-sdk',
+      transformIndexHtml: {
+        order: 'pre',
+        handler: () => [
+          { tag: 'script', children: "window.GamePixConfig = { lifecycle: 'manual' };", injectTo: 'head-prepend' },
+          { tag: 'script', attrs: { src: 'https://integration.gamepix.com/sdk/v3/gamepix.sdk.js' }, injectTo: 'head-prepend' },
+          { tag: 'div', attrs: { id: 'gamepix-loading', role: 'status', style: 'position:fixed;inset:0;z-index:10;display:grid;place-items:center;background:#15181a;color:#f2eee1;font:16px monospace' }, children: 'LOADING PIXEL DRIFT…', injectTo: 'body' },
+        ],
+      },
+    }],
+  }),
   server: {
     host: '127.0.0.1',
     port: devPipeline ? 5181 : 5180,
@@ -19,5 +33,5 @@ export default defineConfig({
     proxy: { '/api': { target: apiTarget, changeOrigin: true, secure: true, ws: true } },
   },
   preview: { host: '0.0.0.0', port: 5181 },
-  build: { target: 'es2022' },
-});
+  build: { target: 'es2022', ...(mode === 'gamepix' && { outDir: 'dist-gamepix' }) },
+}));
