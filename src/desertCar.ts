@@ -58,14 +58,14 @@ const SAND = 0xead5a6;
 const ORANGE = 0xe2621f;
 const WHITE = 0xede6d8;
 const INK = 0x15181a;
-const GLASS = 0x1f2a2b;
+const GLASS = 0x2b4d52;
 const TYRE = 0x141416;
 const GOLD = 0x8f6510;
 const AMBER = 0xf2a63a;
 const CREAM = 0xf2eee1;
 
 export function buildDesertCar(): THREE.Group {
-  const shell = new CarShell();
+  const shell = new CarShell([FRONT_Z, REAR_Z].map(z => ({ z, radius: 0.385, cy: WHEEL.radius, innerX: 0.70 })));
   const box = shell.box.bind(shell);
   const beam = shell.beam.bind(shell);
   const outline = shell.outline.bind(shell);
@@ -82,6 +82,7 @@ export function buildDesertCar(): THREE.Group {
     cream: shell.lam(CREAM),
     ink: shell.lam(INK),
     glass: shell.lam(GLASS),
+    glint: shell.decal(0x87b3b2),
     tyre: shell.lam(TYRE),
     gold: shell.lam(GOLD, { emissive: 0x1c1000 }),
     amber: shell.lam(AMBER, { emissive: 0x402000 }),
@@ -95,12 +96,12 @@ export function buildDesertCar(): THREE.Group {
   // ---------- Body shell: sand, black skirt below the raised sill ----------
   const body = shell.hull(BODY, [M.sand, M.ink], new Set([0, 1, 7]));
   body.name = 'body';
-  shell.car.add(outline(body, 1.018));
+  shell.car.add(outline(body, 1.012));
 
   // ---------- Arch openings: a dark well, then the orange eyebrow over it ----------
   // The eyebrow is centred on the wheel, so it has to break the shoulder line by a
   // finger's width: that blister is the raid stance, where the rally car stays flush.
-  const WELL = { r: 0.375, cy: 0.350, y0: 0.100 };
+  const WELL = { r: 0.385, cy: 0.350, y0: 0.100 };
   const ARCH = { ro: 0.415, ri: 0.385, cy: 0.350, y0: 0.100, depth: 0.075, x: 0.940 };
   for (const side of [1, -1] as const) {
     shell.archWell(BODY, FRONT_Z, side, WELL, M.dInk);
@@ -116,6 +117,7 @@ export function buildDesertCar(): THREE.Group {
   const cabin = shell.hull(CABIN, [M.glass], new Set());
   cabin.name = 'cabin';
   shell.car.add(outline(cabin, 1.022));
+  shell.deckStrip(CABIN, -0.43, -0.27, 0.84, -0.08, M.glint, 0.007);
 
   for (const side of [1, -1] as const) {
     // One frame: A post -> rail -> C post, all landing on y 1.30, uniform 0.075 width.
@@ -124,6 +126,7 @@ export function buildDesertCar(): THREE.Group {
     beam(new THREE.Vector3(side * 0.88, 0.86, -0.34), new THREE.Vector3(side * 0.60, 1.30, -0.34), 0.075, M.sand); // B-pillar
     beam(new THREE.Vector3(side * 0.60, 1.30, -0.04), new THREE.Vector3(side * 0.60, 1.30, -1.62), 0.060, M.sand); // roof rail
     beam(new THREE.Vector3(side * 0.60, 1.30, -1.62), new THREE.Vector3(side * 0.88, 0.86, -2.02), 0.075, M.sand); // C-pillar
+    beam(new THREE.Vector3(side * 0.85, 0.85, -0.68), new THREE.Vector3(side * 0.60, 1.30, -0.68), 0.065, M.sand); // rear window division
     box(0.018, 0.024, 2.86, M.dInk, side * 0.842, 0.755, -0.56); // window sill trim
   }
   outline(box(1.12, 0.030, 1.54, M.sand, 0, 1.300, -0.8325), 1.012); // roof panel
@@ -147,6 +150,7 @@ export function buildDesertCar(): THREE.Group {
       box(0.19, 0.012, 0.028, M.cream, side * 0.29, 1.430, -0.26 - i * 0.26); // ladder rung
     }
   }
+  box(0.09, 0.045, 1.34, M.orange, 0, 1.432, -0.80); // bright centre tie-down strap
 
   // ---------- Snorkel: raid intake up the outside of the A-pillar ----------
   beam(new THREE.Vector3(0.90, 0.80, 0.74), new THREE.Vector3(0.86, 1.33, 0.18), 0.055, M.ink);
@@ -154,6 +158,10 @@ export function buildDesertCar(): THREE.Group {
 
   // ---------- Bonnet: plain sand, one dark vent, pins ----------
   box(0.44, 0.020, 0.22, M.ink, 0, at(0.90).yt + 0.012, 0.90); // bonnet vent
+  shell.deckStrip(BODY, -0.26, 0.26, 1.86, 1.14, M.dOrange, 0.010); // bold raid bonnet panel
+  for (const side of [1, -1] as const) {
+    shoulderStrip(side, 0.62, 0.83, 1.74, 1.18, M.dInk, 0.014); // rubber anti-glare fender pads
+  }
   for (const side of [1, -1] as const) {
     box(0.055, 0.016, 0.055, M.ink, side * 0.52, at(1.68).yt + 0.012, 1.68); // bonnet pin
   }
@@ -164,6 +172,9 @@ export function buildDesertCar(): THREE.Group {
   for (const side of [1, -1] as const) {
     shell.flankBand(BODY, side, 1.86, -2.12, 0.30, () => 0.560, M.dOrange);
     shell.flankBand(BODY, side, 1.86, -2.12, 0.560, () => 0.600, M.dCream, 0.008);
+    shell.sidePanel([[0.55, 0.32], [0.55, 0.63], [-0.20, 0.63], [-0.20, 0.32]], side, proud(0) + 0.008, M.dCream); // raid number plate
+    shell.sidePanel([[0.37, 0.37], [0.37, 0.58], [0.25, 0.58], [0.25, 0.37]], side, proud(0) + 0.011, M.dInk);
+    shell.sidePanel([[0.07, 0.37], [0.07, 0.58], [-0.05, 0.58], [-0.05, 0.37]], side, proud(0) + 0.011, M.dInk);
     box(0.014, 0.016, 2.70, M.dInk, side * (proud(0.0) + 0.010), 0.250, 0.00); // sill line
     box(0.012, 0.40, 0.010, M.dInk, side * (proud(0.0) + 0.002), 0.470, 0.92);  // front door seam
     box(0.012, 0.40, 0.010, M.dInk, side * (proud(0.0) + 0.002), 0.470, -0.46); // rear door seam
