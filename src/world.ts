@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
+import { layoutId } from './layout-id.mjs';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (the Interlagos lap is 1.6 km and needs 400 units across); maps
@@ -649,6 +650,20 @@ function straightestIndex(track: P2[], minOriginDist = 0): number {
     best = i;
   }
   return best;
+}
+
+function trackStart(track: P2[], si: number) {
+  const ahead = track.length > 300 ? 8 : 3;
+  const s0 = track[si], s1 = track[(si + ahead) % track.length];
+  return { x: s0.x, z: s0.z, heading: Math.atan2(-(s1.x - s0.x), -(s1.z - s0.z)) };
+}
+
+export function trackLayouts(): Record<string, string> {
+  return Object.fromEntries(MAPS.map((map) => {
+    const track = sampleTrack(map.ctrl, map.smooth !== false);
+    const start = trackStart(track, straightestIndex(track, map.overpass ? 46 : 0));
+    return [map.id, layoutId(map.roadHalf, start, track.map(({ x, z }) => [x, z]))];
+  }));
 }
 
 function offsetPath(pts: P2[], dist: number): P2[] {
@@ -2998,9 +3013,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   group.add(shadowPatch(shadowTex, shadows, 2.6));
 
   const si = straightestIndex(track, map.overpass ? 46 : 0);
-  const ahead = track.length > 300 ? 8 : 3;
-  const s0 = track[si], s1 = track[(si + ahead) % track.length];
-  const start = { x: s0.x, z: s0.z, heading: Math.atan2(-(s1.x - s0.x), -(s1.z - s0.z)) };
+  const start = trackStart(track, si);
 
   {
     const g = new THREE.Group();

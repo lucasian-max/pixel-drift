@@ -4,6 +4,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { legacyLayoutId } from '../src/layout-id.mjs';
+import { trackLayoutIds } from './anticheat.mjs';
+import { legacyFrostbiteLayout } from './frostbite-cutover.mjs';
+import { formerMesaTraceLayout } from './mesa-cutover.mjs';
+import { legacySakuraLayout } from './sakura-cutover.mjs';
 
 export const SESSION_COOKIE = 'sd_session';
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -95,8 +100,9 @@ export function emptyDb() {
 }
 
 export class Store {
-  constructor(dataPath) {
+  constructor(dataPath, layouts = trackLayoutIds()) {
     this.dataPath = dataPath;
+    this.layouts = layouts;
     this.admins = loadAdminNames(dataPath);
     this.db = emptyDb();
     this.sessions = new Map(); // token -> { userId, expires }
@@ -138,6 +144,7 @@ export class Store {
     if (!Array.isArray(parsed.laps) && this.db.times.length > 0) {
       this.db.laps = this.db.times.map((t) => ({
         userId: t.userId, username: t.username, ms: t.ms, at: t.at, map: t.map,
+        layout: this.recordLayout(t),
         summary: null, migrated: true,
       }));
       this._scheduleSave();
@@ -241,11 +248,12 @@ export class Store {
    *  points (heading may be null on older lines). */
   ghostFor(map = DEFAULT_MAP) {
     const best = this.db.times
-      .filter((t) => t.map === map)
+      .filter((t) => t.map === map && this.isCurrentLayout(t))
       .sort((a, b) => a.ms - b.ms)[0];
     if (!best || !Array.isArray(best.trace) || best.trace.length < 2) return null;
     return {
       username: best.username,
+      layout: this.layoutFor(map),
       ms: best.ms,
       trace: best.trace,
       car: best.car ?? null,
@@ -339,12 +347,12 @@ export class Store {
   identicalLapCount(userId, map, ms) {
     let n = 0;
     for (const l of this.db.laps) {
-      if (l.userId === userId && l.map === map && (l.rawMs ?? l.ms) === ms) n++;
+      if (l.userId === userId && l.map === map && this.isCurrentLayout(l) && (l.rawMs ?? l.ms) === ms) n++;
     }
     return n;
   }
 
-  // Records a finish time; keeps only each user's best (lowest) ms per map.
+  // Records a finish time; keeps each user's best (lowest) ms per map layout.
   // `ms` is the drift-discounted time the board ranks; `drift` carries the raw
   // clock and the bonus for the journal, so the driven lap stays readable.
   // Returns the current top-10 board for that map.
@@ -356,17 +364,18 @@ export class Store {
       throw new StoreError(400, 'invalid_map', 'map must match [a-z0-9_-]{1,32}');
     }
     const at = new Date().toISOString();
+    const layout = this.layoutFor(map);
     const rawMs = drift ? drift.rawMs : ms;
     const bonusMs = drift ? drift.bonusMs : 0;
     this.db.laps.push({
-      userId: user.id, username: user.username, ms, at, map,
+      userId: user.id, username: user.username, ms, at, map, layout,
       rawMs, bonusMs,
       summary: summary ?? null, car, variant,
     });
     if (this.db.laps.length > 5000) this.db.laps.splice(0, this.db.laps.length - 5000);
 
     const shortTrace = this._shortTrace(trace);
-    const best = this.db.times.find((t) => t.userId === user.id && t.map === map);
+    const best = this.db.times.find((t) => t.userId === user.id && t.map === map && this.isCurrentLayout(t));
     if (best) {
       if (ms >= best.ms) {
         this._scheduleSave();
@@ -374,6 +383,7 @@ export class Store {
       }
       best.ms = ms;
       best.at = at;
+      best.layout = layout;
       best.summary = summary ?? null;
       best.trace = shortTrace;
       best.car = car;
@@ -382,7 +392,7 @@ export class Store {
       best.bonusMs = bonusMs;
     } else {
       this.db.times.push({
-        userId: user.id, username: user.username, ms, at, map,
+        userId: user.id, username: user.username, ms, at, map, layout,
         rawMs, bonusMs,
         summary: summary ?? null, trace: shortTrace, car, variant,
       });
@@ -508,7 +518,7 @@ export class Store {
     };
   }
 
-  /** Admin moderation: drop one player's best on one map. */
+  /** Admin moderation: drop one player's records on the current layout. */
   deleteTime(map, username) {
     if (typeof map !== 'string' || !MAP_RE.test(map)) {
       throw new StoreError(400, 'invalid_map', 'map must match [a-z0-9_-]{1,32}');
@@ -516,28 +526,49 @@ export class Store {
     if (typeof username !== 'string' || username === '') {
       throw new StoreError(400, 'invalid_username', 'username required');
     }
-    const before = this.db.times.length;
-    this.db.times = this.db.times.filter((t) => !(t.map === map && t.username === username));
-    this.db.laps = this.db.laps.filter((l) => !(l.map === map && l.username === username));
-    if (this.db.times.length !== before) this._scheduleSave();
-    return { removed: before - this.db.times.length, times: this.topTimes(map) };
+    return this._removeCurrentTimes(map, (record) => record.username === username);
   }
 
-  /** Admin moderation: wipe a map's board. */
+  /** Admin moderation: wipe the current layout's board. */
   clearTimes(map) {
     if (typeof map !== 'string' || !MAP_RE.test(map)) {
       throw new StoreError(400, 'invalid_map', 'map must match [a-z0-9_-]{1,32}');
     }
-    const before = this.db.times.length;
-    this.db.times = this.db.times.filter((t) => t.map !== map);
-    this.db.laps = this.db.laps.filter((l) => l.map !== map);
-    if (this.db.times.length !== before) this._scheduleSave();
-    return { removed: before - this.db.times.length, times: this.topTimes(map) };
+    return this._removeCurrentTimes(map, () => true);
+  }
+
+  _removeCurrentTimes(map, matches) {
+    const keep = (record) => record.map !== map || !this.isCurrentLayout(record) || !matches(record);
+    const times = this.db.times.filter(keep);
+    const laps = this.db.laps.filter(keep);
+    const removed = this.db.times.length - times.length;
+    if (removed || laps.length !== this.db.laps.length) {
+      this.db.times = times;
+      this.db.laps = laps;
+      this._scheduleSave();
+    }
+    return { removed, times: this.topTimes(map) };
+  }
+
+  layoutFor(map) {
+    return Object.hasOwn(this.layouts, map) ? this.layouts[map] : undefined;
+  }
+
+  recordLayout(record) {
+    if (record.layout != null) return record.layout;
+    if (record.map === 'alpine') return legacyFrostbiteLayout(record);
+    if (record.map === 'sakura') return legacySakuraLayout(record);
+    if (record.map === 'mesa') return formerMesaTraceLayout(record.trace) ?? legacyLayoutId(record.map);
+    return legacyLayoutId(record.map);
+  }
+
+  isCurrentLayout(record) {
+    return this.recordLayout(record) === this.layoutFor(record.map);
   }
 
   topTimes(map = DEFAULT_MAP, limit = 10) {
     return this.db.times
-      .filter((t) => t.map === map)
+      .filter((t) => t.map === map && this.isCurrentLayout(t))
       .sort((a, b) => a.ms - b.ms)
       .slice(0, limit)
       .map((t, i) => ({ rank: i + 1, username: t.username, ms: t.ms, at: t.at }));
@@ -548,7 +579,7 @@ export class Store {
   bestsFor(userId) {
     const bests = {};
     for (const t of this.db.times) {
-      if (t.userId === userId && !(t.map in bests)) bests[t.map] = t.ms;
+      if (t.userId === userId && this.isCurrentLayout(t) && !(t.map in bests)) bests[t.map] = t.ms;
     }
     return bests;
   }

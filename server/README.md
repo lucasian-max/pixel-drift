@@ -52,6 +52,8 @@ With this in place, pages on `https://drift.lucasian.tech` can call
 | POST   | `/api/times`  | cookie | `{ms, trace:[{x,z,t}], map?}` | `200 {times}` after upsert, `401`, `400 invalid_ms`, `422 invalid_trace` |
 | POST   | `/api/admin/delete-time` | admin | `{map, username}` | `200 {removed, times}`, `403`, `401` |
 | POST   | `/api/admin/clear-map` | admin | `{map}` | `200 {removed, times}`, `403`, `401` |
+
+Both admin actions remove records only from the map's current layout.
 | GET    | `/api/admin/stats` | admin | — | `200` aggregate laps/players/maps/recent, `403`, `401` |
 | POST   | `/api/runs` | cookie | gzip or plain JSONL recorder export (≤8 MB) | `200 {ok, episodes, bytes}`, `401`, `400`, `413` |
 | GET    | `/api/admin/runs` | admin | — | `200` upload totals/users/recent, `403`, `401` |
@@ -82,7 +84,29 @@ determined reverse engineering.
 `server/track-data.json` is generated from the game's actual smoothed track
 (`game.world.track`, `start`, `roadHalf`, `name` per map). Regenerate it
 whenever a circuit layout changes, or the server will validate against the
-old line. Current lengths: Coast 358.2 m, Frostbite 424.1 m, Sakura 410.0 m.
+old line. Serialize each sample as `[+x.toFixed(2), +z.toFixed(2)]` so the
+game and validator hash identical coordinates. Current lengths: Coast
+358.2 m, Frostbite 424.1 m, Sakura 410.0 m.
+
+Leaderboard entries, personal bests and ghosts are scoped to a layout ID
+derived from the road width, start pose and sampled centreline (which also
+determines the length). Old records remain in the store. Untagged Frostbite
+records with a saved trace use the start/finish gates to identify the layout;
+without a decisive trace, they use `SPRITE_FROSTBITE_LAYOUT_CUTOVER`. Set it
+to the actual deployment time in ISO 8601 if that differs from the merge time
+(`2026-12-05T01:44:41Z`, the default).
+Untagged Sakura records use the same approach, but the gates are about 40 m
+apart and their validation areas overlap. A trace is decisive only if both
+endpoints fit one gate and not the other. Other records use
+`SPRITE_SAKURA_LAYOUT_CUTOVER`, defaulting to `2026-12-05T01:59:24Z` (#10's
+merge); set it to the actual deployment time if different.
+For Mirage Mesa's earlier gate move along the same road, untagged records
+with both endpoints within 7 m of the former gate are treated as historical.
+Records without that trace evidence use the frozen Mesa baseline.
+
+Browser bests and recorded runs are also scoped to the current layout.
+Local bests and recordings from older layouts stay stored, but aren't shown
+as current bests or included in current-layout run exports/uploads.
 
 Every accepted submission is also appended to the lap history (capped at
 5000) for the data desk. The best entry keeps a downsampled trace for future

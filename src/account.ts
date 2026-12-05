@@ -4,6 +4,14 @@
    message (login/signup/logout). */
 
 import type { LapProof } from './recorder';
+import { trackLayouts } from './world';
+import { legacyLayoutId } from './layout-id.mjs';
+
+export const clientLayouts = trackLayouts();
+const matchesLayout = (map: string, layout?: string) =>
+  Object.hasOwn(clientLayouts, map) && clientLayouts[map] === (layout ?? legacyLayoutId(map));
+const matchingLayouts = <T>(values: Record<string, T>, layouts?: Record<string, string>) =>
+  Object.fromEntries(Object.entries(values).filter(([map]) => matchesLayout(map, layouts?.[map])));
 
 export interface User { id: string; username: string; role?: 'admin' | 'player' }
 export interface TimeEntry { rank: number; username: string; ms: number; at: string }
@@ -31,6 +39,7 @@ export interface Features { ghost?: boolean; [name: string]: boolean | undefined
     compact [x, z, t] triples; t is ms from the lap's start. */
 export interface GhostLap {
   username: string;
+  layout?: string;
   ms: number;
   trace: number[][] | LapTracePoint[];
   car?: string | null;
@@ -38,13 +47,18 @@ export interface GhostLap {
 }
 
 interface BoardPayload {
+  layout?: string;
   times?: TimeEntry[];
   features?: Features;
   ghost?: GhostLap;
 }
 
+const boardGhost = (map: string, board?: BoardPayload) =>
+  board?.ghost && matchesLayout(map, board.ghost.layout ?? board.layout) ? board.ghost : null;
+
 interface SavedLapPayload extends BoardPayload {
   bests?: Record<string, number>;
+  layouts?: Record<string, string>;
   reason?: string;
 }
 
@@ -57,6 +71,7 @@ interface PendingLap {
   ms: number;
   trace: LapTracePoint[];
   map: string;
+  layout?: string;
   car?: string;
   variant?: number;
   /** input activity of the lap; absent on tabs that predate the bot gate */
@@ -210,13 +225,11 @@ export const account = {
     let times: TimeEntry[] = sameMap ? this.times : [];
     let bests: Record<string, number> | null = null;
 
-    const me = await request<{
-      user?: User | null; features?: Features; bests?: Record<string, number>;
-    }>('/api/me', 'GET');
+    const me = await request<SavedLapPayload & { user?: User | null }>('/api/me', 'GET');
     if (me.status === 0 || me.status >= 500) offline = true;
     else if (me.ok) {
       user = me.body?.user ?? null;
-      bests = me.body?.bests ?? null;
+      bests = me.body?.bests ? matchingLayouts(me.body.bests, me.body.layouts) : null;
     }
 
     const board = await request<BoardPayload>(
@@ -224,9 +237,10 @@ export const account = {
     );
     if (board.status === 0 || board.status >= 500) offline = true;
     else if (board.ok) {
-      times = board.body?.times ?? [];
+      const matches = matchesLayout(boardMap, board.body?.layout);
+      times = matches ? board.body?.times ?? [] : [];
       // the board answers for one map: a missing ghost belongs to that map too
-      this.ghost = board.body?.ghost ?? null;
+      this.ghost = matches ? boardGhost(boardMap, board.body) : null;
       this.features = board.body?.features ?? me.body?.features ?? this.features;
     } else if (me.ok) {
       this.features = me.body?.features ?? this.features;
@@ -243,9 +257,9 @@ export const account = {
   /** The full hierarchy: every map's complete board, every ranked player.
       Null when unreachable — the caller shows offline like the panel does. */
   async fetchAllBoards(): Promise<Record<string, TimeEntry[]> | null> {
-    const r = await request<{ all?: Record<string, TimeEntry[]> }>('/api/times?map=all', 'GET');
+    const r = await request<{ all?: Record<string, TimeEntry[]>; layouts?: Record<string, string> }>('/api/times?map=all', 'GET');
     if (r.status === 0 || r.status >= 500 || !r.ok) return null;
-    return r.body?.all ?? null;
+    return r.body?.all ? matchingLayouts(r.body.all, r.body.layouts) : null;
   },
 
   async login(username: string, password: string): Promise<AccountResult> {
@@ -278,13 +292,13 @@ export const account = {
   },
 
   async adminPost(path: string, body: Record<string, string>): Promise<AdminResult> {
-    const r = await request<{ times?: TimeEntry[]; removed?: number }>(path, 'POST', body);
+    const r = await request<BoardPayload & { removed?: number }>(path, 'POST', body);
     if (r.status === 401) this.user = null;
     if (!r.ok) {
       const error = r.status === 403 ? 'admin only' : 'request failed';
       return { ok: false, error };
     }
-    this.times = r.body?.times ?? [];
+    this.times = matchesLayout(body.map, r.body?.layout) ? r.body?.times ?? [] : [];
     // the board moved and this answer carries no line: a ghost from the row
     // that just went away must not keep racing until the next refresh
     this.ghost = null;
@@ -313,21 +327,20 @@ export const account = {
     const effMs = ms - (meta?.driftBonusMs ?? 0);
     const previousBest = this.times.find((t) => t.username === name)?.ms;
     const proof = meta?.proof ?? undefined;
-    const r = await request<SavedLapPayload>(
-      '/api/times', 'POST', { ms, trace, map: lapMap, car: meta?.car, variant: meta?.variant, proof },
-    );
+    const lap = { ms, trace, map: lapMap, layout: clientLayouts[lapMap], car: meta?.car, variant: meta?.variant, proof };
+    const r = await request<SavedLapPayload>('/api/times', 'POST', lap);
     if (!r.ok) {
       if (r.status === 401) this.user = null;   // session expired mid-race
       // no answer at all (offline, redeploy) or signed out mid-lap: the lap is
       // still a lap, so keep it and send it again rather than dropping it
       if (r.status === 0 || r.status === 401 || r.status >= 500) {
-        writePending([...readPending(), { ms, trace, map: lapMap, car: meta?.car, variant: meta?.variant, proof }]);
+        writePending([...readPending(), lap]);
         return { ok: false, error: 'LAP NOT SAVED · WILL RETRY' };
       }
       const reason = typeof r.body?.reason === 'string' ? r.body.reason : 'lap not saved';
       return { ok: false, error: `LAP NOT SAVED · ${reason.toUpperCase()}` };
     }
-    const times = r.body?.times ?? [];
+    const times = matchesLayout(lapMap, r.body?.layout) ? r.body?.times ?? [] : [];
     this.applySavedLap(lapMap, r.body);
     const mine = times.find((t) => t.username === name && t.ms === effMs);
     return { ok: true, rank: mine?.rank, improved: previousBest === undefined || effMs < previousBest };
@@ -335,11 +348,12 @@ export const account = {
 
   applySavedLap(map: string, board?: SavedLapPayload): void {
     if (!board) return;
-    this.bests = board.bests ?? this.bests;
+    if (board.bests) this.bests = matchingLayouts(board.bests, board.layouts);
     if (map !== this.map) return;
-    this.times = board.times ?? this.times;
+    const matches = matchesLayout(map, board.layout);
+    this.times = matches ? board.times ?? this.times : [];
     this.features = board.features ?? this.features;
-    this.ghost = board.ghost ?? null;
+    this.ghost = matches ? boardGhost(map, board) : null;
   },
 
   /** Send the laps that never got an answer. Returns how many landed. */
