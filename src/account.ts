@@ -37,6 +37,17 @@ export interface GhostLap {
   variant?: number | null;
 }
 
+interface BoardPayload {
+  times?: TimeEntry[];
+  features?: Features;
+  ghost?: GhostLap;
+}
+
+interface SavedLapPayload extends BoardPayload {
+  bests?: Record<string, number>;
+  reason?: string;
+}
+
 /* Laps the server never answered. A dropped connection, a redeploy or a session
    that expired mid-race used to lose the lap outright — the driver saw a
    two-second warning and the time was gone. They wait here and go out again on
@@ -208,7 +219,7 @@ export const account = {
       bests = me.body?.bests ?? null;
     }
 
-    const board = await request<{ times?: TimeEntry[]; features?: Features; ghost?: GhostLap }>(
+    const board = await request<BoardPayload>(
       `/api/times?map=${encodeURIComponent(boardMap)}`, 'GET',
     );
     if (board.status === 0 || board.status >= 500) offline = true;
@@ -302,7 +313,7 @@ export const account = {
     const effMs = ms - (meta?.driftBonusMs ?? 0);
     const previousBest = this.times.find((t) => t.username === name)?.ms;
     const proof = meta?.proof ?? undefined;
-    const r = await request<{ times?: TimeEntry[]; error?: string; reason?: string; bests?: Record<string, number> }>(
+    const r = await request<SavedLapPayload>(
       '/api/times', 'POST', { ms, trace, map: lapMap, car: meta?.car, variant: meta?.variant, proof },
     );
     if (!r.ok) {
@@ -317,11 +328,18 @@ export const account = {
       return { ok: false, error: `LAP NOT SAVED · ${reason.toUpperCase()}` };
     }
     const times = r.body?.times ?? [];
-    this.map = lapMap;
-    this.times = times;
-    this.bests = r.body?.bests ?? this.bests;
+    this.applySavedLap(lapMap, r.body);
     const mine = times.find((t) => t.username === name && t.ms === effMs);
     return { ok: true, rank: mine?.rank, improved: previousBest === undefined || effMs < previousBest };
+  },
+
+  applySavedLap(map: string, board?: SavedLapPayload): void {
+    if (!board) return;
+    this.bests = board.bests ?? this.bests;
+    if (map !== this.map) return;
+    this.times = board.times ?? this.times;
+    this.features = board.features ?? this.features;
+    this.ghost = board.ghost ?? null;
   },
 
   /** Send the laps that never got an answer. Returns how many landed. */
@@ -332,13 +350,10 @@ export const account = {
     const answered: PendingLap[] = [];   // laps this flush got a verdict for
     let landed = 0;
     for (const lap of list) {
-      const r = await request<{ times?: TimeEntry[]; bests?: Record<string, number> }>('/api/times', 'POST', lap);
+      const r = await request<SavedLapPayload>('/api/times', 'POST', lap);
       if (r.ok) {
         landed++;
-        this.bests = r.body?.bests ?? this.bests;
-        // the response carries the board for the lap's own map: only take it
-        // when that is the board on screen
-        if (lap.map === this.map) this.times = r.body?.times ?? this.times;
+        this.applySavedLap(lap.map, r.body);
         answered.push(lap);
         continue;
       }

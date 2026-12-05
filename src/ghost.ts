@@ -14,8 +14,10 @@
    the HUD can say whether the record was power-assisted. */
 
 import * as THREE from 'three';
-import { buildCarModel, CAR_VARIANTS } from './carModel';
+import { buildCarModel, CAR_NAMES, CAR_VARIANTS } from './carModel';
 import type { GhostLap } from './account';
+import { GhostFx } from './ghostFx';
+import { CAR_POWERS } from './powers';
 
 export interface GhostSample { x: number; z: number; heading: number }
 
@@ -71,14 +73,17 @@ export function sampleGhost(trace: TraceLike, tMs: number, tangentAt?: TangentAt
     return { x: pts[0].x, z: pts[0].z, heading: tangentAt?.(pts[0].x, pts[0].z) ?? 0 };
   }
   const first = pts[0];
-  if (tMs <= first.t) {
+  if (tMs < first.t) {
     return { x: first.x, z: first.z, heading: headingFor(pts[0], pts[1], 0, pts[0], tangentAt) };
   }
 
   for (let i = 1; i < pts.length; i++) {
     const b = pts[i];
-    if (tMs > b.t) continue;
+    if (tMs >= b.t) continue;
     const a = pts[i - 1];
+    if (b.e === 'blink') {
+      return { x: a.x, z: a.z, heading: headingFor(pts[i - 2] ?? a, a, 1, a, tangentAt) };
+    }
     const span = b.t - a.t;
     const k = span > 0 ? (tMs - a.t) / span : 1;   // the line is monotone in t
     const x = a.x + (b.x - a.x) * k;
@@ -122,4 +127,83 @@ export function buildGhostModel(variant = 0): THREE.Group {
     m.depthWrite = false;
   }
   return ghost;
+}
+
+function disposeGhost(model: THREE.Group) {
+  model.removeFromParent();
+  const resources = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture | THREE.PointLight>();
+  model.traverse((node) => {
+    if (node instanceof THREE.PointLight) resources.add(node);
+    if (!(node instanceof THREE.Mesh)) return;
+    resources.add(node.geometry);
+    const materials = Array.isArray(node.material) ? node.material : [node.material];
+    for (const material of materials) {
+      resources.add(material);
+      if (material.map) resources.add(material.map);
+    }
+  });
+  for (const resource of resources) resource.dispose();
+}
+
+export class GhostReplay {
+  private scene: THREE.Scene;
+  private rig: { model: THREE.Group; fx: GhostFx; variant: number } | null = null;
+  private record: GhostLap | null = null;
+  private events: ReturnType<typeof ghostEvents> = [];
+  private lastTime = -Infinity;
+  private eventsSeen = 0;
+  private burst = 0;
+
+  constructor(scene: THREE.Scene) {
+    this.scene = scene;
+  }
+
+  get model() { return this.rig?.model ?? null; }
+
+  resetEffects() {
+    this.eventsSeen = 0;
+    this.burst = 0;
+  }
+
+  update(lap: GhostLap | null, tMs: number, dt: number, tangentAt?: TangentAt,
+    groundAt?: (x: number, z: number, heading: number) => number) {
+    if (!lap) {
+      if (this.rig) this.rig.model.visible = false;
+      this.burst = Math.max(0, this.burst - dt);
+      return;
+    }
+    const variant = typeof lap.variant === 'number' && Number.isInteger(lap.variant)
+      && lap.variant >= 0 && lap.variant < CAR_VARIANTS
+      ? lap.variant : Math.max(0, CAR_NAMES.indexOf(lap.car ?? ''));
+    if (this.rig?.variant !== variant) {
+      if (this.rig) disposeGhost(this.rig.model);
+      const model = buildGhostModel(variant);
+      this.rig = { model, fx: new GhostFx(model, variant), variant };
+      this.scene.add(model);
+    }
+    if (lap !== this.record) {
+      this.record = lap;
+      this.events = ghostEvents(lap.trace);
+      this.resetEffects();
+    } else if (tMs < this.lastTime) {
+      this.resetEffects();
+    }
+    this.lastTime = tMs;
+
+    const { model, fx } = this.rig;
+    const sample = sampleGhost(lap.trace, tMs, tangentAt);
+    model.visible = sample !== null;
+    if (sample) {
+      const { x, z, heading } = sample;
+      model.position.set(x, groundAt?.(x, z, heading) ?? 0, z);
+      model.rotation.y = heading;
+    }
+    const hold = (CAR_POWERS[variant]?.duration ?? 0) * 1000;
+    const on = this.events.some((ev) => tMs >= ev.t && tMs < ev.t + (ev.e === 'blink' ? 500 : hold));
+    const passed = this.events.filter((ev) => ev.t <= tMs).length;
+    if (passed > this.eventsSeen) this.burst = 0.38;
+    this.eventsSeen = passed;
+    fx.update(dt, on, this.burst);
+    this.burst = Math.max(0, this.burst - dt);
+  }
 }
