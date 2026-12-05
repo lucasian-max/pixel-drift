@@ -143,7 +143,7 @@ test('HTTP and WS integrate room tickets, bearer accounts, origins and the live 
     const { mapId: map, ms, trace } = JSON.parse(
       readFileSync(new URL('./fixtures/rejections/clean-lap.json', import.meta.url), 'utf8'),
     );
-    const saved = await post('/api/times', { map, ms, trace, car: 'GROUP B', variant: 1 }, auth.body.token);
+    const saved = await post('/api/times', { map, layout: trackLayoutIds()[map], ms, trace, car: 'GROUP B', variant: 1 }, auth.body.token);
     assert.equal(saved.status, 200);
     assert.equal(saved.body.times[0].rank, 1);
     assert.equal(saved.body.ghost.variant, 1);

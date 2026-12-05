@@ -849,7 +849,7 @@ async function boot() {
   /* honest lap floors: track metres (server/track-data.json) at the validator's
      top speed of 72 u/s, minus the same 0.85 mercy as the circuit gate. Any
      stored best below them predates the gate and is ignored on load */
-  const LAP_FLOOR: Record<string, number> = { coast: 4230, alpine: 5000, sakura: 5490, mesa: 4740, interlagos: 18790 };
+  const LAP_FLOOR: Record<string, number> = { coast: 5070, alpine: 5000, sakura: 5490, mesa: 4740, interlagos: 18790 };
   const localBest = (map: string) => {
     try {
       return readLocalBest(localStorage, map, clientLayouts[map], LAP_FLOOR[map] ?? 0);

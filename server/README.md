@@ -86,7 +86,7 @@ determined reverse engineering.
 whenever a circuit layout changes, or the server will validate against the
 old line. Serialize each sample as `[+x.toFixed(2), +z.toFixed(2)]` so the
 game and validator hash identical coordinates. Current lengths: Coast
-358.2 m, Frostbite 424.1 m, Sakura 410.0 m.
+429.5 m, Frostbite 424.1 m, Sakura 410.0 m.
 
 Leaderboard entries, personal bests and ghosts are scoped to a layout ID
 derived from the road width, start pose and sampled centreline (which also
