@@ -1,6 +1,7 @@
 import type { Car } from './car';
 import type { TimeEntry, User } from './account';
 import { CAR_POWERS, powerColour } from './powers';
+import { GaragePowerClips } from './garageClips';
 /* the map cards draw every circuit's shape, not just the one you are on: the
    control polygons are the only thing this needs, and they are already loaded */
 import { MAPS } from './world';
@@ -276,9 +277,7 @@ export class PixelUI {
   /** each circuit's outline, normalised, built once for the map cards */
   private outlines = new Map<string, { pts: Float32Array; ext: number; dot: boolean }>();
 
-  /** The live 3D power preview's window, in canvas pixels. Main renders into
-      the game canvas beneath this one, so no DOM card can cover a modal. */
-  demoWindow: { x: number; y: number; w: number; h: number } | null = null;
+  private readonly garageClips = new GaragePowerClips();
 
   /** the garage band's top edge in canvas pixels, or 0 when no band is up.
       src/main.ts centres the studio shot in the space above it, so the car is
@@ -461,6 +460,8 @@ export class PixelUI {
   }
 
   draw(state: UiState, time: number) {
+    this.garageClips.select(state.garage && !state.started && !state.powerInfo && !state.adminPanel
+      ? state.car.variant : null);
     this.paint(state, time);
     this.audit();
   }
@@ -470,7 +471,6 @@ export class PixelUI {
   private paint(state: UiState, time: number) {
     const c = this.ctx;
     this.now = time;
-    this.demoWindow = null;
     this.garageBandTop = 0;
     c.clearRect(0, 0, this.w, this.h);
     c.imageSmoothingEnabled = false;
@@ -510,7 +510,6 @@ export class PixelUI {
       if (state.garage) this.drawGarage(state);
       else this.drawTitle(time, state);
       this.drawWipe(time);
-      // The 3D preview is below this canvas, so the wipe covers it naturally.
       return;
     }
     this.buttons.length = 0;
@@ -1039,7 +1038,7 @@ export class PixelUI {
     /* The band is a spec sheet now, in three cells that each own their space:
        the ratings column on the left, the car's name over its arrows across the
        top, and the power plate — name in display type, the effect in a driver's
-       words, a live demo of it running — on the right, under the rule.
+       words, a gameplay video of it running — on the right, under the rule.
 
        POWER INFO and BACK left the band completely. They were the two chips
        sitting in its corner, and at narrow widths the POWER INFO lettering ran
@@ -1130,7 +1129,11 @@ export class PixelUI {
 
     pxRect(c, dx, dy, dw, dh, '#292e36');
     pxBorder(c, dx, dy, dw, dh, accent + '66');
-    if (!state.powerInfo) c.clearRect(dx + 1, dy + 1, dw - 2, dh - 2);
+    if (!state.powerInfo) {
+      const status = this.garageClips.draw(c, { x: dx + 1, y: dy + 1, w: dw - 2, h: dh - 2 });
+      if (status) this.text(status, dx + dw / 2, dy + dh / 2 - 4,
+        { size: 8, color: CREAM, align: 'center' });
+    }
 
     // ratings under the rule: ten hard segments per axis so 6 and 7 read apart
     if (ratings) {
@@ -1175,8 +1178,6 @@ export class PixelUI {
         { size: 8, color: CREAM, align: 'center', weight: on ? 700 : 400 });
     });
     if (state.powerInfo) this.drawPowerInfo(state);
-    // POWER INFO owns the screen until dismissed.
-    this.demoWindow = state.powerInfo ? null : { x: dx + 1, y: dy + 1, w: dw - 2, h: dh - 2 };
     this.hoverId = this.hitIdAt(this.hx, this.hy);
   }
 

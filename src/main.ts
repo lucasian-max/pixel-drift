@@ -9,7 +9,6 @@ import { buildWorld, MAPS } from './world';
 import { createWormAimRing } from './wormFx';
 import { Music, trackForMap } from './music';
 import { Car } from './car';
-import { GaragePowerClips } from './garageClips';
 import { CAR_NAMES } from './carModel';
 import { carStatRows } from './carStats';
 import { CAR_POWERS, powerColour } from './powers';
@@ -543,7 +542,6 @@ async function boot() {
   addEventListener('resize', () => { resize(); ui.resize(); });
   resize();
   const ui = new PixelUI(uiCanvas, world.minimapPath, world.start);
-  const garageClips = new GaragePowerClips(uiCanvas);
   /* the constructor's resize cleared the boot curtain: repaint the field at its
      new size and arm the reveal — the first frame opens the chequers off the
      finished world */
@@ -1871,8 +1869,6 @@ async function boot() {
       powerDuration: car.power.duration,
       powerCooldown: car.power.cooldown,
     }, now);
-    // Real gameplay video, underneath the UI's modals and transition wipes.
-    garageClips.place(ui.demoWindow, car.variant);
     garageBandTop = ui.garageBandTop;
     /* off the map the car is silent too: no idle murmur under the title, the
        same silent treatment a pause gets */

@@ -2,49 +2,33 @@ import { assetPath } from './assets';
 
 type WindowRect = { x: number; y: number; w: number; h: number };
 
-/** Real, muted gameplay films, below the UI canvas rather than over its modals.
+/** Real, muted gameplay films, composited into the UI rather than DOM overlays.
  * Regenerate with scripts/record-power-clips.mjs when cars or powers change. */
 export class GaragePowerClips {
   private readonly sources = ['pearl-drift-defined', 'thunderclap-defined', 'tunnel-defined']
     .map(name => new URL(assetPath(`/clips/${name}.webm`), location.href).href);
-  private readonly panel = document.createElement('div');
   private readonly video = document.createElement('video');
-  private readonly status = document.createElement('span');
+  private readonly poster = new Image();
   private selected = -1;
   private fallback = false;
   private active = false;
-  private readonly canvas: HTMLCanvasElement;
+  private failed = false;
 
-  constructor(canvas: HTMLCanvasElement) {
-    this.canvas = canvas;
-    this.panel.id = 'garage-power-clip';
-    this.panel.setAttribute('aria-hidden', 'true');
-    this.panel.style.cssText = 'position:fixed;display:none;overflow:hidden;pointer-events:none;' +
-      'z-index:1;background:#292e36 center/cover no-repeat;color:#f2eee1;';
-    this.video.id = 'garage-power-video';
+  constructor() {
+    // Keep the decoder off-DOM: direct video overlays can punch an inverted
+    // rectangle through a WebGL canvas on software compositors.
     this.video.muted = this.video.defaultMuted = true;
     this.video.autoplay = this.video.loop = this.video.playsInline = true;
     this.video.disablePictureInPicture = true;
     this.video.preload = 'auto';
-    this.video.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;';
-    this.status.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;' +
-      'font-family:Silkscreen,monospace;';
-    this.video.addEventListener('loadeddata', () => {
-      if (this.video.currentSrc !== this.source()) return;
-      this.video.style.visibility = 'visible';
-      this.status.textContent = '';
-    });
     this.video.addEventListener('error', () => {
-      this.video.style.visibility = 'hidden';
       if (!this.fallback) {
         this.fallback = true;
         this.video.src = this.source();
         this.video.load();
         this.play();
-      } else this.status.textContent = 'VIDEO UNAVAILABLE';
+      } else this.failed = true;
     });
-    this.panel.append(this.video, this.status);
-    document.body.append(this.panel);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.video.pause();
       else if (this.active) this.play();
@@ -63,33 +47,39 @@ export class GaragePowerClips {
     return this.fallback ? this.sources[this.selected].replace(/\.webm$/, '.mp4') : this.sources[this.selected];
   }
 
-  place(rect: WindowRect | null, variant: number) {
-    if (!rect) {
+  select(variant: number | null) {
+    if (variant === null) {
       if (this.active) this.video.pause();
       this.active = false;
-      this.panel.style.display = 'none';
       return;
     }
     const wasActive = this.active;
     this.active = true;
-    const box = this.canvas.getBoundingClientRect();
-    const sx = box.width / this.canvas.width, sy = box.height / this.canvas.height;
-    Object.assign(this.panel.style, {
-      left: `${box.left + rect.x * sx}px`, top: `${box.top + rect.y * sy}px`,
-      width: `${rect.w * sx}px`, height: `${rect.h * sy}px`,
-      fontSize: `${8 * sy}px`, display: 'block',
-    });
     const ci = ((variant % this.sources.length) + this.sources.length) % this.sources.length;
     if (ci !== this.selected) {
       this.selected = ci;
       this.fallback = !this.video.canPlayType('video/webm; codecs="vp9"');
-      this.video.style.visibility = 'hidden';
-      this.status.textContent = 'LOADING VIDEO';
-      this.video.poster = this.sources[ci].replace(/\.webm$/, '.jpg');
-      this.panel.style.backgroundImage = `url("${this.video.poster}")`;
+      this.failed = false;
+      this.poster.src = this.sources[ci].replace(/\.webm$/, '.jpg');
       this.video.src = this.source();
       this.video.load();
       this.play();
     } else if (!wasActive) this.play();
+  }
+
+  /** A video frame, not a live simulation or hand-drawn animation. The UI's
+   * own canvas supplies scaling, modal layering and checker wipes. */
+  draw(c: CanvasRenderingContext2D, rect: WindowRect): string {
+    const ready = this.video.readyState >= 2 && this.video.currentSrc === this.source();
+    const posterReady = this.poster.complete && this.poster.naturalWidth > 0;
+    if (ready || posterReady) {
+      const image = ready ? this.video : this.poster;
+      const sw = ready ? this.video.videoWidth : this.poster.naturalWidth;
+      const sh = ready ? this.video.videoHeight : this.poster.naturalHeight;
+      const scale = Math.max(rect.w / sw, rect.h / sh);
+      const cw = rect.w / scale, ch = rect.h / scale;
+      c.drawImage(image, (sw - cw) / 2, (sh - ch) / 2, cw, ch, rect.x, rect.y, rect.w, rect.h);
+    }
+    return ready ? '' : this.failed ? 'VIDEO UNAVAILABLE' : 'LOADING VIDEO';
   }
 }
