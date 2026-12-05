@@ -104,9 +104,20 @@ For Mirage Mesa's earlier gate move along the same road, untagged records
 with both endpoints within 7 m of the former gate are treated as historical.
 Records without that trace evidence use the frozen Mesa baseline.
 
+If a pre-versioning best is archived, the store can recover a slower,
+accepted lap for the current layout from the retained lap journal. A
+recovered best without a trace is ranked but has no ghost. Mesa journal
+entries need positive evidence of the moved gate: the old journal normally
+did not store traces, so those ambiguous laps cannot be recovered safely.
+
 Browser bests and recorded runs are also scoped to the current layout.
 Local bests and recordings from older layouts stay stored, but aren't shown
 as current bests or included in current-layout run exports/uploads.
+On Frostbite, Sakura and Mesa, untagged recordings appear in current exports
+only when the endpoints of a complete lap distinguish the layouts. All
+untagged recordings require this evidence for upload; a recording timestamp
+is not enough because a stale tab can still run the older layout. Successfully
+uploaded untagged recordings keep their local copy and are not retried.
 
 Every accepted submission is also appended to the lap history (capped at
 5000) for the data desk. The best entry keeps a downsampled trace for future
