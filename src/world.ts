@@ -2267,6 +2267,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const capHalfWidth = 0.09;
     const tyreHalfDiagonal = defs.tyres.worldW / Math.SQRT2;
     const overlap = 0.06;
+    const colliderRadius = 0.25;
+    const vergeInset = 0.95;
     for (let i = 0; i < track.length - 1; i += stride) {
       const i2 = Math.min(i + stride, track.length - 1) % (track.length - 1);
       for (const side of [-1, 1]) {
@@ -2286,10 +2288,22 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
           const clearance = tyreHalfDiagonal * t.scale + capHalfWidth;
           return (t.x - a.x - dx * along) ** 2 + (t.z - a.z - dz * along) ** 2 < clearance ** 2;
         })) continue;
+        const railLen = len * (1 + 2 * overlap);
         pieces.push({
           x: (a.x + b.x) / 2, z: (a.z + b.z) / 2,
-          rot: Math.atan2(dx, dz), len: len * (1 + 2 * overlap),
+          rot: Math.atan2(dx, dz), len: railLen,
         });
+        // Keep the car's collision circle out of the driving lane. Subdivide
+        // long rails so the smaller verge circles still cover their full span.
+        const count = Math.ceil(railLen / 3.6);
+        for (let j = 0; j < count; j++) {
+          const along = ((j + 0.5) / count) * (1 + 2 * overlap) - overlap;
+          colliders.push({
+            x: a.x + dx * along + (dz / len) * side * vergeInset,
+            z: a.z + dz * along - (dx / len) * side * vergeInset,
+            r: colliderRadius,
+          });
+        }
       }
     }
     const railGeo = new THREE.BoxGeometry(0.12, 0.46, 1);
@@ -2306,7 +2320,6 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       dummy.position.y = 0.66;
       dummy.updateMatrix();
       caps.setMatrixAt(i, dummy.matrix);
-      colliders.push({ x: p.x, z: p.z, r: 0.8 });
     });
     rails.instanceMatrix.needsUpdate = true;
     caps.instanceMatrix.needsUpdate = true;
