@@ -29,6 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { layoutId } from '../src/layout-id.mjs';
+import { LAP_GATE_RADIUS } from '../src/layout-cutover.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TRACK_FILE = path.join(here, 'track-data.json');
@@ -60,7 +61,7 @@ const SAME_POINT = 2;        // metres; samples this close count as "stuck"
 const ROLL_LIMIT = (MAX_SPEED * 200) / 1000; // 14.4 metres
 
 const MAX_OFF_TRACK = 14;    // metres beyond the road edge
-const START_SLACK = 35;      // metres from the start/finish line
+const START_SLACK = LAP_GATE_RADIUS;
 const MIN_LENGTH_RATIO = 0.85; // shortest believable lap vs centreline
 const MAX_LENGTH_RATIO = 2.0;  // drifting/spinning leeway
 // share of the centreline a lap may leave unpassed: a wide line or one

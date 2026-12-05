@@ -77,6 +77,23 @@ test('a lap is judged against the circuit the room is racing on', () => {
   assert.equal(s.ws.frames.at(-1).best.ms, 20000);
 });
 
+test('Mirage Mesa laps accept the widened corridor without allowing sustained departures', () => {
+  const { x, z, heading: h } = DATA.mesa.start;
+  for (const [offset, reason] of [[6, ''], [6.3, 'off_track']]) {
+    const s = setup('mesa');
+    start(s);
+    for (let i = 0; i < 5; i++) {
+      s.advance(200);
+      s.rooms.message(s.room, s.c, {
+        t: 'state', x: x + Math.cos(h) * offset, z: z - Math.sin(h) * offset, h, sp: 0,
+      });
+    }
+    lap(s);
+    assert.equal(s.ws.frames.at(-1).reason, reason, `${offset} m from the Mesa centerline`);
+    assert.equal(s.ws.frames.at(-1).valid, !reason);
+  }
+});
+
 test('a room moves circuit between races, and every racer hears it', () => {
   const s = setup();
   const other = s.rooms.join(new Socket(), s.room);
