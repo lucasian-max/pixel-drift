@@ -457,9 +457,9 @@ export const MAPS: MapDef[] = [
         { near: [-10, 34], metres: 54, side: -1, offset: 7.5, step: 8, palm: true },
       ],
       groves: [
-        { x: -12, z: 0, r: 3.6, n: 10, palm: true },
-        { x: -20, z: -4, r: 1.8, n: 5, palm: true },
-        { x: -19, z: 4.6, r: 2.3, n: 5, palm: true },
+        { x: -12.4, z: -3.2, r: 0.22, n: 1, palm: true },
+        { x: -10.8, z: -0.5, r: 0.22, n: 1, palm: true },
+        { x: -14.4, z: 4.5, r: 0.22, n: 1, palm: true },
       ],
       beds: [
         { x: -38, z: -44, r: 5, n: 6, scale: 1.7 },
