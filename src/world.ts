@@ -431,12 +431,13 @@ export const MAPS: MapDef[] = [
     props: { trees: 170, rocks: 76, buildings: 0, lampStride: 52, rockScale: 1.4 },
     town: [],
     sky: '#e8c49a',
-    lake: { x: -18, z: 0, rx: 5.1, rz: 3.6 },
-    shoreReeds: true,
     rockArch: { near: [-25, -32.4] },
     mesas: [
       { x: -63.8, z: -17, r: 4.8, h: 5.7, rot: 0.3 },  // west carousel
       { x: 35, z: 0, r: 3.8, h: 4.8, rot: -0.4 },     // east hairpin pocket
+      { x: -19, z: 0, r: 1.45, h: 5.4, rot: 0.2 },   // middle hairpin spires
+      { x: -15.1, z: 1, r: 1.15, h: 4.3, rot: -0.5 },
+      { x: -16.4, z: -2.2, r: 0.85, h: 3.4, rot: 0.7 },
     ],
     cacti: [
       { x: -62.6, z: 1, rot: 0.4, scale: 1.15 },
@@ -456,11 +457,7 @@ export const MAPS: MapDef[] = [
       rows: [
         { near: [-10, 34], metres: 54, side: -1, offset: 7.5, step: 8, palm: true },
       ],
-      groves: [
-        { x: -12.4, z: -3.2, r: 0.22, n: 1, palm: true },
-        { x: -10.8, z: -0.5, r: 0.22, n: 1, palm: true },
-        { x: -14.4, z: 4.5, r: 0.22, n: 1, palm: true },
-      ],
+      groves: [],
       beds: [
         { x: -38, z: -44, r: 5, n: 6, scale: 1.7 },
         { x: 47, z: 0, r: 6, n: 7, scale: 1.5 },

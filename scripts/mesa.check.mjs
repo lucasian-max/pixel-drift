@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { Raycaster, Scene, Vector3 } from 'three';
+import { Matrix4, Raycaster, Scene, Vector3 } from 'three';
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -23,7 +23,7 @@ globalThis.document = {
   createElementNS: () => ({
     addEventListener(type, fn) { if (type === 'load') this.load = fn; },
     removeEventListener: noop,
-    set src(_) { queueMicrotask(() => this.load()); },
+    set src(url) { this.url = url; queueMicrotask(() => this.load()); },
   }),
 };
 globalThis.requestAnimationFrame = queueMicrotask;
@@ -38,16 +38,18 @@ const fromTrack = (x, z) => Math.min(...track.map((p) => Math.hypot(x - p.x, z -
 test('Mirage Mesa landmarks frame the road without spilling into its runoff', () => {
   assert.equal(world.roadHalf, 3.7);
   const runoff = world.roadHalf + 1.5;
-  for (const { x, z } of [...map.mesas, ...map.cacti]) {
+  const spires = map.mesas.filter(({ x, z }) => Math.hypot(x + 18, z) < 5);
+  const buttes = map.mesas.filter((mesa) => !spires.includes(mesa));
+  for (const { x, z } of [...buttes, ...map.cacti]) {
     const gap = fromTrack(x, z) - world.roadHalf;
     assert.ok(gap >= 7 && gap <= 11, `landmark at (${x}, ${z}): ${gap.toFixed(2)} m from road`);
   }
-  const { x, z, rx, rz } = map.lake;
-  for (let i = 0; i < 72; i++) {
-    const angle = i * Math.PI / 36;
-    const u = rx * Math.cos(angle), v = rz * Math.sin(angle);
-    assert.ok(fromTrack(x + u * Math.cos(0.35) - v * Math.sin(0.35),
-      z + u * Math.sin(0.35) + v * Math.cos(0.35)) > runoff, 'oasis must clear the runoff');
+  assert.equal(map.lake, undefined);
+  assert.equal(map.dressing.groves.length, 0);
+  assert.ok(spires.length >= 3, 'middle hairpin must have a cluster of sandstone spires');
+  for (const { x, z, r } of spires) {
+    assert.ok(fromTrack(x, z) - r * 1.22 - CAR_COLLISION_RADIUS >= runoff,
+      'spire colliders must clear the runoff');
   }
   const arch = world.group.getObjectByName('rockArch');
   assert.ok(arch);
@@ -68,6 +70,26 @@ test('Mirage Mesa landmarks frame the road without spilling into its runoff', ()
   for (const { x, z, r } of feet) {
     const clearance = fromTrack(x, z) - r - CAR_COLLISION_RADIUS;
     assert.ok(clearance >= runoff, `arch foot leaves only ${clearance.toFixed(2)} m of runoff clearance`);
+  }
+});
+
+test('Mirage Mesa sandstone sprites and their collisions clear the runoff', () => {
+  let rocks;
+  world.group.traverse((mesh) => {
+    if (mesh.isInstancedMesh && mesh.material.map?.image?.url?.includes('/sprites/rock-mesa.png')) rocks = mesh;
+  });
+  assert.ok(rocks?.count > 0, 'Mesa must render its sandstone sprites');
+  const matrix = new Matrix4();
+  const center = new Vector3();
+  const scale = new Vector3();
+  for (let i = 0; i < rocks.count; i++) {
+    rocks.getMatrixAt(i, matrix);
+    center.setFromMatrixPosition(matrix);
+    scale.setFromMatrixScale(matrix);
+    const distance = fromTrack(center.x, center.z);
+    assert.ok(distance - Math.hypot(scale.x, scale.z) / 2 >= world.roadHalf + 1.5);
+    const collider = world.colliders.find(({ x, z }) => Math.hypot(x - center.x, z - center.z) < 0.001);
+    assert.ok(collider && distance - collider.r - CAR_COLLISION_RADIUS >= world.roadHalf + 1.5);
   }
 });
 
