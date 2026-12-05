@@ -1,6 +1,7 @@
 import type { Car } from './car';
 import type { TimeEntry, User } from './account';
 import { CAR_POWERS, powerColour } from './powers';
+import { GaragePowerClips } from './garageClips';
 /* the map cards draw every circuit's shape, not just the one you are on: the
    control polygons are the only thing this needs, and they are already loaded */
 import { MAPS } from './world';
@@ -276,10 +277,7 @@ export class PixelUI {
   /** each circuit's outline, normalised, built once for the map cards */
   private outlines = new Map<string, { pts: Float32Array; ext: number; dot: boolean }>();
 
-  /** the garage's power-demo window, in canvas pixels, or null when no demo is
-      on screen. src/main.ts parks the power clip over exactly this rect, so the
-      film and the animation it falls back to cover the same ground. */
-  demoWindow: { x: number; y: number; w: number; h: number } | null = null;
+  private readonly garageClips = new GaragePowerClips();
 
   /** the garage band's top edge in canvas pixels, or 0 when no band is up.
       src/main.ts centres the studio shot in the space above it, so the car is
@@ -462,6 +460,8 @@ export class PixelUI {
   }
 
   draw(state: UiState, time: number) {
+    this.garageClips.select(state.garage && !state.started && !state.powerInfo && !state.adminPanel
+      ? state.car.variant : null);
     this.paint(state, time);
     this.audit();
   }
@@ -471,7 +471,6 @@ export class PixelUI {
   private paint(state: UiState, time: number) {
     const c = this.ctx;
     this.now = time;
-    this.demoWindow = null;
     this.garageBandTop = 0;
     c.clearRect(0, 0, this.w, this.h);
     c.imageSmoothingEnabled = false;
@@ -511,8 +510,6 @@ export class PixelUI {
       if (state.garage) this.drawGarage(state);
       else this.drawTitle(time, state);
       this.drawWipe(time);
-      /* a clip over the demo window would sit on top of the wipe's chequers */
-      if (this.wipeAt >= 0) this.demoWindow = null;
       return;
     }
     this.buttons.length = 0;
@@ -1041,7 +1038,7 @@ export class PixelUI {
     /* The band is a spec sheet now, in three cells that each own their space:
        the ratings column on the left, the car's name over its arrows across the
        top, and the power plate — name in display type, the effect in a driver's
-       words, a live demo of it running — on the right, under the rule.
+       words, a gameplay video of it running — on the right, under the rule.
 
        POWER INFO and BACK left the band completely. They were the two chips
        sitting in its corner, and at narrow widths the POWER INFO lettering ran
@@ -1130,7 +1127,13 @@ export class PixelUI {
       this.text(l, tx, py + 30 + i * 10, { size: 8, color: CREAM });
     });
 
-    this.drawPowerDemo(ci, dx, dy, dw, dh, accent);
+    pxRect(c, dx, dy, dw, dh, '#292e36');
+    pxBorder(c, dx, dy, dw, dh, accent + '66');
+    if (!state.powerInfo) {
+      const status = this.garageClips.draw(c, { x: dx + 1, y: dy + 1, w: dw - 2, h: dh - 2 });
+      if (status) this.text(status, dx + dw / 2, dy + dh / 2 - 4,
+        { size: 8, color: CREAM, align: 'center' });
+    }
 
     // ratings under the rule: ten hard segments per axis so 6 and 7 read apart
     if (ratings) {
@@ -1175,9 +1178,6 @@ export class PixelUI {
         { size: 8, color: CREAM, align: 'center', weight: on ? 700 : 400 });
     });
     if (state.powerInfo) this.drawPowerInfo(state);
-    /* POWER INFO dims the screen and drops a card across the band, so the clip
-       steps aside for as long as it is up */
-    this.demoWindow = state.powerInfo ? null : { x: dx + 1, y: dy + 1, w: dw - 2, h: dh - 2 };
     this.hoverId = this.hitIdAt(this.hx, this.hy);
   }
 
@@ -1222,161 +1222,6 @@ export class PixelUI {
     return parts;   // narrower than every form: one key per line, still all of them
   }
 
-  /** The plate's live demo: a strip of road, the car, and the power doing what
-      the plate says it does. Stepped at ten cells a second off the draw clock,
-      every position a whole pixel — animation cells, never an alpha fade. The
-      window is a mid grey on purpose: the car's glass and tyres are near-black
-      and its body is cream, so both read only against something between them. */
-  private drawPowerDemo(ci: number, x: number, y: number, w: number, h: number, accent: string) {
-    const c = this.ctx;
-    pxRect(c, x, y, w, h, '#363943');
-    pxBorder(c, x, y, w, h, accent + '66');
-
-    /* the window is a window: the launch's speed lines start behind the car and
-       would otherwise print straight onto the plate at the start of its run */
-    c.save();
-    c.beginPath();
-    c.rect(x + 1, y + 1, w - 2, h - 2);
-    c.clip();
-
-    /* each power gets the loop its action needs, so no demo ever parks at the
-       end of its own film: ten cells a second, always a whole count of them */
-    const loop = [2.4, 2.4, 2.0][ci] ?? 2.4;
-    const cells = Math.round(loop * 10);
-    const f = Math.floor(((this.now % loop) / loop) * cells);
-    const ground = y + h - 12;
-    const gx = x + 6;
-    const gw = w - 12;
-
-    // the road: one hard edge, then a run of kerb cells
-    c.fillStyle = 'rgba(20,22,26,0.55)';
-    c.fillRect(gx, ground, gw, 9);
-    c.fillStyle = 'rgba(242,238,225,0.55)';
-    c.fillRect(gx, ground, gw, 1);
-    c.fillStyle = 'rgba(242,238,225,0.10)';
-    for (let i = 0; i < gw; i += 8) c.fillRect(gx + i, ground + 4, 4, 1);
-
-    const drawCar = (at: number, gy: number, o: { slant?: number; keep?: (i: number) => boolean } = {}) => {
-      const slant = o.slant ?? 0;
-      // the demo car wears the car on the turntable's own paint
-      const body = ['#f1e4bc', '#e8b02c', '#ead5a6'][ci] ?? '#f1e4bc';
-      const stripe = ci === 0 ? accent : '#f2eee1';
-      const put = (rx: number, ry: number, rw: number, rh: number, col: string) => {
-        c.fillStyle = col;
-        if (!o.keep) { c.fillRect(rx, ry, rw, rh); return; }
-        for (let i = 0; i < rw; i++) if (o.keep(rx + i)) c.fillRect(rx + i, ry, 1, rh);
-      };
-      // wheels first, so the body covers the top of them: rounded, so they read
-      // as wheels and not as squares at this size
-      const wheel = (wx: number) => {
-        put(wx + 1, gy - 13, 9, 13, '#0e1013');
-        put(wx, gy - 12, 11, 11, '#0e1013');
-        put(wx + 3, gy - 9, 5, 5, '#c49a2c');
-      };
-      wheel(at + 5);
-      wheel(at + 41);
-      put(at, gy - 18, 58, 10, body);
-      put(at + 2, gy - 20, 54, 2, body);
-      put(at + 14 + slant, gy - 26, 24, 8, '#12141a');
-      put(at + 15 + slant, gy - 26, 22, 1, body);
-      put(at + 1, gy - 14, 56, 1, stripe);
-      put(at + 54, gy - 19, 4, 4, '#f7f2d8');
-      put(at, gy - 16, 2, 4, '#d02a2a');
-    };
-
-    const span = gw - 72;                      // 58px of car, plus air at the kerb
-    const at = (p: number) => gx + 2 + Math.round(p * span);
-
-    if (ci === 0) {
-      /* the slide, then the pay-out: the car leans in and lays two skid marks,
-         and at the exit those marks flash in the power's colour as it steps on */
-      const lean = f >= 3 && f < 16;
-      const p = f < 3 ? 0
-        : f < 15 ? ((f - 3) / 12) * 0.42
-        : f < 17 ? 0.42 + (f - 15) * 0.27
-        : 0.96;
-      const flash = f >= 15 && f < 21;
-      for (let i = 3; i <= Math.min(f, 15); i++) {
-        const q = ((i - 3) / 12) * 0.42;
-        c.fillStyle = flash ? accent : 'rgba(242,238,225,0.50)';
-        c.fillRect(at(q) + 10, ground + 1, 7, 2);
-        c.fillRect(at(q) + 43, ground + 1, 7, 2);
-      }
-      // dust off the locked rear wheel while it slides
-      if (lean && f % 2 === 0) {
-        c.fillStyle = 'rgba(242,238,225,0.45)';
-        c.fillRect(at(p) - 2, ground - 3, 2, 2);
-        c.fillRect(at(p) - 5, ground - 1, 2, 2);
-      }
-      if (f >= 16 && f < 22) {
-        c.fillStyle = accent;
-        c.fillRect(at(p) - 14, ground - 22, 9, 1);
-        c.fillRect(at(p) - 11, ground - 17, 6, 1);
-      }
-      drawCar(at(p), ground - (f >= 15 && f < 21 ? 1 : 0), { slant: lean ? 4 : 0 });
-    } else if (ci === 1) {
-      /* the shove: it sits and spits, then it is gone — three speed lines and a
-         bolt over the roof while the launch lasts */
-      const p = f < 6 ? 0 : Math.min(1, (f - 6) / 14);
-      const firing = f >= 6 && f < 21;
-      if (f < 6 && f % 2 === 0) {
-        c.fillStyle = accent;
-        c.fillRect(at(0) - 5, ground - 13, 3, 3);
-        c.fillRect(at(0) - 10, ground - 9, 3, 2);
-      }
-      if (firing) {
-        const len = Math.max(3, 20 - (f - 6));
-        for (let k = 0; k < 3; k++) {
-          c.fillStyle = k === 0 ? accent : 'rgba(242,238,225,0.55)';
-          c.fillRect(at(p) - 10 - k * 6 - len, ground - 9 - k * 5, len, 1);
-        }
-      }
-      drawCar(at(p), ground - (firing ? 1 : 0));
-      if (firing && f % 2 === 0) {
-        c.fillStyle = accent;
-        const bx = at(p) + 6, bt = ground - 34;
-        for (let i = 0; i < 6; i++) c.fillRect(bx + i * 3, bt + (i % 2 === 0 ? 0 : 3), 3, 2);
-      }
-    } else {
-      /* the blink: a post opens where the car will land, the car comes apart
-         into pixels, and the arrival ring flares — two hard radii, no fade */
-      const mx = at(1);
-      const armed = f >= 3 && f < 11;
-      c.fillStyle = armed ? accent : accent + '77';
-      for (let i = 0; i < 4; i++) c.fillRect(mx + 24, ground - 2 - i * 4, 2, 2);
-      this.text('22 M', mx + 56, ground - 32, { size: 8, color: accent, align: 'right' });
-      if (f < 5 || f >= 11) {
-        drawCar(f < 5 ? at(0) : mx, ground);
-      } else if (f < 9) {
-        const keep = f < 7
-          ? (i: number) => (i + f * 3) % 3 !== 0
-          : (i: number) => i % 3 !== 1;
-        drawCar(at(0), ground, { keep });
-        for (let i = 0; i < 6; i++) {
-          c.fillStyle = accent;
-          c.fillRect(at(0) + 2 + ((i * 9 + f * 5) % 50), ground - 8 - ((i * 5 + f * 3) % 20), 2, 1);
-        }
-      }
-      if (f >= 11 && f < 18) {
-        /* the arrival lands on the road, not around the roof: two sparks walk
-           out from under the wheels, and the dust it kicked up rises */
-        const r = f < 13 ? 12 : f < 15 ? 20 : 28;
-        c.fillStyle = f < 13 ? CREAM : accent;
-        c.fillRect(mx + 29 - r, ground, 4, 2);
-        c.fillRect(mx + 29 + r, ground, 4, 2);
-        for (let i = 0; i < 3; i++) {
-          c.fillRect(mx + 10 + i * 18, ground - 4 - (f - 11) * 2, 2, 2);
-        }
-      }
-    }
-
-    // a blinking cell so the window reads as running, not as a picture
-    if (f % 5 < 3) {
-      c.fillStyle = accent;
-      c.fillRect(x + w - 9, y + 5, 3, 3);
-    }
-    c.restore();
-  }
 
   private drawNotice(text: string, y: number) {
     const c = this.ctx;

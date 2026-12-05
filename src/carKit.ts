@@ -108,14 +108,103 @@ export interface WheelMats {
   band?: THREE.Material;
 }
 
+export interface WheelArch {
+  z: number;
+  radius: number;
+  cy: number;
+  /** Leave the centre floor intact; only cut the outboard wheel pockets. */
+  innerX: number;
+}
+
+/** Split a convex polygon at a plane, retaining its winding on both sides. */
+function splitPolygon(poly: THREE.Vector3[], plane: THREE.Plane) {
+  const epsilon = 1e-8;
+  const distances = poly.map(p => plane.distanceToPoint(p));
+  // Previous pockets leave vertices exactly on a shared x-plane. Those vertices
+  // belong to BOTH halves of a crossing polygon, not just the inside half.
+  if (distances.every(d => d <= epsilon)) return { inside: [], outside: poly };
+  if (distances.every(d => d >= -epsilon)) return { inside: poly, outside: [] };
+  const inside: THREE.Vector3[] = [], outside: THREE.Vector3[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const da = distances[i], db = distances[(i + 1) % poly.length];
+    if (da >= -epsilon) inside.push(a);
+    if (da <= epsilon) outside.push(a);
+    if ((da > epsilon && db < -epsilon) || (da < -epsilon && db > epsilon)) {
+      const p = a.clone().lerp(b, da / (da - db));
+      inside.push(p); outside.push(p);
+    }
+  }
+  return { inside, outside };
+}
+
+/** Subtract open-bottom, polygonal wheel pockets from the hull AND its painted panels.
+ * This is done once at construction, not with per-frame renderer clipping planes.
+ */
+function cutArches(source: THREE.BufferGeometry, arches: WheelArch[]) {
+  if (!arches.length) return source;
+  const pockets: THREE.Plane[][] = [];
+  for (const arch of arches) for (const side of [-1, 1]) {
+    const planes = [
+      new THREE.Plane(new THREE.Vector3(side, 0, 0), -arch.innerX),
+      new THREE.Plane(new THREE.Vector3(0, 0, 1), arch.radius - arch.z),
+      new THREE.Plane(new THREE.Vector3(0, 0, -1), arch.radius + arch.z),
+    ];
+    for (let i = 0; i < 12; i++) {
+      const a = (i + 0.5) * Math.PI / 12;
+      planes.push(new THREE.Plane(new THREE.Vector3(0, -Math.sin(a), -Math.cos(a)),
+        arch.radius * Math.cos(Math.PI / 24) + arch.cy * Math.sin(a) + arch.z * Math.cos(a)));
+    }
+    pockets.push(planes);
+  }
+  const input = source.index ? source.toNonIndexed() : source;
+  const position = input.getAttribute('position');
+  const output: number[] = [];
+  const geometry = new THREE.BufferGeometry();
+  const groups = input.groups.length ? input.groups : [{ start: 0, count: position.count, materialIndex: 0 }];
+  for (const group of groups) {
+    const start = output.length / 3;
+    for (let i = group.start; i < group.start + group.count; i += 3) {
+      let fragments = [[0, 1, 2].map(j => new THREE.Vector3().fromBufferAttribute(position, i + j))];
+      for (const planes of pockets) {
+        const kept: THREE.Vector3[][] = [];
+        for (const fragment of fragments) {
+          let remaining = fragment;
+          for (const plane of planes) {
+            const { inside, outside } = splitPolygon(remaining, plane);
+            if (outside.length >= 3) kept.push(outside);
+            remaining = inside;
+            if (remaining.length < 3) break;
+          }
+          // Anything inside every plane lies in the wheel pocket and is discarded.
+        }
+        fragments = kept;
+      }
+      for (const poly of fragments) for (let j = 1; j < poly.length - 1; j++) {
+        const a = poly[0], b = poly[j], c = poly[j + 1];
+        if (new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).lengthSq() < 1e-16) continue;
+        output.push(...a.toArray(), ...b.toArray(), ...c.toArray());
+      }
+    }
+    geometry.addGroup(start, output.length / 3 - start, group.materialIndex);
+  }
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(output, 3));
+  geometry.computeVertexNormals();
+  if (input !== source) input.dispose();
+  source.dispose();
+  return geometry;
+}
+
 /** Body stations straight out of a section table, plus the primitives a livery is built from. */
 export class CarShell {
   readonly car = new THREE.Group();
   readonly brakes: THREE.Mesh[] = [];
   private readonly outer = new THREE.MeshBasicMaterial({ color: 0x050505, side: THREE.BackSide });
   private readonly brakeMat = new THREE.MeshLambertMaterial({ color: 0xd02a2a, emissive: 0x330000 });
+  private readonly arches: WheelArch[];
 
-  constructor() {
+  constructor(arches: WheelArch[] = []) {
+    this.arches = arches;
     this.car.name = 'car';
   }
 
@@ -135,7 +224,7 @@ export class CarShell {
 
   /** Hull mesh, not yet added: the caller names it and outlines it. */
   hull(secs: Section[], mats: THREE.Material[], skirt: Set<number>) {
-    return new THREE.Mesh(loft(secs, j => (skirt.has(j) ? 1 : 0)), mats);
+    return new THREE.Mesh(cutArches(loft(secs, j => (skirt.has(j) ? 1 : 0)), this.arches), mats);
   }
 
   /** Inverted-hull outline scaled about the geometry's bbox centre. */
@@ -186,12 +275,25 @@ export class CarShell {
     return m;
   }
 
+  /** A window divider follows both the vertical glass and its sloping shoulder.
+   * A single sill-to-roof beam would disappear inside the faceted greenhouse.
+   */
+  windowPost(secs: Section[], z: number, side: 1 | -1, width: number, mat: THREE.Material) {
+    const s = bodyAt(secs, z), lift = 0.012;
+    const sill = new THREE.Vector3(side * (s.hw + lift), s.yb, z);
+    const shoulder = new THREE.Vector3(side * (s.hw + lift), s.ys + lift, z);
+    const roof = new THREE.Vector3(side * (s.tw + lift), s.yt + lift, z);
+    this.beam(sill, shoulder, width, mat);
+    this.beam(shoulder, roof, width, mat);
+  }
+
   /** Flat panel on a flank (normal ±x); points are [z, y] in world space. */
   sidePanel(pts: V2[], side: 1 | -1, x: number, mat: THREE.Material) {
     const shape = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(side > 0 ? -z : z, y)));
-    const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat);
-    m.rotation.y = (side * Math.PI) / 2;
-    m.position.x = side * x;
+    const geometry = new THREE.ShapeGeometry(shape);
+    geometry.rotateY((side * Math.PI) / 2);
+    geometry.translate(side * x, 0, 0);
+    const m = new THREE.Mesh(cutArches(geometry, this.arches), mat);
     this.car.add(m);
     return m;
   }
@@ -217,7 +319,7 @@ export class CarShell {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, mat);
+    const m = new THREE.Mesh(cutArches(g, this.arches), mat);
     this.car.add(m);
     return m;
   }
@@ -246,8 +348,8 @@ export class CarShell {
     return m;
   }
 
-  /** Dark half-disc behind a wheel: the arch opening the tyre reads against. Needs a decal material. */
-  archWell(secs: Section[], zc: number, side: 1 | -1, o: { r: number; cy: number; y0: number }, mat: THREE.Material) {
+  /** Recessed inner wheel tub; unlike a black decal it never covers the wheel face. */
+  archWell(secs: Section[], zc: number, side: 1 | -1, o: { r: number; cy: number; y0: number; innerX?: number }, mat: THREE.Material) {
     const pts: V2[] = [[zc - o.r, o.y0]];
     for (let i = 16; i >= 0; i--) {
       const a = (i / 16) * Math.PI;
@@ -257,8 +359,23 @@ export class CarShell {
     const shape = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(side > 0 ? -z : z, y)));
     const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat);
     m.rotation.y = (side * Math.PI) / 2;
-    m.position.x = side * (bodyAt(secs, zc).hw + 0.004);
+    m.position.x = side * (o.innerX ?? 0.70);
     this.car.add(m);
+    // Dark ceiling and fore/aft walls close the cut edge without filling the opening.
+    const wallPositions: number[] = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [za, ya] = pts[i], [zb, yb] = pts[i + 1];
+      const xa = side * bodyAt(secs, za).hw, xb = side * bodyAt(secs, zb).hw;
+      const xi = m.position.x;
+      wallPositions.push(
+        xi, ya, za, xa, ya, za, xb, yb, zb,
+        xi, ya, za, xb, yb, zb, xi, yb, zb,
+      );
+    }
+    const walls = new THREE.BufferGeometry();
+    walls.setAttribute('position', new THREE.Float32BufferAttribute(wallPositions, 3));
+    walls.computeVertexNormals();
+    this.car.add(new THREE.Mesh(walls, mat));
     return m;
   }
 
@@ -275,7 +392,7 @@ export class CarShell {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, mat);
+    const m = new THREE.Mesh(cutArches(g, this.arches), mat);
     this.car.add(m);
     return m;
   }
@@ -308,7 +425,7 @@ export class CarShell {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, mat);
+    const m = new THREE.Mesh(cutArches(geo, this.arches), mat);
     this.car.add(m);
     return m;
   }
