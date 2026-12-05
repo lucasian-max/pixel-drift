@@ -95,6 +95,9 @@ records with a saved trace use the start/finish gates to identify the layout;
 without a decisive trace, they use `SPRITE_FROSTBITE_LAYOUT_CUTOVER`. Set it
 to the actual deployment time in ISO 8601 if that differs from the merge time
 (`2026-12-05T01:44:41Z`, the default).
+For Mirage Mesa's earlier gate move along the same road, untagged records
+with both endpoints within 7 m of the former gate are treated as historical.
+Records without that trace evidence use the frozen Mesa baseline.
 
 Every accepted submission is also appended to the lap history (capped at
 5000) for the data desk. The best entry keeps a downsampled trace for future

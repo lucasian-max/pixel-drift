@@ -21,6 +21,7 @@ import {
 import { validateLap, mapNames } from './anticheat.mjs';
 import { legacyLayoutId } from '../src/layout-id.mjs';
 import { frostbiteTraceLayout } from './frostbite-cutover.mjs';
+import { formerMesaTraceLayout } from './mesa-cutover.mjs';
 import { readProof, checkProof } from './botguard.mjs';
 import { driftDiscount } from './drift.mjs';
 import { saveRun, listRuns, RUN_UPLOAD_LIMIT } from './runs.mjs';
@@ -301,8 +302,9 @@ async function handle(req, res, pathname, embed = false) {
     const body = await readJsonBody(req);
     const map = typeof body.map === 'string' ? body.map : DEFAULT_MAP;
     const layout = store.layoutFor(map);
-    const submittedLayout = body.layout ?? (map === 'alpine' ? frostbiteTraceLayout(body.trace) : undefined)
-      ?? legacyLayoutId(map);
+    const tracedLegacyLayout = map === 'alpine' ? frostbiteTraceLayout
+      : map === 'mesa' ? formerMesaTraceLayout : undefined;
+    const submittedLayout = body.layout ?? tracedLegacyLayout?.(body.trace) ?? legacyLayoutId(map);
     if (layout !== undefined && submittedLayout !== layout) {
       return send(res, 422, { error: 'layout_mismatch', reason: 'track layout changed · reload the game' });
     }

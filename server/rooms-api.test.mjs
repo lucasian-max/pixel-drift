@@ -77,6 +77,11 @@ test('HTTP and WS integrate room tickets, bearer accounts, origins and the live 
   const staleLap = await post('/api/times', { map: 'alpine', layout: legacyLayoutId('alpine') }, auth.body.token);
   assert.equal(staleLap.status, 422);
   assert.equal(staleLap.body.error, 'layout_mismatch');
+  const formerMesa = await post('/api/times', {
+    map: 'mesa', trace: [{ x: -15.4, z: -31.6, t: 0 }, { x: -20.51, z: -32.06, t: 20000 }],
+  }, auth.body.token);
+  assert.equal(formerMesa.status, 422);
+  assert.equal(formerMesa.body.error, 'layout_mismatch');
   const preflight = await fetch(base + '/api/rooms', { method: 'OPTIONS',
     headers: { Origin: 'https://html.itch.zone', 'Access-Control-Request-Headers': 'authorization,content-type' } });
   assert.match(preflight.headers.get('Access-Control-Allow-Headers'), /Authorization/);

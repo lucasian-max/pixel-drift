@@ -90,6 +90,21 @@ test('Frostbite legacy ghost traces override the timestamp fallback', () => {
   assert.equal(legacyFrostbiteLayout({ at: post }, cutoff), redraw);
 });
 
+test('untagged Mesa times recorded at the former gate remain history', (t) => {
+  const dir = fs.mkdtempSync(path.join(here, '.layout-test-'));
+  const db = path.join(dir, 'db.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const old = { userId: 'driver', username: 'driver', map: 'mesa', ms: 20000,
+    trace: [[-15.4, -31.6, 0], [-20.51, -32.06, 20000]] };
+  const current = { ...old, ms: 23000, trace: [[-0.4, -32.8, 0], [-5.49, -32.15, 23000]] };
+  fs.writeFileSync(db, JSON.stringify({ times: [old, current], laps: [] }));
+  const store = new Store(db, { mesa: legacyLayoutId('mesa') });
+  assert.equal(store.topTimes('mesa')[0].ms, current.ms);
+  assert.equal(store.bestsFor(old.userId).mesa, current.ms);
+  assert.deepEqual(store.ghostFor('mesa').trace, current.trace);
+  assert.deepEqual(store.db.times, [old, current]);
+});
+
 const SAMPLE_MS = 200; // the client's lap trace interval
 const STEP = 2;        // metres between synthetic path points
 
