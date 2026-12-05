@@ -11,6 +11,7 @@
  */
 
 import type { Car, CarControls } from './car';
+import { apiFetch } from './account';
 
 export interface TrackPoint { x: number; z: number }
 
@@ -473,7 +474,8 @@ export class Recorder {
     } catch {
       /* send plain JSONL */
     }
-    const res = await fetch('/api/runs', {
+    const upload = import.meta.env.MODE === 'gamepix' ? apiFetch : fetch;
+    const res = await upload('/api/runs', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': type },

@@ -66,6 +66,12 @@ export class Input {
     return { throttle: this.throttle, steer: this.steer, handbrake: this.handbrake };
   }
 
+  clear() {
+    this.keys.clear();
+    this.resetPressed = false;
+    this.look = this.zoom = 0;
+  }
+
   /** drop queued presses, e.g. SHIFT pressed on the title before the race starts */
   forget(...codes: string[]) {
     for (const code of codes) this.keys.delete(code);

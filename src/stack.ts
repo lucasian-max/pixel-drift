@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { assetPath } from './assets';
 
 export interface StackDef {
   layers: number;
@@ -20,7 +21,7 @@ export function loadSheet(url: string, attempt = 0): Promise<THREE.Texture> {
   const sep = url.includes('?') ? '&' : '?';
   const bust = `${sep}${ASSET_V}${attempt ? `r${attempt}` : ''}`;
   return new Promise((res, rej) => {
-    loader.load(url + bust, (t) => {
+    loader.load(assetPath(url) + bust, (t) => {
       t.magFilter = THREE.NearestFilter;
       t.minFilter = THREE.NearestFilter;
       t.generateMipmaps = false;
