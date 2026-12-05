@@ -41,41 +41,41 @@ test('legacy laps stay on unchanged layouts and a slower new PB leaves history i
   const db = path.join(dir, 'db.json');
   const user = { id: 'driver', username: 'driver' };
   const trace = [{ x: 1, z: 2, t: 0 }, { x: 1, z: 2, t: 23000 }];
-  const old = { userId: user.id, username: user.username, map: 'coast', ms: 20000, trace: [[1, 2, 0], [1, 2, 20000]] };
+  const old = { userId: user.id, username: user.username, map: 'interlagos', ms: 20000, trace: [[1, 2, 0], [1, 2, 20000]] };
   fs.writeFileSync(db, JSON.stringify({ times: [old], laps: [old] }));
   const unchanged = new Store(db);
-  const changedLayout = layoutId(TRACK.roadHalf + 0.1, TRACK.start, TRACK.points);
-  const changed = new Store(db, { ...trackLayoutIds(), coast: changedLayout });
+  const changedLayout = layoutId(DATA.interlagos.roadHalf + 0.1, DATA.interlagos.start, DATA.interlagos.points);
+  const changed = new Store(db, { ...trackLayoutIds(), interlagos: changedLayout });
   t.after(() => {
     changed.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  assert.equal(unchanged.topTimes('coast')[0].ms, old.ms);
-  assert.equal(unchanged.bestsFor(user.id).coast, old.ms);
-  assert.deepEqual(unchanged.ghostFor('coast').trace, old.trace);
-  assert.deepEqual(changed.topTimes('coast'), []);
+  assert.equal(unchanged.topTimes('interlagos')[0].ms, old.ms);
+  assert.equal(unchanged.bestsFor(user.id).interlagos, old.ms);
+  assert.deepEqual(unchanged.ghostFor('interlagos').trace, old.trace);
+  assert.deepEqual(changed.topTimes('interlagos'), []);
   assert.deepEqual(changed.bestsFor(user.id), {});
-  assert.equal(changed.ghostFor('coast'), null);
-  assert.equal(changed.identicalLapCount(user.id, 'coast', old.ms), 0);
+  assert.equal(changed.ghostFor('interlagos'), null);
+  assert.equal(changed.identicalLapCount(user.id, 'interlagos', old.ms), 0);
 
-  assert.equal(changed.submitTime(user, 23000, 'coast', trace)[0].ms, 23000);
-  assert.equal(changed.bestsFor(user.id).coast, 23000);
-  assert.equal(changed.ghostFor('coast').layout, changedLayout);
+  assert.equal(changed.submitTime(user, 23000, 'interlagos', trace)[0].ms, 23000);
+  assert.equal(changed.bestsFor(user.id).interlagos, 23000);
+  assert.equal(changed.ghostFor('interlagos').layout, changedLayout);
   assert.equal(changed.db.laps.at(-1).layout, changedLayout);
   assert.equal(changed.db.times.at(-1).layout, changedLayout);
   assert.deepEqual(changed.db.times[0], old);
   assert.deepEqual(changed.db.laps[0], old);
   const other = { id: 'other', username: 'other' };
-  changed.submitTime(other, 24000, 'coast', trace);
-  assert.deepEqual(changed.deleteTime('coast', user.username).times.map((row) => row.username), [other.username]);
+  changed.submitTime(other, 24000, 'interlagos', trace);
+  assert.deepEqual(changed.deleteTime('interlagos', user.username).times.map((row) => row.username), [other.username]);
   assert.deepEqual(changed.db.laps.map((lap) => lap.username), [user.username, other.username]);
-  assert.equal(changed.clearTimes('coast').removed, 1);
+  assert.equal(changed.clearTimes('interlagos').removed, 1);
   assert.deepEqual(changed.db.times, [old]);
   assert.deepEqual(changed.db.laps, [old]);
   changed.flush();
-  const reloaded = new Store(db, { ...trackLayoutIds(), coast: legacyLayoutId('coast') });
-  assert.deepEqual(reloaded.ghostFor('coast').trace, old.trace);
+  const reloaded = new Store(db, { ...trackLayoutIds(), interlagos: legacyLayoutId('interlagos') });
+  assert.deepEqual(reloaded.ghostFor('interlagos').trace, old.trace);
 });
 
 test('Frostbite legacy ghost traces override the timestamp fallback', () => {
@@ -128,14 +128,14 @@ test('Sakura legacy traces override dates only when one gate matches', () => {
 test('local bests use only the current layout without removing history', () => {
   const layouts = trackLayoutIds();
   const values = new Map([
-    ['sprite-drift:best:coast', '20'],
+    ['sprite-drift:best:interlagos', '20'],
     ['pixel-drift:best:alpine', '15'],
     ['pixel-drift:best:mesa', '14'],
     [localBestKey('alpine', legacyLayoutId('alpine')), '16'],
     [localBestKey('alpine', layouts.alpine), '23'],
   ]);
   const storage = { getItem: (key) => values.get(key) ?? null };
-  assert.equal(readLocalBest(storage, 'coast', layouts.coast, 4230), 20);
+  assert.equal(readLocalBest(storage, 'interlagos', layouts.interlagos, 18790), 20);
   assert.equal(readLocalBest(storage, 'alpine', layouts.alpine, 5000), 23);
   assert.equal(readLocalBest(storage, 'mesa', layouts.mesa, 4740), 0);
   assert.equal(values.size, 5);

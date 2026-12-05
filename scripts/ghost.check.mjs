@@ -25,13 +25,13 @@ const { GhostReplay, sampleGhost } = await import('../src/ghost.ts');
 test('a saved lap immediately updates the active map ghost from the POST response', async (t) => {
   globalThis.location = { hostname: 'localhost' };
   t.after(() => { delete globalThis.location; });
-  const { account } = await import('../src/account.ts');
+  const { account, clientLayouts } = await import('../src/account.ts');
   account.user = { username: 'driver' };
   const ghost = { username: 'driver', ms: 12000, variant: 1, trace: [[0, 0, 0], [0, 1, 200]] };
   const fetch = t.mock.method(globalThis, 'fetch', async (path, options) => {
     assert.equal(path, '/api/times');
     assert.equal(options.method, 'POST');
-    return Response.json({ times: [{ rank: 1, username: 'driver', ms: 12000 }], features: { ghost: true }, ghost });
+    return Response.json({ layout: clientLayouts.coast, times: [{ rank: 1, username: 'driver', ms: 12000 }], features: { ghost: true }, ghost });
   });
   assert.equal((await account.submitLap(12000, [], 'coast')).rank, 1);
   assert.deepEqual(account.ghost, ghost);
