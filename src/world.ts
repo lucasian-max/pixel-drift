@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CAR_COLLISION_RADIUS } from './car';
 import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 
@@ -3247,6 +3248,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   const markers: Placement[] = [];
   const markerDef = defs[markerSprite];
   const markerRadius = markerDef.worldW * 0.56;
+  const markerColliderRadius = 0.28;
+  const relocatedRoadClearance = ROAD_HALF + 0.7 + CAR_COLLISION_RADIUS + markerColliderRadius;
   for (let i = 0; i < track.length; i += (map.props?.lampStride ?? 58)) {
     const p = track[i], q = track[(i + 6) % track.length];
     const dx = q.x - p.x, dz = q.z - p.z;
@@ -3258,13 +3261,14 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       const prop = propBounds(markerDef, { x: px, z: pz, scale: 1 });
       if (boards.some((board) => boardCrowdsProp(board, prop))) return false;
       if (px === x && pz === z) return true;
-      if (nearbyRoad(px, pz, ROAD_HALF + 0.7) || inLake(px, pz, 1.2)) return false;
+      if (nearbyRoad(px, pz, relocatedRoadClearance) || inLake(px, pz, 1.2)) return false;
       return !colliders.some((p) => (p.x - px) ** 2 + (p.z - pz) ** 2 < (p.r + markerRadius) ** 2);
     };
-    const clear = clearTracksidePosition(x, z, dx / len, dz / len, canPlace, 8);
+    const clear = clearTracksidePosition(x, z, dx / len, dz / len, canPlace, 8)
+      ?? clearTracksidePosition(x, z, dz / len, -dx / len, canPlace, 8);
     if (!clear) continue;
     markers.push({ ...clear, rot: Math.atan2(dx, dz), scale: 1 });
-    colliders.push({ ...clear, r: 0.28 });
+    colliders.push({ ...clear, r: markerColliderRadius });
     shadows.push({ ...clear, rot: 0, scale: 0.6 });
   }
   group.add(instancedStack(markerTex, defs[markerSprite], markers, tint));
