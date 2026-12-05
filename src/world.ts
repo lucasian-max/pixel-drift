@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { CAR_COLLISION_RADIUS } from './car';
 import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
+import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
 
 /* All five are set from the active map in buildWorld. A map may widen its
@@ -124,7 +126,7 @@ export interface MapDef {
   /** saltmarsh: a working quay of creosote mooring posts with cream caps
    *  marching through the shallows of the lake shore the circuit runs beside */
   pylonWall?: boolean;
-  /** tyre-wall lines that close a gap between two branches of the circuit, as
+  /** fence lines that close a gap between two branches of the circuit, as
    *  centreline points (x1, z1, x2, z2); the wall stops short of both roads */
   fences?: [number, number, number, number][];
 }
@@ -254,7 +256,7 @@ export const MAPS: MapDef[] = [
     // Frostbite Pass doubles back on itself three times: 18.2 m, 20.4 m and
     // 28.6 m apart. A car can cross a gap up to twice the off-road tolerance
     // (2 x 18.2 m) without ever leaving the road's shadow, and each crossing
-    // skips 71 m to 152 m of the lap, so tyre walls close all three
+    // skips 71 m to 152 m of the lap, so snow fences close all three
     fences: [
       [-1.6, -29.2, -3.1, -11],
       [24.7, -47.6, 18.3, -28.2],
@@ -1528,6 +1530,8 @@ function boardTexture(label: string, accent: string): THREE.Texture {
   return tex;
 }
 
+const jpSignFont = '"Drift Japanese", "Noto Sans CJK JP", "Noto Sans JP", sans-serif';
+
 /** Japanese circuit board: cream field, red rising sun, kanji. */
 function jpBoardTexture(label: string, accent: string): THREE.Texture {
   const cv = document.createElement('canvas');
@@ -1539,7 +1543,7 @@ function jpBoardTexture(label: string, accent: string): THREE.Texture {
   g.fillRect(5, 9, 150, 2); g.fillRect(5, 53, 150, 2);
   g.beginPath(); g.arc(25, 27, 11, 0, Math.PI * 2); g.fillStyle = '#c8463c'; g.fill();
   g.fillStyle = '#f6f0e4'; g.beginPath(); g.arc(25, 27, 7, 0, Math.PI * 2); g.fill();
-  g.font = 'bold 27px "Noto Sans CJK JP", "Noto Sans JP", sans-serif';
+  g.font = `bold 27px ${jpSignFont}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillStyle = '#1b1d22';
@@ -1558,7 +1562,7 @@ function jpBannerTexture(label: string, accent: string): THREE.Texture {
   g.fillStyle = '#f6f0e4'; g.fillRect(0, 0, 64, 192);
   g.fillStyle = accent; g.fillRect(0, 0, 64, 8); g.fillRect(0, 184, 64, 8);
   g.fillStyle = '#22252a'; g.fillRect(4, 12, 56, 2); g.fillRect(4, 178, 56, 2);
-  g.font = 'bold 44px "Noto Sans CJK JP", "Noto Sans JP", sans-serif';
+  g.font = `bold 44px ${jpSignFont}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillStyle = '#1b1d22';
@@ -1659,15 +1663,22 @@ function arrowTexture(dir: number): THREE.Texture {
 
 export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<World> {
   const map = MAPS.find((m) => m.id === mapId) ?? MAPS[0];
+  const rockSprite = map.id === 'mesa' ? 'rock-mesa' : map.snow ? 'rock-snow' : 'rock';
+  const markerSprite = map.id === 'coast' ? 'harbor-post' : map.id === 'sakura' ? 'toro'
+    : map.snow ? 'slalom-pole' : 'lamp';
   /* sprite fetch+decode is the slowest single await in the build; started up
      front it overlaps the grid and ground painting, which are pure main-thread
      work — the sheets are ready about when the paint is */
-  const sheetsReady = Promise.all([
+  const assetsReady = Promise.all([
     loadSheet('/sprites/pine.png'), loadSheet('/sprites/sakura.png'),
     loadSheet('/sprites/pine-snow.png'), loadSheet('/sprites/palm.png'),
-    loadSheet('/sprites/rock.png'), loadSheet('/sprites/lamp.png'), loadSheet('/sprites/tyres.png'),
+    loadSheet(`/sprites/${rockSprite}.png`), loadSheet(`/sprites/${markerSprite}.png`), loadSheet('/sprites/tyres.png'),
     loadSheet('/sprites/building-a.png'), loadSheet('/sprites/building-b.png'),
     loadSheet('/sprites/building-c.png'), loadSheet('/sprites/shadow.png'),
+    map.fences?.length ? loadSheet('/sprites/snow-fence.png') : null,
+    map.id === 'sakura' || map.overpass
+      ? document.fonts.load('bold 27px "Drift Japanese"', '桜').catch(() => [])
+      : null,
   ]);
   ROAD_HALF = map.roadHalf ?? 4.4;
   WORLD = map.world ?? 172;
@@ -1855,7 +1866,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     skidDirty = true;
   };
 
-  const [pineTex, sakuraTex, snowTex, palmTex, rockTex, lampTex, tyreTex, bldA, bldB, bldC, shadowTex] = await sheetsReady;
+  const [pineTex, sakuraTex, snowTex, palmTex, rockTex, markerTex, tyreTex, bldA, bldB, bldC, shadowTex, fenceTex] = await assetsReady;
 
   const defs: Record<string, StackDef> = {
     pine: { layers: 18, sheetW: 40, sheetH: 40, worldW: 3.1, lift: 0.125 },
@@ -1863,6 +1874,10 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     palm: { layers: 18, sheetW: 40, sheetH: 40, worldW: 3.4, lift: 0.135 },
     rock: { layers: 10, sheetW: 28, sheetH: 28, worldW: 1.9, lift: 0.09 },
     lamp: { layers: 26, sheetW: 16, sheetH: 16, worldW: 1.0, lift: 0.075 },
+    'harbor-post': { layers: 16, sheetW: 16, sheetH: 16, worldW: 1.0, lift: 0.064 },
+    toro: { layers: 24, sheetW: 20, sheetH: 20, worldW: 1.45, lift: 0.077 },
+    'slalom-pole': { layers: 23, sheetW: 12, sheetH: 12, worldW: 0.8, lift: 0.064 },
+    snowFence: { layers: 17, sheetW: 32, sheetH: 6, worldW: 1.5, lift: 0.064 },
     tyres: { layers: 12, sheetW: 24, sheetH: 24, worldW: 1.5, lift: 0.072 },
     snowpine: { layers: 18, sheetW: 40, sheetH: 40, worldW: 3.1, lift: 0.125 },
     bldA: { layers: 14, sheetW: 64, sheetH: 64, worldW: 7.0, lift: 0.30 },
@@ -2062,24 +2077,6 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
   }
 
-  const lamps: Placement[] = [];
-  for (let i = 0; i < track.length; i += (map.props?.lampStride ?? 58)) {
-    const p = track[i];
-    const q = track[(i + 6) % track.length];
-    const dx = q.x - p.x, dz = q.z - p.z;
-    const len = Math.hypot(dx, dz) || 1;
-    const nx = dz / len, nz = -dx / len;
-    const x = p.x + nx * (ROAD_HALF + 1.6);
-    const z = p.z + nz * (ROAD_HALF + 1.6);
-    // A nearby branch of the circuit can put the lamp on tarmac, and a lake
-    // can put it on the sand; skip both.
-    if (nearbyRoad(x, z, ROAD_HALF + 0.7)) continue;
-    if (inLake(x, z, 1.2)) continue;
-    lamps.push({ x, z, rot: Math.atan2(dx, dz), scale: 1 });
-    colliders.push({ x, z, r: 0.28 });
-    shadows.push({ x, z, rot: 0, scale: 0.6 });
-  }
-
   const tyres: Placement[] = [];
   const n = track.length;
   for (let i = 0; i < n; i += 14) {
@@ -2121,24 +2118,30 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
   }
 
+  const snowFences: Placement[] = [];
   // a fence across a gap the circuit leaves open: without it a car can drive
   // between two branches and skip the road that runs between them
   for (const [ax, az, bx, bz] of map.fences ?? []) {
     const dx = bx - ax;
     const dz = bz - az;
     const span = Math.hypot(dx, dz);
-    const inset = ROAD_HALF + 1.3;   // stop on the grass, clear of both roads
+    const inset = ROAD_HALF + 1.3;   // stop clear of both roads
     if (span <= inset * 2) continue;
     const ux = dx / span;
     const uz = dz / span;
-    const steps = Math.round((span - inset * 2) / 1.5);
+    const run = span - inset * 2;
+    const steps = Math.max(1, Math.round(run / defs.snowFence.worldW));
+    const spacing = run / steps;
+    const rot = Math.atan2(-dz, dx);
     for (let k = 0; k <= steps; k++) {
-      const f = inset + ((span - inset * 2) * k) / steps;
+      const f = inset + spacing * k;
       const x = ax + ux * f;
       const z = az + uz * f;
-      tyres.push({ x, z, rot: rnd() * 6.28, scale: 0.95 + rnd() * 0.15 });
+      const shadowRot = rnd() * 6.28;
+      const shadowScale = 0.75 + rnd() * 0.15;
+      snowFences.push({ x, z, rot, scale: spacing / defs.snowFence.worldW });
       colliders.push({ x, z, r: 0.62 });
-      shadows.push({ x, z, rot: 0, scale: 0.9 });
+      shadows.push({ x, z, rot: shadowRot, scale: shadowScale });
     }
   }
 
@@ -3109,12 +3112,11 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   group.add(instancedStack(sakuraTex, defs.sakura, sakuras, tint));
   group.add(instancedStack(palmTex, defs.palm, palms, tint));
   group.add(instancedStack(rockTex, defs.rock, rocks, tint));
-  group.add(instancedStack(lampTex, defs.lamp, lamps, tint));
+  if (fenceTex) group.add(instancedStack(fenceTex, defs.snowFence, snowFences, tint));
   group.add(instancedStack(tyreTex, defs.tyres, tyres, tint));
   group.add(instancedStack(bldA, defs.bldA, buildings[0], tint));
   group.add(instancedStack(bldB, defs.bldB, buildings[1], tint));
   group.add(instancedStack(bldC, defs.bldC, buildings[2], tint));
-  group.add(shadowPatch(shadowTex, shadows, 2.6));
 
   const si = startIndex(track, map);
   const start = trackStart(track, si);
@@ -3140,7 +3142,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     c2.fillStyle = '#22252a';
     c2.textAlign = 'center';
     if (map.id === 'sakura') {
-      c2.font = 'bold 19px "Noto Sans CJK JP", "Noto Sans JP", sans-serif';
+      c2.font = `bold 19px ${jpSignFont}`;
       c2.fillText('桜サーキット', 128, 34);
     } else if (map.id === 'interlagos') {
       c2.fillStyle = '#0b8043'; c2.fillRect(0, 10, 256, 38);
@@ -3209,17 +3211,40 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
   }
 
+  const boards: (BoardFootprint & { base: number; top: number })[] = [];
+  const propBounds = (def: StackDef, { x, z, scale }: Pick<Placement, 'x' | 'z' | 'scale'>) => {
+    const base = terrainHeight(x, z);
+    const r = def.worldW * scale * Math.hypot(1, def.sheetH / def.sheetW) / 2;
+    return { x, z, r, base, top: base + (def.layers - 1) * def.lift };
+  };
+  const staticProps: [StackDef, Placement[]][] = [
+    [map.snow ? defs.snowpine : defs.pine, pines], [defs.sakura, sakuras], [defs.palm, palms],
+    [defs.rock, rocks], [defs.tyres, tyres], [defs.snowFence, snowFences],
+    [defs.bldA, buildings[0]], [defs.bldB, buildings[1]], [defs.bldC, buildings[2]],
+  ];
+  const visualObstacles = staticProps.flatMap(([def, placements]) => placements.map((p) => propBounds(def, p)));
   {
     const furniture = new THREE.Group();
     const postColor = 0x24262b;
-    const backMat = new THREE.MeshBasicMaterial({ color: 0xe8e2d2, toneMapped: false });
     const n = track.length;
+    const boardObstacles = [...taken, ...colliders, ...snowFences.map(({ x, z, scale }) =>
+      ({ x, z, r: defs.snowFence.worldW * scale * 0.52 }))];
 
     const placeBoard = (x: number, z: number, rot: number, tex: THREE.Texture,
-      w: number, h: number, bottom: number) => {
+      w: number, h: number, bottom: number, backTex = tex): boolean => {
       // never on the water or on the beach it frames: a board on a shore reads
       // as a sign nailed to the lake
-      if (inLake(x, z, 1.4)) return;
+      if (inLake(x, z, 1.4)) return false;
+      const canPlace = (px: number, pz: number) => {
+        if (inLake(px, pz, 1.4)) return false;
+        const base = terrainHeight(px, pz);
+        const footprint = { x: px, z: pz, rot, w, base, top: base + bottom + h };
+        if (visualObstacles.some((p) => boardCrowdsProp(footprint, p))) return false;
+        if (track.some((p) => boardHitsProp(footprint, { ...p, r: ROAD_HALF + 0.55 }))) return false;
+        return !boardObstacles.some((p) => boardHitsProp(footprint, p));
+      };
+      const clear = clearBoardPosition(x, z, rot, canPlace);
+      if (!clear) return false;
       const g = new THREE.Group();
       for (const side of [-1, 1]) {
         addBox(g, 0.12, bottom + h * 0.5, 0.12, postColor,
@@ -3229,13 +3254,19 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       const face = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
       face.position.set(0, bottom + h / 2, 0.02);
       g.add(face);
-      const back = new THREE.Mesh(geo, backMat);
+      const back = new THREE.Mesh(geo, backTex === tex ? face.material
+        : new THREE.MeshBasicMaterial({ map: backTex, toneMapped: false }));
       back.position.set(0, bottom + h / 2, -0.02);
       back.rotation.y = Math.PI;
       g.add(back);
-      g.position.set(x, terrainHeight(x, z), z);
+      const base = terrainHeight(clear.x, clear.z);
+      const top = base + bottom + h;
+      g.position.set(clear.x, base, clear.z);
       g.rotation.y = rot;
       furniture.add(g);
+      boards.push({ ...clear, rot, w, base, top });
+      visualObstacles.push({ ...clear, r: Math.hypot(w / 2, 0.09), base, top });
+      return true;
     };
 
     let ccx = 0, ccz = 0;
@@ -3330,8 +3361,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         if (inLake(x, z, 0.5)) return;
         const rot = Math.atan2(-dx, -dz) - side * 0.5;
         const tex = banner ? brBannerTexture(label, yellow) : brBoardTexture(label, yellow);
-        placeBoard(x, z, rot, tex, w, h, banner ? 1.15 : 1.2);
-        brSpots.push(i);
+        if (placeBoard(x, z, rot, tex, w, h, banner ? 1.15 : 1.2)) brSpots.push(i);
       };
       spot(50, true, 'SENNA', true, 5.4, 1.7);          // run-up to turn 1
       spot(56, true, 'AYRTON', false, 4.2, 1.35);
@@ -3367,13 +3397,41 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       const side = curvAt(i) > 0 ? 1 : -1;
       const x = p.x + nx * side * (ROAD_HALF + 3.0);
       const z = p.z + nz * side * (ROAD_HALF + 3.0);
-      lastBoard = i;
       if (nearbyRoad(x, z, ROAD_HALF + 1.2)) continue;
       const rot = Math.atan2(-tx, -tz) - side * 0.35;
-      placeBoard(x, z, rot, arrowTexture(curvAt(i) > 0 ? 1 : -1), 2.1, 2.1, 1.0);
+      if (placeBoard(x, z, rot, arrowTexture(side), 2.1, 2.1, 1.0, arrowTexture(-side))) lastBoard = i;
     }
     group.add(furniture);
   }
+
+  const markers: Placement[] = [];
+  const markerDef = defs[markerSprite];
+  const markerRadius = markerDef.worldW * 0.56;
+  const markerColliderRadius = 0.28;
+  const relocatedRoadClearance = ROAD_HALF + 0.7 + CAR_COLLISION_RADIUS + markerColliderRadius;
+  for (let i = 0; i < track.length; i += (map.props?.lampStride ?? 58)) {
+    const p = track[i], q = track[(i + 6) % track.length];
+    const dx = q.x - p.x, dz = q.z - p.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const x = p.x + dz / len * (ROAD_HALF + 1.6);
+    const z = p.z - dx / len * (ROAD_HALF + 1.6);
+    if (nearbyRoad(x, z, ROAD_HALF + 0.7) || inLake(x, z, 1.2)) continue;
+    const canPlace = (px: number, pz: number) => {
+      const prop = propBounds(markerDef, { x: px, z: pz, scale: 1 });
+      if (boards.some((board) => boardCrowdsProp(board, prop))) return false;
+      if (px === x && pz === z) return true;
+      if (nearbyRoad(px, pz, relocatedRoadClearance) || inLake(px, pz, 1.2)) return false;
+      return !colliders.some((p) => (p.x - px) ** 2 + (p.z - pz) ** 2 < (p.r + markerRadius) ** 2);
+    };
+    const clear = clearTracksidePosition(x, z, dx / len, dz / len, canPlace, 8)
+      ?? clearTracksidePosition(x, z, dz / len, -dx / len, canPlace, 8);
+    if (!clear) continue;
+    markers.push({ ...clear, rot: Math.atan2(dx, dz), scale: 1 });
+    colliders.push({ ...clear, r: markerColliderRadius });
+    shadows.push({ ...clear, rot: 0, scale: 0.6 });
+  }
+  group.add(instancedStack(markerTex, defs[markerSprite], markers, tint));
+  group.add(shadowPatch(shadowTex, shadows, 2.6));
 
   if (map.snowGear) {
     const matrix = new THREE.Matrix4();
