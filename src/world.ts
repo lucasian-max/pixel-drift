@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
-import { boardHitsProp, clearTracksidePosition, type BoardFootprint } from './trackside';
+import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (the Interlagos lap is 1.6 km and needs 400 units across); maps
@@ -3050,7 +3050,18 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
   }
 
-  const boards: BoardFootprint[] = [];
+  const boards: (BoardFootprint & { base: number; top: number })[] = [];
+  const propBounds = (def: StackDef, { x, z, scale }: Pick<Placement, 'x' | 'z' | 'scale'>) => {
+    const base = terrainHeight(x, z);
+    const r = def.worldW * scale * Math.hypot(1, def.sheetH / def.sheetW) / 2;
+    return { x, z, r, base, top: base + (def.layers - 1) * def.lift };
+  };
+  const staticProps: [StackDef, Placement[]][] = [
+    [map.snow ? defs.snowpine : defs.pine, pines], [defs.sakura, sakuras], [defs.palm, palms],
+    [defs.rock, rocks], [defs.tyres, tyres], [defs.snowFence, snowFences],
+    [defs.bldA, buildings[0]], [defs.bldB, buildings[1]], [defs.bldC, buildings[2]],
+  ];
+  const visualObstacles = staticProps.flatMap(([def, placements]) => placements.map((p) => propBounds(def, p)));
   {
     const furniture = new THREE.Group();
     const postColor = 0x24262b;
@@ -3065,12 +3076,13 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       if (inLake(x, z, 1.4)) return;
       const canPlace = (px: number, pz: number) => {
         if (inLake(px, pz, 1.4)) return false;
-        const footprint = { x: px, z: pz, rot, w };
+        const base = terrainHeight(px, pz);
+        const footprint = { x: px, z: pz, rot, w, base, top: base + bottom + h };
+        if (visualObstacles.some((p) => boardCrowdsProp(footprint, p))) return false;
         if (track.some((p) => boardHitsProp(footprint, { ...p, r: ROAD_HALF + 0.55 }))) return false;
         return !boardObstacles.some((p) => boardHitsProp(footprint, p));
       };
-      const clear = clearTracksidePosition(x, z, Math.sin(rot), Math.cos(rot), canPlace)
-        ?? clearTracksidePosition(x, z, Math.cos(rot), -Math.sin(rot), canPlace);
+      const clear = clearBoardPosition(x, z, rot, canPlace);
       if (!clear) return;
       const g = new THREE.Group();
       for (const side of [-1, 1]) {
@@ -3086,10 +3098,13 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       back.position.set(0, bottom + h / 2, -0.02);
       back.rotation.y = Math.PI;
       g.add(back);
-      g.position.set(clear.x, terrainHeight(clear.x, clear.z), clear.z);
+      const base = terrainHeight(clear.x, clear.z);
+      const top = base + bottom + h;
+      g.position.set(clear.x, base, clear.z);
       g.rotation.y = rot;
       furniture.add(g);
-      boards.push({ ...clear, rot, w });
+      boards.push({ ...clear, rot, w, base, top });
+      visualObstacles.push({ ...clear, r: Math.hypot(w / 2, 0.09), base, top });
     };
 
     let ccx = 0, ccz = 0;
@@ -3230,7 +3245,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   }
 
   const markers: Placement[] = [];
-  const markerRadius = defs[markerSprite].worldW * 0.56;
+  const markerDef = defs[markerSprite];
+  const markerRadius = markerDef.worldW * 0.56;
   for (let i = 0; i < track.length; i += (map.props?.lampStride ?? 58)) {
     const p = track[i], q = track[(i + 6) % track.length];
     const dx = q.x - p.x, dz = q.z - p.z;
@@ -3238,12 +3254,14 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const x = p.x + dz / len * (ROAD_HALF + 1.6);
     const z = p.z - dx / len * (ROAD_HALF + 1.6);
     if (nearbyRoad(x, z, ROAD_HALF + 0.7) || inLake(x, z, 1.2)) continue;
-    const clear = clearTracksidePosition(x, z, dx / len, dz / len, (px, pz) => {
-      if (boards.some((board) => boardHitsProp(board, { x: px, z: pz, r: markerRadius }))) return false;
+    const canPlace = (px: number, pz: number) => {
+      const prop = propBounds(markerDef, { x: px, z: pz, scale: 1 });
+      if (boards.some((board) => boardCrowdsProp(board, prop))) return false;
       if (px === x && pz === z) return true;
       if (nearbyRoad(px, pz, ROAD_HALF + 0.7) || inLake(px, pz, 1.2)) return false;
       return !colliders.some((p) => (p.x - px) ** 2 + (p.z - pz) ** 2 < (p.r + markerRadius) ** 2);
-    });
+    };
+    const clear = clearTracksidePosition(x, z, dx / len, dz / len, canPlace, 8);
     if (!clear) continue;
     markers.push({ ...clear, rot: Math.atan2(dx, dz), scale: 1 });
     colliders.push({ ...clear, r: 0.28 });

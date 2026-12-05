@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
-import { boardHitsProp, clearTracksidePosition } from '../src/trackside.ts';
+import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition } from '../src/trackside.ts';
 
 const pixels = (png) => {
   const chunks = [];
@@ -60,4 +60,22 @@ test('a board can reach the kerb when its center is clear', () => {
   assert.ok(Math.hypot(board.x - road.x, board.z - road.z) > road.r);
   assert.equal(boardHitsProp(board, road), true);
   assert.equal(boardHitsProp({ ...board, z: 7 }, road), false);
+});
+
+test('visual clearance rejects props in front of, behind, and beside the board', () => {
+  const board = { x: 0, z: 0, rot: Math.PI / 2, w: 4, base: 0, top: 2.25 };
+  const lantern = { x: 1.8, z: 0, r: 1, base: 0, top: 1.8 };
+  assert.equal(boardHitsProp(board, lantern), false);
+  assert.equal(boardCrowdsProp(board, lantern), true);
+  assert.equal(boardCrowdsProp(board, { ...lantern, x: -1.8 }), true);
+  assert.equal(boardCrowdsProp(board, { ...lantern, x: 0, z: 3.6 }), true);
+  assert.equal(boardCrowdsProp(board, { ...lantern, x: 4 }), false);
+  assert.equal(boardCrowdsProp(board, { ...lantern, x: 4, base: 2, top: 3.8 }), true);
+});
+
+test('a board can shift diagonally when both placement axes are blocked', () => {
+  const clear = (x, z) => x > 1 && z > 1;
+  const placed = clearBoardPosition(0, 0, 0, clear);
+  assert.ok(placed && clear(placed.x, placed.z));
+  assert.ok(Math.hypot(placed.x, placed.z) <= 1.5);
 });
