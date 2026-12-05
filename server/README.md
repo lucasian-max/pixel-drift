@@ -113,6 +113,11 @@ did not store traces, so those ambiguous laps cannot be recovered safely.
 Browser bests and recorded runs are also scoped to the current layout.
 Local bests and recordings from older layouts stay stored, but aren't shown
 as current bests or included in current-layout run exports/uploads.
+Untagged recordings use the first and last position of complete laps when
+those positions distinguish the layouts. If not, Frostbite and Sakura
+recordings use the default merge cutoffs above. Mesa recordings without
+decisive endpoints stay in history; no deployment cutoff is known for its
+gate move. Server cutover overrides do not change browser classification.
 
 Every accepted submission is also appended to the lap history (capped at
 5000) for the data desk. The best entry keeps a downsampled trace for future

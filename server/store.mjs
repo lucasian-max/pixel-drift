@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { legacyLayoutId } from '../src/layout-id.mjs';
+import { formerMesaTraceLayout, movedMesaTraceLayout } from '../src/layout-cutover.mjs';
 import { trackLayoutIds } from './anticheat.mjs';
 import { legacyFrostbiteLayout } from './frostbite-cutover.mjs';
-import { formerMesaTraceLayout, movedMesaTraceLayout } from './mesa-cutover.mjs';
 import { legacySakuraLayout } from './sakura-cutover.mjs';
 
 export const SESSION_COOKIE = 'sd_session';

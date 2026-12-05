@@ -16,10 +16,11 @@ import { createServer } from 'vite';
 import { validateLap, RULES, trackList, trackLayoutIds } from './anticheat.mjs';
 import { Store } from './store.mjs';
 import { legacyFrostbiteLayout } from './frostbite-cutover.mjs';
-import { legacySakuraLayout, sakuraTraceLayout } from './sakura-cutover.mjs';
+import { legacySakuraLayout } from './sakura-cutover.mjs';
+import { sakuraTraceLayout } from '../src/layout-cutover.mjs';
 import { layoutId, legacyLayoutId } from '../src/layout-id.mjs';
 import { localBestKey, readLocalBest } from '../src/localBest.ts';
-import { Recorder } from '../src/recorder.ts';
+import { ACT_FIELDS, OBS_FIELDS, Recorder } from '../src/recorder.ts';
 import { appendTunnelBlink } from '../src/lapTrace.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -176,19 +177,19 @@ test('local bests use only the current layout without removing history', () => {
   assert.equal(values.size, 5);
 });
 
-test('recorder saves new geometry beside old geometry and exports only current runs', async (t) => {
-  const map = { id: 'coast', name: TRACK.name, roadHalf: TRACK.roadHalf + 0.1, start: TRACK.start,
-    track: TRACK.points.map(([x, z]) => ({ x, z })) };
-  const layout = layoutId(map.roadHalf, map.start, TRACK.points);
-  const old = { id: 'coast', name: TRACK.name, roadHalf: TRACK.roadHalf, start: TRACK.start, points: TRACK.points };
-  const episode = { id: 'old-run', mapId: 'coast', createdAt: '2026-01-01', obs: [], act: [] };
-  const stores = { tracks: new Map([[old.id, old]]), episodes: new Map([[episode.id, episode]]) };
+function mockRecorderStore(t, tracks, episodes) {
+  const stores = { tracks: new Map(tracks.map((row) => [row.id, row])),
+    episodes: new Map(episodes.map((row) => [row.id, row])) };
   const db = {
     transaction(store) {
       const rows = stores[store];
       const tx = { objectStore: () => ({
         put(row) {
           rows.set(row.id, structuredClone(row));
+          queueMicrotask(() => tx.oncomplete());
+        },
+        delete(id) {
+          rows.delete(id);
           queueMicrotask(() => tx.oncomplete());
         },
         getAll() {
@@ -213,6 +214,16 @@ test('recorder saves new geometry beside old geometry and exports only current r
     if (descriptor) Object.defineProperty(globalThis, 'indexedDB', descriptor);
     else delete globalThis.indexedDB;
   });
+  return stores;
+}
+
+test('recorder saves new geometry beside old geometry and exports only current runs', async (t) => {
+  const map = { id: 'coast', name: TRACK.name, roadHalf: TRACK.roadHalf + 0.1, start: TRACK.start,
+    track: TRACK.points.map(([x, z]) => ({ x, z })) };
+  const layout = layoutId(map.roadHalf, map.start, TRACK.points);
+  const old = { id: 'coast', name: TRACK.name, roadHalf: TRACK.roadHalf, start: TRACK.start, points: TRACK.points };
+  const episode = { id: 'old-run', mapId: 'coast', createdAt: '2026-01-01', obs: [], act: [] };
+  const stores = mockRecorderStore(t, [old], [episode]);
   const recorder = new Recorder(map);
   recorder.beginLap({ carName: 'PEARL GT', variant: 0, power: 'PEARL DRIFT' });
   const records = (await recorder.exportJsonl()).trim().split('\n').map((line) => JSON.parse(line));
@@ -223,6 +234,48 @@ test('recorder saves new geometry beside old geometry and exports only current r
   assert.deepEqual(stores.tracks.get('coast'), old);
   assert.equal(stores.tracks.get(`coast:${layout}`).layout, layout);
   assert.deepEqual(stores.episodes.get('old-run'), episode);
+});
+
+test('recorder exports and retries legacy runs only when evidence identifies the current layout', async (t) => {
+  const pre = '2026-11-01T00:00:00Z';
+  const post = '2026-12-05T02:00:00Z';
+  const sample = ([x, z]) => [x, z, ...Array(OBS_FIELDS.length - 2).fill(0)];
+  const run = (id, mapId, createdAt, gate, complete = true, layout) => ({
+    id, mapId, createdAt, complete, layout, player: 'driver',
+    obs: gate ? [...sample(gate), ...sample(gate)] : [],
+    act: gate ? Array(ACT_FIELDS.length * 2).fill(0) : [],
+  });
+  const layout = trackLayoutIds();
+  const mesa = DATA.mesa.start;
+  const current = [
+    run('sakura-trace', 'sakura', pre, [-33.606914, 32.193712]),
+    run('sakura-date', 'sakura', post, [-45.8, 16.3]),
+    run('alpine-date', 'alpine', post, null, false),
+    run('mesa-trace', 'mesa', post, [mesa.x, mesa.z]),
+  ];
+  const history = [
+    run('sakura-old', 'sakura', post, [-57.998935, 0.457491]),
+    run('sakura-unknown', 'sakura', '', [-45.8, 16.3]),
+    run('sakura-tagged-old', 'sakura', post, [-33.606914, 32.193712], true, legacyLayoutId('sakura')),
+    run('alpine-partial', 'alpine', pre, [18.7949, -49.0105], false),
+    run('mesa-old', 'mesa', post, [-20.51, -32.06]),
+    run('mesa-unknown', 'mesa', post, null, false),
+  ];
+  const tracks = ['alpine', 'mesa'].map((id) => ({ id, ...DATA[id] }));
+  const stores = mockRecorderStore(t, tracks, [...current, ...history]);
+  const map = { id: 'sakura', ...DATA.sakura, track: DATA.sakura.points.map(([x, z]) => ({ x, z })) };
+  let uploads = 0;
+  const recorder = new Recorder(map, { layouts: layout, fetch: async () => {
+    uploads++;
+    return Response.json({ episodes: 1 });
+  } });
+  const exported = (await recorder.exportJsonl()).trim().split('\n').map(JSON.parse)
+    .filter((row) => row.kind === 'episode');
+  assert.deepEqual(exported.map(({ id, layout }) => [id, layout]).sort(),
+    current.map((ep) => [ep.id, layout[ep.mapId]]).sort());
+  assert.deepEqual(await recorder.uploadPending(), { episodes: current.length });
+  assert.equal(uploads, current.length);
+  assert.deepEqual([...stores.episodes.values()], history);
 });
 
 const SAMPLE_MS = 200; // the client's lap trace interval

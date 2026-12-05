@@ -11,7 +11,8 @@
  */
 
 import type { Car, CarControls } from './car';
-import { browserLegacyLayoutId, layoutId } from './layout-id.mjs';
+import { layoutId } from './layout-id.mjs';
+import { legacyRecordingLayout } from './layout-cutover.mjs';
 
 export interface TrackPoint { x: number; z: number }
 
@@ -411,8 +412,15 @@ export class Recorder {
   }
 
   private isCurrentLayout(ep: Episode): boolean {
-    return Object.hasOwn(this.layouts, ep.mapId)
-      && this.layouts[ep.mapId] === (ep.layout ?? browserLegacyLayoutId(ep.mapId));
+    if (!Object.hasOwn(this.layouts, ep.mapId)) return false;
+    if (ep.layout != null) return this.layouts[ep.mapId] === ep.layout;
+    const stride = OBS_FIELDS.length;
+    const samples = Math.floor(ep.obs.length / stride);
+    const last = (samples - 1) * stride;
+    const trace: [number, number][] | undefined = ep.complete && samples >= 2
+      ? [[ep.obs[0], ep.obs[1]], [ep.obs[last], ep.obs[last + 1]]]
+      : undefined;
+    return this.layouts[ep.mapId] === legacyRecordingLayout(ep.mapId, trace, ep.createdAt);
   }
 
   private async currentTracks() {
