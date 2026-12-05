@@ -3071,10 +3071,10 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       ({ x, z, r: defs.snowFence.worldW * scale * 0.52 }))];
 
     const placeBoard = (x: number, z: number, rot: number, tex: THREE.Texture,
-      w: number, h: number, bottom: number, backTex = tex) => {
+      w: number, h: number, bottom: number, backTex = tex): boolean => {
       // never on the water or on the beach it frames: a board on a shore reads
       // as a sign nailed to the lake
-      if (inLake(x, z, 1.4)) return;
+      if (inLake(x, z, 1.4)) return false;
       const canPlace = (px: number, pz: number) => {
         if (inLake(px, pz, 1.4)) return false;
         const base = terrainHeight(px, pz);
@@ -3084,7 +3084,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         return !boardObstacles.some((p) => boardHitsProp(footprint, p));
       };
       const clear = clearBoardPosition(x, z, rot, canPlace);
-      if (!clear) return;
+      if (!clear) return false;
       const g = new THREE.Group();
       for (const side of [-1, 1]) {
         addBox(g, 0.12, bottom + h * 0.5, 0.12, postColor,
@@ -3106,6 +3106,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       furniture.add(g);
       boards.push({ ...clear, rot, w, base, top });
       visualObstacles.push({ ...clear, r: Math.hypot(w / 2, 0.09), base, top });
+      return true;
     };
 
     let ccx = 0, ccz = 0;
@@ -3200,8 +3201,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         if (inLake(x, z, 0.5)) return;
         const rot = Math.atan2(-dx, -dz) - side * 0.5;
         const tex = banner ? brBannerTexture(label, yellow) : brBoardTexture(label, yellow);
-        placeBoard(x, z, rot, tex, w, h, banner ? 1.15 : 1.2);
-        brSpots.push(i);
+        if (placeBoard(x, z, rot, tex, w, h, banner ? 1.15 : 1.2)) brSpots.push(i);
       };
       spot(50, true, 'SENNA', true, 5.4, 1.7);          // run-up to turn 1
       spot(56, true, 'AYRTON', false, 4.2, 1.35);
@@ -3237,10 +3237,9 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       const side = curvAt(i) > 0 ? 1 : -1;
       const x = p.x + nx * side * (ROAD_HALF + 3.0);
       const z = p.z + nz * side * (ROAD_HALF + 3.0);
-      lastBoard = i;
       if (nearbyRoad(x, z, ROAD_HALF + 1.2)) continue;
       const rot = Math.atan2(-tx, -tz) - side * 0.35;
-      placeBoard(x, z, rot, arrowTexture(side), 2.1, 2.1, 1.0, arrowTexture(-side));
+      if (placeBoard(x, z, rot, arrowTexture(side), 2.1, 2.1, 1.0, arrowTexture(-side))) lastBoard = i;
     }
     group.add(furniture);
   }
