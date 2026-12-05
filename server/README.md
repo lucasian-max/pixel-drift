@@ -104,6 +104,12 @@ For Mirage Mesa's earlier gate move along the same road, untagged records
 with both endpoints within 7 m of the former gate are treated as historical.
 Records without that trace evidence use the frozen Mesa baseline.
 
+If a pre-versioning best is archived, the store can recover a slower,
+accepted lap for the current layout from the retained lap journal. A
+recovered best without a trace is ranked but has no ghost. Mesa journal
+entries need positive evidence of the moved gate: the old journal normally
+did not store traces, so those ambiguous laps cannot be recovered safely.
+
 Browser bests and recorded runs are also scoped to the current layout.
 Local bests and recordings from older layouts stay stored, but aren't shown
 as current bests or included in current-layout run exports/uploads.

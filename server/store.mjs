@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { legacyLayoutId } from '../src/layout-id.mjs';
 import { trackLayoutIds } from './anticheat.mjs';
 import { legacyFrostbiteLayout } from './frostbite-cutover.mjs';
-import { formerMesaTraceLayout } from './mesa-cutover.mjs';
+import { formerMesaTraceLayout, movedMesaTraceLayout } from './mesa-cutover.mjs';
 import { legacySakuraLayout } from './sakura-cutover.mjs';
 
 export const SESSION_COOKIE = 'sd_session';
@@ -149,6 +149,7 @@ export class Store {
       }));
       this._scheduleSave();
     }
+    this._recoverCutoverBests();
     this._syncRoles();
     const now = Date.now();
     const stored =
@@ -173,6 +174,33 @@ export class Store {
         this._dirty = true; // retry on next change
       }
     }, SAVE_DEBOUNCE_MS);
+  }
+
+  _recoverCutoverBests() {
+    for (const map of ['alpine', 'sakura', 'mesa']) {
+      const layout = this.layoutFor(map);
+      if (layout == null) continue;
+      const archived = new Set();
+      const bests = new Map();
+      for (const [i, best] of this.db.times.entries()) {
+        if (best.map !== map) continue;
+        if (this.isCurrentLayout(best)) bests.set(best.userId, i);
+        else archived.add(best.userId);
+      }
+      for (const lap of this.db.laps) {
+        if (lap.map !== map || lap.layout != null || !archived.has(lap.userId)) continue;
+        // The historical Mesa journal did not save traces. Its default
+        // classification alone cannot distinguish the two gate positions.
+        const evidence = map === 'mesa' ? movedMesaTraceLayout(lap.trace) : this.recordLayout(lap);
+        if (evidence !== layout) continue;
+        const index = bests.get(lap.userId) ?? this.db.times.length;
+        const best = this.db.times[index];
+        if (best && best.ms <= lap.ms) continue;
+        this.db.times[index] = { ...lap };
+        bests.set(lap.userId, index);
+        this._scheduleSave();
+      }
+    }
   }
 
   // Atomic write: dump to a tmp file, then rename it over the real one.

@@ -93,6 +93,41 @@ test('Frostbite legacy ghost traces override the timestamp fallback', () => {
   assert.equal(legacyFrostbiteLayout({ at: post }, cutoff), redraw);
 });
 
+test('accepted cutover laps recover current bests without replacing archived bests', (t) => {
+  const dir = fs.mkdtempSync(path.join(here, '.layout-test-'));
+  const db = path.join(dir, 'db.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const user = { id: 'driver', username: 'driver' };
+  const old = ['sakura', 'alpine', 'mesa'].map((map) => ({
+    userId: user.id, username: user.username, map, ms: 20000, at: '2026-11-01T00:00:00Z',
+    trace: map === 'mesa' ? [[-20.51, -32.06, 0], [-20.51, -32.06, 20000]] : null,
+  }));
+  const accepted = old.map((r) => ({
+    ...r, trace: null, ms: 23000, at: '2026-12-05T02:00:00Z',
+  }));
+  const mesaTrace = [[-5.49, -32.15, 0], [-5.49, -32.15, 24000]];
+  fs.writeFileSync(db, JSON.stringify({ times: old, laps: [
+    ...old, ...accepted, { ...accepted[2], ms: 24000, trace: mesaTrace },
+    { ...accepted[0], ms: 25000 },
+    { ...accepted[0], ms: 19000, layout: legacyLayoutId('sakura') },
+  ] }));
+  const store = new Store(db);
+  t.after(() => store.close());
+  assert.equal(store.topTimes('sakura')[0]?.ms, 23000);
+  assert.deepEqual(store.bestsFor(user.id), { sakura: 23000, alpine: 23000, mesa: 24000 });
+  assert.equal(store.ghostFor('sakura'), null);
+  assert.deepEqual(store.ghostFor('mesa').trace, mesaTrace);
+  assert.equal(store.submitTime(user, 26000, 'sakura')[0].ms, 23000);
+  assert.deepEqual(store.db.times.slice(0, old.length), old);
+  assert.equal(store.clearTimes('sakura').removed, 1);
+  store.flush();
+  const reloaded = new Store(db);
+  t.after(() => reloaded.close());
+  assert.deepEqual(reloaded.topTimes('sakura'), []);
+  assert.equal(reloaded.bestsFor(user.id).alpine, 23000);
+  assert.deepEqual(reloaded.db.times[0], old[0]);
+});
+
 test('untagged Mesa times recorded at the former gate remain history', (t) => {
   const dir = fs.mkdtempSync(path.join(here, '.layout-test-'));
   const db = path.join(dir, 'db.json');
