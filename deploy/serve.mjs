@@ -21,6 +21,7 @@ const MIME = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp',
   '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8',
   '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav',
+  '.mp4': 'video/mp4', '.webm': 'video/webm',
   '.wasm': 'application/wasm',
 };
 
@@ -46,9 +47,28 @@ function serve(req, res, url) {
   // hashed vite assets are immutable; the shell must always be fresh
   if (url.pathname.startsWith('/assets/')) headers['cache-control'] = 'public, max-age=31536000, immutable';
   else headers['cache-control'] = 'no-cache';
-  headers['content-length'] = fs.statSync(file).size;
-  res.writeHead(200, headers);
-  createReadStream(file).pipe(res);
+  const size = fs.statSync(file).size;
+  headers['content-length'] = size;
+  headers['accept-ranges'] = 'bytes';
+  let status = 200, streamOptions;
+  // Safari probes MP4s with bytes=0-1 and seeks with further byte ranges.
+  // Ignore multipart/malformed ranges and unknown If-Range validators.
+  const range = !req.headers['if-range'] && /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (range && (range[1] || range[2])) {
+    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= size) {
+      res.writeHead(416, { ...headers, 'content-range': `bytes */${size}`, 'content-length': 0 });
+      return res.end();
+    }
+    status = 206;
+    headers['content-range'] = `bytes ${start}-${end}/${size}`;
+    headers['content-length'] = end - start + 1;
+    streamOptions = { start, end };
+  }
+  res.writeHead(status, headers);
+  if (req.method === 'HEAD') return res.end();
+  createReadStream(file, streamOptions).pipe(res);
 }
 
 function proxy(req, res, url) {
