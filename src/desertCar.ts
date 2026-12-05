@@ -123,10 +123,10 @@ export function buildDesertCar(): THREE.Group {
     // One frame: A post -> rail -> C post, all landing on y 1.30, uniform 0.075 width.
     // Proud of the glass by ~0.03 so the posts read at 360p without going chunky.
     beam(new THREE.Vector3(side * 0.86, 0.86, 0.90), new THREE.Vector3(side * 0.60, 1.30, -0.04), 0.075, M.sand); // A-pillar
-    beam(new THREE.Vector3(side * 0.88, 0.86, -0.34), new THREE.Vector3(side * 0.60, 1.30, -0.34), 0.075, M.sand); // B-pillar
+    shell.windowPost(CABIN, -0.34, side, 0.075, M.sand); // B-pillar
     beam(new THREE.Vector3(side * 0.60, 1.30, -0.04), new THREE.Vector3(side * 0.60, 1.30, -1.62), 0.060, M.sand); // roof rail
     beam(new THREE.Vector3(side * 0.60, 1.30, -1.62), new THREE.Vector3(side * 0.88, 0.86, -2.02), 0.075, M.sand); // C-pillar
-    beam(new THREE.Vector3(side * 0.85, 0.85, -0.68), new THREE.Vector3(side * 0.60, 1.30, -0.68), 0.065, M.sand); // rear window division
+    shell.windowPost(CABIN, -0.68, side, 0.065, M.sand); // rear window division
     box(0.018, 0.024, 2.86, M.dInk, side * 0.842, 0.755, -0.56); // window sill trim
   }
   outline(box(1.12, 0.030, 1.54, M.sand, 0, 1.300, -0.8325), 1.012); // roof panel

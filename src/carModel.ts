@@ -114,7 +114,7 @@ export function buildCarModel(variant = 0): THREE.Group {
     beam(new THREE.Vector3(s * 0.73, 0.655, 0.64), new THREE.Vector3(s * 0.59, 0.935, -0.25), 0.05, M.cream); // A-pillar
     beam(new THREE.Vector3(s * 0.59, 0.935, -0.25), new THREE.Vector3(s * 0.59, 0.935, -0.95), 0.04, M.cream); // roof rail
     beam(new THREE.Vector3(s * 0.59, 0.935, -0.95), new THREE.Vector3(s * 0.66, 0.74, -1.35), 0.05, M.cream); // C-pillar
-    beam(new THREE.Vector3(s * 0.82, 0.68, -0.60), new THREE.Vector3(s * 0.60, 0.93, -0.60), 0.035, M.dark); // window division
+    shell.windowPost(CABIN, -0.60, s, 0.035, M.dark); // window division
     box(0.10, 0.045, 0.12, M.dark, s * 0.88, 0.69, 0.43);
     box(0.14, 0.085, 0.20, M.cream, s * 0.99, 0.72, 0.43); // aero mirror
   }

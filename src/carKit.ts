@@ -273,6 +273,18 @@ export class CarShell {
     return m;
   }
 
+  /** A window divider follows both the vertical glass and its sloping shoulder.
+   * A single sill-to-roof beam would disappear inside the faceted greenhouse.
+   */
+  windowPost(secs: Section[], z: number, side: 1 | -1, width: number, mat: THREE.Material) {
+    const s = bodyAt(secs, z), lift = 0.012;
+    const sill = new THREE.Vector3(side * (s.hw + lift), s.yb, z);
+    const shoulder = new THREE.Vector3(side * (s.hw + lift), s.ys + lift, z);
+    const roof = new THREE.Vector3(side * (s.tw + lift), s.yt + lift, z);
+    this.beam(sill, shoulder, width, mat);
+    this.beam(shoulder, roof, width, mat);
+  }
+
   /** Flat panel on a flank (normal ±x); points are [z, y] in world space. */
   sidePanel(pts: V2[], side: 1 | -1, x: number, mat: THREE.Material) {
     const shape = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(side > 0 ? -z : z, y)));

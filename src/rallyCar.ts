@@ -112,7 +112,7 @@ export function buildRallyCar(): THREE.Group {
     beam(new THREE.Vector3(side * 0.80, 0.80, 0.62), new THREE.Vector3(side * 0.62, 1.28, 0.18), 0.060, M.white); // A-pillar
     beam(new THREE.Vector3(side * 0.62, 1.28, 0.18), new THREE.Vector3(side * 0.62, 1.28, -0.96), 0.055, M.white); // roof rail
     beam(new THREE.Vector3(side * 0.62, 1.28, -0.96), new THREE.Vector3(side * 0.80, 0.84, -1.40), 0.070, M.white); // C-pillar
-    beam(new THREE.Vector3(side * 0.825, 0.80, -0.36), new THREE.Vector3(side * 0.66, 1.27, -0.40), 0.065, M.white); // B-pillar
+    shell.windowPost(CABIN, -0.40, side, 0.065, M.white); // B-pillar follows the glass facets
     box(0.018, 0.022, 1.86, M.dInk, side * 0.832, 0.795, -0.36); // window sill trim
   }
   outline(box(1.20, 0.030, 1.12, M.white, 0, 1.300, -0.40), 1.012); // roof panel
@@ -146,7 +146,9 @@ export function buildRallyCar(): THREE.Group {
     sidePanel(sill, side, 0.967, M.dInk);
     const slash: [number, number][] = [[-0.98, 0.66], [-1.14, 0.66], [-1.34, 0.38], [-1.20, 0.38]];
     sidePanel(slash, side, 0.969, M.dRed);
-    box(0.012, 0.016, 2.90, M.dInk, side * 0.970, 0.545, 0.00); // rub strip
+    // Break the rub strip around the competition panel, rather than depth-fighting it.
+    box(0.012, 0.016, 0.71, M.dInk, side * 0.970, 0.545, 1.095);
+    box(0.012, 0.016, 1.07, M.dInk, side * 0.970, 0.545, -0.915);
     box(0.012, 0.42, 0.010, M.dInk, side * 0.971, 0.510, 0.96); // front door seam
     box(0.012, 0.42, 0.010, M.dInk, side * 0.971, 0.510, -0.58); // rear door seam
     box(0.020, 0.030, 0.14, M.ink, side * 0.974, 0.660, 0.28);  // door handle
@@ -168,7 +170,8 @@ export function buildRallyCar(): THREE.Group {
     sidePanel([[0.72, 0.32], [0.72, 0.69], [-0.36, 0.69], [-0.36, 0.32]], side, 0.978, M.dInk);
     sidePanel([[0.65, 0.35], [0.65, 0.66], [-0.29, 0.66], [-0.29, 0.35]], side, 0.980, shell.decal(WHITE));
     // A chunky, geometric 7 uses no texture or font dependency.
-    sidePanel([[0.44, 0.60], [0.44, 0.54], [0.12, 0.54], [0.29, 0.39], [0.16, 0.39], [-0.03, 0.56], [-0.03, 0.60]], side, 0.984, M.dInk);
+    const seven: [number, number][] = [[0.44, 0.60], [0.44, 0.54], [0.12, 0.54], [0.29, 0.39], [0.16, 0.39], [-0.03, 0.56], [-0.03, 0.60]];
+    sidePanel(seven.map(([z, y]) => [side < 0 ? 0.41 - z : z, y]), side, 0.984, M.dInk);
   }
 
   for (const side of [1, -1] as const) {
