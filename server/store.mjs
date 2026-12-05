@@ -56,6 +56,10 @@ const SAVE_DEBOUNCE_MS = 1000; // at most one disk write per second
 const DUMMY_SALT = '00'.repeat(16); // burn time on unknown-user logins
 const CUTOVER_MAPS = ['alpine', 'sakura', 'mesa'];
 
+function hasReplayTrace(record) {
+  return Array.isArray(record.trace) && record.trace.length >= 2;
+}
+
 export class StoreError extends Error {
   constructor(status, code, message) {
     super(message ?? code);
@@ -302,7 +306,7 @@ export class Store {
    *  points (heading may be null on older lines). */
   ghostFor(map = DEFAULT_MAP) {
     const best = this._currentBests(map)[0];
-    if (!best || !Array.isArray(best.trace) || best.trace.length < 2) return null;
+    if (!best || !hasReplayTrace(best)) return null;
     return {
       username: best.username,
       layout: this.layoutFor(map),
@@ -632,7 +636,10 @@ export class Store {
     for (const t of this.db.times) {
       if (t.map !== map || !this.isCurrentLayout(t)) continue;
       const best = bests.get(t.userId);
-      if (!best || t.ms < best.ms || (t.ms === best.ms && t.layout != null && best.layout == null)) {
+      const winsTie = best && t.ms === best.ms && (
+        hasReplayTrace(t) !== hasReplayTrace(best) ? hasReplayTrace(t) : t.layout != null && best.layout == null
+      );
+      if (!best || t.ms < best.ms || winsTie) {
         bests.set(t.userId, t);
       }
     }

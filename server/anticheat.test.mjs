@@ -175,6 +175,25 @@ test('correcting the Sakura cutoff restores the verified best and ghost', (t) =>
   assert.deepEqual(corrected.board.map((row) => row.ms), [23000, 24000]);
 });
 
+test('a tied journal lap does not displace a replayable Sakura ghost on restart', (t) => {
+  const dir = fs.mkdtempSync(path.join(here, '.layout-test-'));
+  const db = path.join(dir, 'db.json');
+  const at = '2026-12-05T02:00:00Z';
+  const trace = [[-33.61, 32.19, 0], [-33.61, 32.19, 23000]];
+  const best = { userId: 'driver', username: 'driver', map: 'sakura', ms: 23000, at, trace };
+  const { trace: _, ...lap } = best;
+  fs.writeFileSync(db, JSON.stringify({
+    times: [best], laps: [{ ...lap, layout: trackLayoutIds().sakura }],
+  }));
+  const store = new Store(db);
+  t.after(() => {
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  assert.deepEqual(store.topTimes('sakura').map((row) => row.ms), [23000]);
+  assert.deepEqual(store.ghostFor('sakura')?.trace, trace);
+});
+
 test('Sakura legacy traces override dates only when one gate matches', () => {
   const pre = '2026-12-05T01:59:23Z';
   const post = '2026-12-05T01:59:24Z';
