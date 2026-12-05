@@ -1412,7 +1412,7 @@ async function boot() {
   const backToTitle = () => {
     if (garage) setGarage(false);
     if (!running && !started) return;   // already parked on the title
-    if (!net.finished) net.resetRace();
+    if (!net.finished) net.resetRace(gamePixBuild);
     recorder.noteEvent('menu');
     recorder.endLap(0, false);           // the lap in progress is a partial
     resetRaceLocal();

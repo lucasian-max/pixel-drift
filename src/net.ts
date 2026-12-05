@@ -487,9 +487,9 @@ export class Net {
   }
 
   /** Ask the server to restart the room (or just this car before a finish). */
-  resetRace() {
+  resetRace(toLobby = false) {
     if (!this.connected || !this.ws) return;
-    try { this.ws.send(JSON.stringify({ t: 'reset' })); } catch { /* dropped */ }
+    try { this.ws.send(JSON.stringify({ t: 'reset', ...(toLobby && { lobby: true }) })); } catch { /* dropped */ }
   }
 
   /** Call every frame. `self` is null on the title screen (lobby only). */

@@ -154,6 +154,10 @@ export class Rooms {
         for (const racer of room.clients.values()) this.resetClient(room, racer, true);
         this.broadcast(room, { t: 'rematch', laps: LAPS });
         this.broadcast(room, { t: 'start', ms: COUNTDOWN });
+      } else if (msg.lobby === true && room.clients.size === 1 && room.startAt) {
+        room.startAt = 0;
+        room.best = null;
+        this.resetClient(room, c, true);
       } else this.resetClient(room, c);
       return;
     }
