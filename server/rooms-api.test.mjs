@@ -152,6 +152,21 @@ test('HTTP and WS integrate room tickets, bearer accounts, origins and the live 
     assert.deepEqual(saved.body.ghost, board.ghost);
   });
 
+  await t.test('lap uploads have their own bounded JSON body limit', async () => {
+    const { mapId: map, ms, trace } = JSON.parse(
+      readFileSync(new URL('./fixtures/rejections/clean-lap.json', import.meta.url), 'utf8'),
+    );
+    const lap = { map, layout: trackLayoutIds()[map], ms, trace };
+    const token = auth.body.token;
+    const padding = ' '.repeat(32768);
+    assert.equal((await post('/api/times', { ...lap, padding }, token)).status, 200);
+    const oversized = ' '.repeat(192 * 1024);
+    const rejected = await post('/api/times', { ...lap, padding: oversized }, token);
+    assert.equal(rejected.status, 413);
+    assert.equal(rejected.body.error, 'payload_too_large');
+    assert.equal((await post('/api/rooms', { room: 'ALPN', padding })).status, 413);
+  });
+
   const arcade = 'https://arcade.example';
   const arcadePreflight = await fetch(base + '/api/rooms', { method: 'OPTIONS', headers: { Origin: arcade } });
   assert.equal(arcadePreflight.headers.get('Access-Control-Allow-Origin'), arcade);

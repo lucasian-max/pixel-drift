@@ -77,6 +77,40 @@ test('the recorder keeps the launch but only timed input counts toward proof', a
   assert.deepEqual(recorder.lapProof(), { samples: 720, steer: 720, throttle: 720 });
 });
 
+test('a 25-minute lap proof survives the 20-minute recording rollover', async () => {
+  const recorder = new Recorder({
+    id: 'interlagos', name: 'Interlagos', roadHalf: 3.8,
+    start: { x: 0, z: 0, heading: 0 }, track: [],
+  });
+  const info = { carName: 'GROUP B', variant: 1, power: 'THUNDERCLAP' };
+  const car = Object.fromEntries(OBS_FIELDS.map((field) => [field, 0]));
+  const drive = (samples, steer, throttle) => {
+    for (let i = 0; i < samples; i++) {
+      recorder.tick(1 / 60, car, { steer, throttle, handbrake: false }, {
+        progress: 0, trackDist: 0, timed: true,
+      });
+    }
+  };
+  const firstEpisode = new Promise((resolve) => { recorder.onEpisode = resolve; });
+  recorder.beginLap(info);
+  drive(72000, 1, 0);
+  const segment = await firstEpisode;
+  assert.equal(segment.obs.length / OBS_FIELDS.length, 72000);
+  assert.equal(segment.complete, false);
+  assert.deepEqual(recorder.lapProof(), { samples: 72000, steer: 72000, throttle: 0 });
+  drive(1, 0, 1);
+  recorder.beginLap(info);
+  drive(17999, 0, 1);
+  const proof = recorder.lapProof();
+  assert.deepEqual(proof, { samples: 90000, steer: 72000, throttle: 18000 });
+  assert.equal(checkProof(readProof(proof), 1500000).state, 'human');
+  recorder.endLap(1500000, true);
+  assert.equal(recorder.lapProof(), null);
+  recorder.beginLap(info);
+  drive(60, 1, 1);
+  assert.deepEqual(recorder.lapProof(), { samples: 60, steer: 60, throttle: 60 });
+});
+
 test('a human proof that lifted and coasted a little is accepted', () => {
   const verdict = checkProof({ samples: 715, steer: 61, throttle: 480 }, 11912);
   assert.equal(verdict.state, 'human');

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { legacyLayoutId } from '../src/layout-id.mjs';
+import { MAX_LAP_TIME_MS } from '../src/lap-limits.mjs';
 import { formerMesaTraceLayout, movedMesaTraceLayout } from '../src/layout-cutover.mjs';
 import { trackLayoutIds } from './anticheat.mjs';
 import { legacyFrostbiteLayout } from './frostbite-cutover.mjs';
@@ -16,7 +17,7 @@ export const USERNAME_RE = /^[a-z0-9_]{3,16}$/;
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 200;
 export const TIME_MIN_MS = 1_000;   // trusted times: only reject nonsense
-export const TIME_MAX_MS = 1_800_000;
+export const TIME_MAX_MS = MAX_LAP_TIME_MS;
 export const DEFAULT_MAP = 'coast';
 export const MAP_RE = /^[a-z0-9_-]{1,32}$/;
 export const ROLE_ADMIN = 'admin';

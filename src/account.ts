@@ -6,6 +6,7 @@
 import type { LapProof } from './recorder';
 import { trackLayouts } from './world';
 import { legacyLayoutId } from './layout-id.mjs';
+import { MAX_LAP_TIME_MS } from './lap-limits.mjs';
 
 export const clientLayouts = trackLayouts();
 const matchesLayout = (map: string, layout?: string) =>
@@ -118,7 +119,6 @@ function writePending(list: PendingLap[]): void {
 const USERNAME_RE = /^[a-z0-9_]{3,16}$/;
 const PASSWORD_MIN = 8;
 const MS_MIN = 1000;   // trusted times; the server allows any real lap
-const MS_MAX = 1800000;
 
 const OFFLINE_MSG = 'cannot reach the server';
 
@@ -317,7 +317,7 @@ export const account = {
     meta?: { car: string; variant: number; proof?: LapProof | null; driftBonusMs?: number },
   ): Promise<SubmitResult> {
     if (!this.user) return { ok: false, error: 'sign in to save times' };
-    if (!Number.isInteger(ms) || ms < MS_MIN || ms > MS_MAX) {
+    if (!Number.isInteger(ms) || ms < MS_MIN || ms > MAX_LAP_TIME_MS) {
       return { ok: false, error: 'lap time out of range' };
     }
     const lapMap = map ?? this.map;

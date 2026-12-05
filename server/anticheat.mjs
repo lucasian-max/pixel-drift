@@ -29,6 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { layoutId } from '../src/layout-id.mjs';
+import { MAX_LAP_TRACE_POINTS } from '../src/lap-limits.mjs';
 import { LAP_GATE_RADIUS } from '../src/layout-cutover.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -168,6 +169,7 @@ export function validateLap(mapId, ms, trace) {
   const track = tracks()[mapId];
   if (!track) return fail('unknown circuit');
   if (!Array.isArray(trace)) return fail('missing lap trace');
+  if (trace.length > MAX_LAP_TRACE_POINTS) return fail('lap trace too long');
   if (!Number.isFinite(ms) || ms <= 0) return fail('lap clock mismatch');
 
   // enough samples to describe a lap (short synthetic laps get some slack)
