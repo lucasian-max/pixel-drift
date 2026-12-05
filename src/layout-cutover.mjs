@@ -42,17 +42,9 @@ export function movedMesaTraceLayout(trace) {
   if (nearGate(trace, MESA_MOVED, 7)) return MESA_MOVED.layout;
 }
 
-export function legacyRecordingLayout(map, trace, at) {
-  if (map === 'alpine' || map === 'sakura') {
-    const frostbite = map === 'alpine';
-    const traced = frostbite ? frostbiteTraceLayout(trace) : sakuraTraceLayout(trace);
-    if (traced) return traced;
-    const redraw = frostbite ? FROSTBITE_REDRAW : SAKURA_REDRAW;
-    if (Date.parse(at) >= Date.parse(redraw.mergedAt)) return redraw.layout;
-  } else if (map === 'mesa') {
-    // There is no known deployment cutoff for Mesa's gate move.
-    const traced = movedMesaTraceLayout(trace);
-    if (traced) return traced;
-  }
-  return browserLegacyLayoutId(map);
+export function legacyRecordingLayout(map, trace, requireTrace) {
+  if (map === 'alpine') return frostbiteTraceLayout(trace);
+  if (map === 'sakura') return sakuraTraceLayout(trace);
+  if (map === 'mesa') return movedMesaTraceLayout(trace) ?? formerMesaTraceLayout(trace);
+  if (!requireTrace) return browserLegacyLayoutId(map);
 }

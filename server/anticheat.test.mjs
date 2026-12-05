@@ -280,11 +280,13 @@ test('recorder exports and retries legacy runs only when evidence identifies the
   const mesa = DATA.mesa.start;
   const current = [
     run('sakura-trace', 'sakura', pre, [-33.606914, 32.193712]),
-    run('sakura-date', 'sakura', post, [-45.8, 16.3]),
-    run('alpine-date', 'alpine', post, null, false),
     run('mesa-trace', 'mesa', post, [mesa.x, mesa.z]),
+    run('tagged-current', 'sakura', post, null, false, layout.sakura),
   ];
   const history = [
+    run('sakura-date', 'sakura', post, [-45.8, 16.3]),
+    run('alpine-date', 'alpine', post, null, false),
+    run('alpine-stale-tab', 'alpine', post, [-18.5161, 36.6530], false),
     run('sakura-old', 'sakura', post, [-57.998935, 0.457491]),
     run('sakura-unknown', 'sakura', '', [-45.8, 16.3]),
     run('sakura-tagged-old', 'sakura', post, [-33.606914, 32.193712], true, legacyLayoutId('sakura')),
@@ -302,11 +304,15 @@ test('recorder exports and retries legacy runs only when evidence identifies the
   } });
   const exported = (await recorder.exportJsonl()).trim().split('\n').map(JSON.parse)
     .filter((row) => row.kind === 'episode');
-  assert.deepEqual(exported.map(({ id, layout }) => [id, layout]).sort(),
-    current.map((ep) => [ep.id, layout[ep.mapId]]).sort());
   assert.deepEqual(await recorder.uploadPending(), { episodes: current.length });
   assert.equal(uploads, current.length);
-  assert.deepEqual([...stores.episodes.values()], history);
+  assert.deepEqual(exported.map(({ id, layout }) => [id, layout]).sort(),
+    current.map((ep) => [ep.id, layout[ep.mapId]]).sort());
+  assert.deepEqual([...stores.episodes.values()], [
+    ...current.filter((ep) => ep.layout == null).map((ep) => ({ ...ep, uploaded: true })), ...history,
+  ]);
+  assert.deepEqual(await recorder.uploadPending(), { episodes: 0 });
+  assert.deepEqual(await recorder.upload(), { episodes: 0, bytes: 0 });
 });
 
 const SAMPLE_MS = 200; // the client's lap trace interval

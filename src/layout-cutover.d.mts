@@ -1,5 +1,5 @@
 export function legacyRecordingLayout(
   map: string,
   trace: [number, number][] | undefined,
-  at: string,
+  requireTrace: boolean,
 ): string | undefined;
