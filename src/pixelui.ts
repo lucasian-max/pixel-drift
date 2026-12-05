@@ -1911,35 +1911,39 @@ export class PixelUI {
       }
     }
 
+    const playButton = (b: Button, size: number, enabled: boolean, breath: number) => {
+      const hovered = hot === b.id;
+      const shadow = hovered ? 4 : 2 + breath;
+      pxRect(c, b.x + shadow, b.y + shadow, b.w, b.h, SHADOW);
+      pxRect(c, b.x, b.y, b.w, b.h, enabled ? (hovered ? '#e6604e' : ACCENT) : SLAB);
+      c.fillStyle = CREAM;
+      c.fillRect(b.x, b.y, b.w, 1);
+      c.fillRect(b.x, b.y + b.h - 1, b.w, 1);
+      c.fillRect(b.x, b.y + 1, 1, b.h - 2);
+      c.fillRect(b.x + b.w - 1, b.y + 1, 1, b.h - 2);
+      this.text(b.label, b.x + b.w / 2, b.y + (b.h - size) / 2, {
+        size, weight: 700, color: enabled ? CREAM : HINT, align: 'center',
+      });
+      if (enabled) this.buttons.push({ ...b });
+    };
+
     /* ---- PLAY: a key, not a chip. It idles with a one-pixel breath ------ */
     const playA = this.stage(t, 0.56, 0.12, 3);
     if (playA > 0) {
       const press = this.press(this.bSolo.id);
       const settle = Math.round((1 - playA) * 8);
       const breath = (time * 1.8) % 2 < 1 ? 0 : 1;
-      const hovered = hot === this.bSolo.id;
-      const canStart = !state.room || (state.connected && !state.roomStatus);
+      const canStart = !state.room || (state.connected === true && !state.roomStatus);
       this.bSolo.label = state.room ? 'START RACE' : 'PLAY SOLO';
       this.bSolo.w = state.room ? 128 : soloW;
       this.bSolo.h = playH + press.dh;
       this.bSolo.x = Math.round(state.room ? cx - this.bSolo.w / 2 : gx);
       this.bSolo.y = yPlay + settle + press.dy - breath;
-      const b = this.bSolo;
-      const shadow = hovered ? 4 : 2 + breath;
-      pxRect(c, b.x + shadow, b.y + shadow, b.w, b.h, SHADOW);
-      pxRect(c, b.x, b.y, b.w, b.h, canStart ? (hovered ? '#e6604e' : ACCENT) : SLAB);
-      c.fillStyle = CREAM;
-      c.fillRect(b.x, b.y, b.w, 1);
-      c.fillRect(b.x, b.y + b.h - 1, b.w, 1);
-      c.fillRect(b.x, b.y + 1, 1, b.h - 2);
-      c.fillRect(b.x + b.w - 1, b.y + 1, 1, b.h - 2);
-      const labelSize = state.room ? 15 : 10;
-      this.text(b.label, b.x + b.w / 2, b.y + (b.h - labelSize) / 2, {
-        size: labelSize, weight: 700, color: canStart ? CREAM : HINT, align: 'center',
-      });
-      if (canStart) this.buttons.push({ ...b });
+      playButton(this.bSolo, state.room ? 15 : 10, canStart, breath);
       if (!state.room) {
-        titleButton('online', 'ONLINE', onlineX, b.y, gridRight - onlineX, b.h, 10);
+        playButton({
+          id: 'online', label: 'ONLINE', x: onlineX, y: this.bSolo.y, w: gridRight - onlineX, h: this.bSolo.h,
+        }, 10, true, breath);
       }
     }
 

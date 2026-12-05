@@ -61,17 +61,24 @@ html, body {
 #game:active { cursor: grabbing; }
 
 #online {
+  --cream: #f2eee1;
+  --accent: #e0513f;
+  --accent-hover: #e6604e;
+  --slab: rgba(43, 43, 51, .88);
+  --line: rgba(242, 238, 225, .22);
+  --hint: rgba(242, 238, 225, .58);
+  --shadow: rgba(8, 10, 12, .8);
   width: min(410px, calc(100vw - 28px));
   max-height: calc(100dvh - 28px);
   padding: 22px;
-  border: 2px solid #f2eee1;
-  background: #292931;
-  color: #f2eee1;
-  box-shadow: 5px 5px #14161a;
+  border: 1px solid var(--cream);
+  background: var(--slab);
+  color: var(--cream);
+  box-shadow: 4px 4px var(--shadow);
   font: 14px/1.45 Silkscreen, ui-monospace, monospace;
 }
 #online::backdrop { background: rgba(12, 14, 18, .75); }
-#online h2 { margin: 0 0 18px; font-size: 24px; }
+#online h2 { margin: 0 0 18px; font-size: 20px; }
 #online .online-create {
   display: flex;
   flex-wrap: wrap;
@@ -79,7 +86,7 @@ html, body {
   gap: 10px;
   padding-bottom: 16px;
   margin-bottom: 16px;
-  border-bottom: 1px solid #949298;
+  border-bottom: 1px solid var(--line);
 }
 #online .online-create p { margin: 0; }
 #online input {
@@ -87,26 +94,34 @@ html, body {
   margin-top: 6px;
   padding: 10px;
   color: inherit;
-  background: #14161a;
-  border: 1px solid #949298;
-  font: 16px ui-monospace, monospace;
+  background: var(--shadow);
+  border: 1px solid var(--line);
+  font: inherit;
+  font-size: 16px;
   user-select: text;
 }
-#online input::placeholder { color: #aaa7a3; }
-#online p { margin: 10px 0 0; }
+#online input::placeholder { color: var(--hint); }
+#online p { margin: 10px 0 0; color: var(--hint); }
 #online .join-status { min-height: 2.9em; color: #ffc1ad; }
 #online .join-actions { display: flex; justify-content: end; gap: 10px; margin-top: 14px; }
 #online button {
   padding: 7px 10px;
   color: inherit;
-  background: #32323b;
-  border: 1px solid #f2eee1;
+  background: var(--slab);
+  border: 1px solid var(--line);
+  box-shadow: 2px 2px var(--shadow);
   font: inherit;
+  font-weight: 700;
   cursor: pointer;
 }
-#online button[type="submit"], #online #create-room { background: #a2372e; }
+#online button:hover { border-color: var(--cream); }
+#online button[type="submit"], #online #create-room {
+  background: var(--accent);
+  border-color: var(--cream);
+}
+#online button[type="submit"]:enabled:hover, #online #create-room:enabled:hover { background: var(--accent-hover); }
 #online button:disabled { opacity: .6; cursor: wait; }
-#online :focus-visible { outline: 2px solid #f2eee1; outline-offset: 2px; }
+#online :focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
 
 #boot-error {
   display: none;
