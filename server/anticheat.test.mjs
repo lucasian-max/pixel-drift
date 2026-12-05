@@ -32,6 +32,12 @@ const LAYOUT_FIXTURE = {
   start: { x: 0, z: 0, heading: 0 },
   points: [[0, 0], [0, 40], [40, 40], [40, 0], [0, 0]],
 };
+const CUTOVER_LAYOUTS = {
+  alpine: '34b42c9dda0744a6',
+  sakura: 'b4adad250c0087e2',
+  mesa: '987d2557329afd77',
+};
+const WIDER_MESA_FIXTURE_ID = 'fixture-mesa-wider';
 
 test('game and validator agree on every layout ID', async () => {
   const vite = await createServer({ configFile: false, server: { middlewareMode: true, ws: false } });
@@ -90,7 +96,7 @@ test('Frostbite legacy ghost traces override the timestamp fallback', () => {
   const pre = '2026-12-05T01:44:40Z';
   const post = '2026-12-05T01:44:41Z';
   const original = legacyLayoutId('alpine');
-  const redraw = '34b42c9dda0744a6';
+  const redraw = CUTOVER_LAYOUTS.alpine;
   const cutoff = Date.parse(post);
   const oldGate = [-18.5161, 36.6530, 0];
   const newGate = [18.7949, -49.0105, 0];
@@ -119,7 +125,13 @@ test('accepted cutover laps recover current bests without replacing archived bes
     { ...accepted[0], ms: 25000 },
     { ...accepted[0], ms: 19000, layout: legacyLayoutId('sakura') },
   ] }));
-  const store = new Store(db);
+  const widerMesa = new Store(db, { mesa: WIDER_MESA_FIXTURE_ID });
+  assert.deepEqual(widerMesa.topTimes('mesa'), []);
+  assert.equal(widerMesa.bestsFor(user.id).mesa, undefined);
+  assert.equal(widerMesa.ghostFor('mesa'), null);
+  assert.deepEqual(widerMesa.db.times.filter((row) => row.map === 'mesa'), [old[2]]);
+
+  const store = new Store(db, CUTOVER_LAYOUTS);
   t.after(() => store.close());
   assert.equal(store.topTimes('sakura')[0]?.ms, 23000);
   assert.deepEqual(store.bestsFor(user.id), { sakura: 23000, alpine: 23000, mesa: 24000 });
@@ -129,7 +141,7 @@ test('accepted cutover laps recover current bests without replacing archived bes
   assert.deepEqual(store.db.times.slice(0, old.length), old);
   assert.equal(store.clearTimes('sakura').removed, 1);
   store.flush();
-  const reloaded = new Store(db);
+  const reloaded = new Store(db, CUTOVER_LAYOUTS);
   t.after(() => reloaded.close());
   assert.deepEqual(reloaded.topTimes('sakura'), []);
   assert.equal(reloaded.bestsFor(user.id).alpine, 23000);
@@ -155,7 +167,7 @@ test('correcting the Sakura cutoff restores the verified best and ghost', (t) =>
   const dir = fs.mkdtempSync(path.join(here, '.layout-test-'));
   const db = path.join(dir, 'db.json');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const layout = trackLayoutIds().sakura;
+  const layout = CUTOVER_LAYOUTS.sakura;
   const old = { userId: 'driver', username: 'driver', map: 'sakura', ms: 19000, at: '2026-12-05T01:00:00Z' };
   const wronglyDated = { ...old, ms: 20000, at: '2026-12-05T01:30:00Z' };
   const trace = [[-33.61, 32.19, 0], [-33.61, 32.19, 23000]];
@@ -167,7 +179,7 @@ test('correcting the Sakura cutoff restores the verified best and ghost', (t) =>
   }));
   const read = (cutoff) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
     import { Store } from ${JSON.stringify(new URL('./store.mjs', import.meta.url).href)};
-    const store = new Store(process.argv[1]);
+    const store = new Store(process.argv[1], { sakura: ${JSON.stringify(layout)} });
     console.log(JSON.stringify({
       board: store.topTimes('sakura'), bests: store.bestsFor('driver'), ghost: store.ghostFor('sakura'),
     }));
@@ -189,9 +201,9 @@ test('a tied journal lap does not displace a replayable Sakura ghost on restart'
   const best = { userId: 'driver', username: 'driver', map: 'sakura', ms: 23000, at, trace };
   const { trace: _, ...lap } = best;
   fs.writeFileSync(db, JSON.stringify({
-    times: [best], laps: [{ ...lap, layout: trackLayoutIds().sakura }],
+    times: [best], laps: [{ ...lap, layout: CUTOVER_LAYOUTS.sakura }],
   }));
-  const store = new Store(db);
+  const store = new Store(db, CUTOVER_LAYOUTS);
   t.after(() => {
     store.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -205,7 +217,7 @@ test('Sakura legacy traces override dates only when one gate matches', () => {
   const post = '2026-12-05T01:59:24Z';
   const cutoff = Date.parse(post);
   const original = legacyLayoutId('sakura');
-  const redraw = 'b4adad250c0087e2';
+  const redraw = CUTOVER_LAYOUTS.sakura;
   const oldGate = [-57.998935, 0.457491];
   const newGate = [-33.606914, 32.193712];
   const middle = [-45.8, 16.3];
@@ -218,7 +230,7 @@ test('Sakura legacy traces override dates only when one gate matches', () => {
 });
 
 test('local bests use only the current layout without removing history', () => {
-  const layouts = trackLayoutIds();
+  const layouts = { alpine: 'fixture-alpine-next', interlagos: 'fixture-interlagos-next' };
   const values = new Map([
     ['sprite-drift:best:interlagos', '20'],
     ['pixel-drift:best:alpine', '15'],
@@ -303,11 +315,10 @@ test('recorder exports and retries legacy runs only when evidence identifies the
     obs: gate ? [...sample(gate), ...sample(gate)] : [],
     act: gate ? Array(ACT_FIELDS.length * 2).fill(0) : [],
   });
-  const layout = trackLayoutIds();
-  const mesa = DATA.mesa.start;
+  const layout = CUTOVER_LAYOUTS;
   const current = [
     run('sakura-trace', 'sakura', pre, [-33.606914, 32.193712]),
-    run('mesa-trace', 'mesa', post, [mesa.x, mesa.z]),
+    run('mesa-trace', 'mesa', post, [-5.49246, -32.14843]),
     run('tagged-current', 'sakura', post, null, false, layout.sakura),
   ];
   const history = [
@@ -321,9 +332,14 @@ test('recorder exports and retries legacy runs only when evidence identifies the
     run('mesa-old', 'mesa', post, [-20.51, -32.06]),
     run('mesa-unknown', 'mesa', post, null, false),
   ];
-  const tracks = ['alpine', 'mesa'].map((id) => ({ id, ...DATA[id] }));
+  const tracks = Object.entries(layout).map(([mapId, id]) => ({
+    ...LAYOUT_FIXTURE, id: `${mapId}:${id}`, mapId, layout: id,
+  }));
+  tracks.push({
+    ...LAYOUT_FIXTURE, id: `mesa:${WIDER_MESA_FIXTURE_ID}`, mapId: 'mesa', layout: WIDER_MESA_FIXTURE_ID,
+  });
   const stores = mockRecorderStore(t, tracks, [...current, ...history]);
-  const map = { id: 'sakura', ...DATA.sakura, track: DATA.sakura.points.map(([x, z]) => ({ x, z })) };
+  const map = { ...LAYOUT_FIXTURE, track: LAYOUT_FIXTURE.points.map(([x, z]) => ({ x, z })) };
   let uploads = 0;
   const recorder = new Recorder(map, { layouts: layout, fetch: async () => {
     uploads++;
@@ -331,6 +347,8 @@ test('recorder exports and retries legacy runs only when evidence identifies the
   } });
   const exported = (await recorder.exportJsonl()).trim().split('\n').map(JSON.parse)
     .filter((row) => row.kind === 'episode');
+  const newerMesa = new Recorder(map, { layouts: { mesa: WIDER_MESA_FIXTURE_ID } });
+  assert.doesNotMatch(await newerMesa.exportJsonl(), /"kind":"episode"/);
   assert.deepEqual(await recorder.uploadPending(), { episodes: current.length });
   assert.equal(uploads, current.length);
   assert.deepEqual(exported.map(({ id, layout }) => [id, layout]).sort(),
