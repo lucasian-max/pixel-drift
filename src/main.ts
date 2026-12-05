@@ -49,8 +49,7 @@ const BASE_HEIGHT = 360;
 /* Cloudflare Turnstile: an invisible-until-needed human check rendered into
  * the signup form. The site key is public by design (it identifies the
  * widget, it does not verify anything); the secret lives server-side. */
-const TURNSTILE_SITEKEY = (gamePixBuild && import.meta.env.VITE_GAMEPIX_TURNSTILE_SITEKEY)
-  || '0x4AAAAAAGWSXQab4CExjYpd';
+const TURNSTILE_SITEKEY = '0x4AAAAAAGWSXQab4CExjYpd';
 interface TurnstileApi {
   render: (el: HTMLElement, opts: Record<string, unknown>) => string;
   getResponse: (id?: string) => string | undefined;
@@ -120,10 +119,10 @@ const loginForm = (() => {
       <label for="login-pass">PASSWORD</label>
       <input id="login-pass" type="password" autocomplete="current-password" />
       <p id="login-error" aria-live="polite"></p>
-      <div id="login-turnstile"></div>
+      ${gamePixBuild ? '<p>New player? Create an account on the Pixel Drift website first, then sign in here.</p>' : '<div id="login-turnstile"></div>'}
       <div class="login-row">
         <button type="submit" id="login-go">SIGN IN</button>
-        <button type="button" id="login-new">CREATE ACCOUNT</button>
+        ${gamePixBuild ? '' : '<button type="button" id="login-new">CREATE ACCOUNT</button>'}
         <button type="button" id="login-cancel">CANCEL</button>
       </div>
     </form>`;
@@ -134,7 +133,7 @@ const loginForm = (() => {
   const passEl = overlay.querySelector<HTMLInputElement>('#login-pass')!;
   const errEl = overlay.querySelector<HTMLElement>('#login-error')!;
   const turnstileEl = overlay.querySelector<HTMLElement>('#login-turnstile')!;
-  const newBtn = overlay.querySelector<HTMLButtonElement>('#login-new')!;
+  const newBtn = overlay.querySelector<HTMLButtonElement>('#login-new');
   const cancelBtn = overlay.querySelector<HTMLButtonElement>('#login-cancel')!;
   const allBtns = Array.from(overlay.querySelectorAll<HTMLButtonElement>('button'));
 
@@ -260,10 +259,6 @@ const loginForm = (() => {
     if (mode === 'signup') {
       const t = turnstileToken();
       if (!t) {
-        if (gamePixBuild && !checkFailed && !widgetId) {
-          loadTurnstile();
-          armCheck();
-        }
         errEl.textContent = checkFailed
           ? 'human check did not load — press RETRY'
           : 'human check still running — one moment';
@@ -312,7 +307,7 @@ const loginForm = (() => {
   }
 
   form.addEventListener('submit', (e) => { e.preventDefault(); void submit('login'); });
-  newBtn.addEventListener('click', () => void submit('signup'));
+  newBtn?.addEventListener('click', () => void submit('signup'));
   cancelBtn.addEventListener('click', close);
 
   return { open, isOpen: () => overlay.classList.contains('open') };

@@ -87,16 +87,21 @@ const PENDING_KEY = 'pixel-drift:pending-laps';
    still leads wherever it works; the token is what carries the embed. */
 const SESSION_KEY = 'pixel-drift:session-token';
 const gamePixBuild = import.meta.env.MODE === 'gamepix';
-const sessionStorageForBuild = () => gamePixBuild ? sessionStorage : localStorage;
+declare global {
+  interface Window {
+    pixelDriftSession?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+  }
+}
+const sessionStorageForBuild = () => gamePixBuild ? window.pixelDriftSession : localStorage;
 let sessionToken: string | null = null;
 const rememberSession = (token: string | null) => {
   sessionToken = token;
   try {
-    if (token) sessionStorageForBuild().setItem(SESSION_KEY, token);
-    else sessionStorageForBuild().removeItem(SESSION_KEY);
+    if (token) sessionStorageForBuild()?.setItem(SESSION_KEY, token);
+    else sessionStorageForBuild()?.removeItem(SESSION_KEY);
   } catch { /* private mode: the token lives in memory alone */ }
 };
-try { sessionToken = sessionStorageForBuild().getItem(SESSION_KEY); } catch { /* private mode */ }
+try { sessionToken = sessionStorageForBuild()?.getItem(SESSION_KEY) ?? null; } catch { /* private mode */ }
 const PENDING_MAX = 8;   // a session's worth; older laps age out first
 
 function readPending(): PendingLap[] {
