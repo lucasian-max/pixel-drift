@@ -82,7 +82,7 @@ determined reverse engineering.
 `server/track-data.json` is generated from the game's actual smoothed track
 (`game.world.track`, `start`, `roadHalf`, `name` per map). Regenerate it
 whenever a circuit layout changes, or the server will validate against the
-old line. Current lengths: Coast 358.2 m, Frostbite 420.6 m, Sakura 410.0 m.
+old line. Current lengths: Coast 358.2 m, Frostbite 424.1 m, Sakura 410.0 m.
 
 Every accepted submission is also appended to the lap history (capped at
 5000) for the data desk. The best entry keeps a downsampled trace for future

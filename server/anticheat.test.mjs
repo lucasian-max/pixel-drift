@@ -336,8 +336,8 @@ test('rules keep the derived numbers honest', () => {
 });
 
 /* alpine runs its centreline close to itself: two stretches 18.2 m apart
-   (arc 228 m -> 299 m, 71 m of road between them) and 20.4 m apart (arc 164 m
-   -> 248 m, 85 m), and the validator's own off-road tolerance is
+   (arc 58 m -> 129 m, 71 m of road between them) and 20.4 m apart across the
+   start line, and the validator's own off-road tolerance is
    roadHalf + MAX_OFF_TRACK = 18.2 m. A car can therefore cross between the two
    branches while every sample stays near some part of the circuit, which is
    invisible to distance-to-track and to the bounding box: only the stretch of
@@ -435,7 +435,7 @@ test('an alpine lap that follows the road passes', () => {
 
 test('an alpine lap that cuts the switchback fails', () => {
   // 18.2 m across the grass, rejoining 71 m up the road
-  const lap = alpineLap({ from: 228, to: 299, by: 'grass' });
+  const lap = alpineLap({ from: 58, to: 129, by: 'grass' });
   const v = validateLap('alpine', lap.ms, lap.trace);
   assert.equal(v.ok, false, 'cut lap accepted');
   assert.equal(v.reason, 'incomplete circuit');
@@ -444,7 +444,7 @@ test('an alpine lap that cuts the switchback fails', () => {
 test('an alpine switchback cut taken with a placement fails', () => {
   // the mark makes the jump legal-looking, but the road between the two
   // branches is still never passed
-  const lap = alpineLap({ from: 228, to: 299, by: 'mark' });
+  const lap = alpineLap({ from: 58, to: 129, by: 'mark' });
   assert.equal(lap.trace.filter((p) => p.e === 'blink').length, 1);
   const v = validateLap('alpine', lap.ms, lap.trace);
   assert.equal(v.ok, false, 'marked cut accepted');
