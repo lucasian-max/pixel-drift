@@ -16,7 +16,10 @@ import { createServer } from 'vite';
 import { validateLap, RULES, trackList, trackLayoutIds } from './anticheat.mjs';
 import { Store } from './store.mjs';
 import { legacyFrostbiteLayout } from './frostbite-cutover.mjs';
+import { legacySakuraLayout, sakuraTraceLayout } from './sakura-cutover.mjs';
 import { layoutId, legacyLayoutId } from '../src/layout-id.mjs';
+import { localBestKey, readLocalBest } from '../src/localBest.ts';
+import { Recorder } from '../src/recorder.ts';
 import { appendTunnelBlink } from '../src/lapTrace.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -103,6 +106,88 @@ test('untagged Mesa times recorded at the former gate remain history', (t) => {
   assert.equal(store.bestsFor(old.userId).mesa, current.ms);
   assert.deepEqual(store.ghostFor('mesa').trace, current.trace);
   assert.deepEqual(store.db.times, [old, current]);
+});
+
+test('Sakura legacy traces override dates only when one gate matches', () => {
+  const pre = '2026-12-05T01:59:23Z';
+  const post = '2026-12-05T01:59:24Z';
+  const cutoff = Date.parse(post);
+  const original = legacyLayoutId('sakura');
+  const redraw = 'b4adad250c0087e2';
+  const oldGate = [-57.998935, 0.457491];
+  const newGate = [-33.606914, 32.193712];
+  const middle = [-45.8, 16.3];
+  assert.equal(legacySakuraLayout({ at: post, trace: [oldGate, oldGate] }, cutoff), original);
+  assert.equal(legacySakuraLayout({ at: pre, trace: [newGate, newGate] }, cutoff), redraw);
+  assert.equal(sakuraTraceLayout([middle, middle]), undefined);
+  assert.equal(legacySakuraLayout({ at: pre, trace: [middle, middle] }, cutoff), original);
+  assert.equal(legacySakuraLayout({ at: post, trace: [middle, middle] }, cutoff), redraw);
+  assert.equal(legacySakuraLayout({ at: post }, cutoff + 1000), original);
+});
+
+test('local bests use only the current layout without removing history', () => {
+  const layouts = trackLayoutIds();
+  const values = new Map([
+    ['sprite-drift:best:coast', '20'],
+    ['pixel-drift:best:alpine', '15'],
+    ['pixel-drift:best:mesa', '14'],
+    [localBestKey('alpine', legacyLayoutId('alpine')), '16'],
+    [localBestKey('alpine', layouts.alpine), '23'],
+  ]);
+  const storage = { getItem: (key) => values.get(key) ?? null };
+  assert.equal(readLocalBest(storage, 'coast', layouts.coast, 4230), 20);
+  assert.equal(readLocalBest(storage, 'alpine', layouts.alpine, 5000), 23);
+  assert.equal(readLocalBest(storage, 'mesa', layouts.mesa, 4740), 0);
+  assert.equal(values.size, 5);
+});
+
+test('recorder saves new geometry beside old geometry and exports only current runs', async (t) => {
+  const map = { id: 'coast', name: TRACK.name, roadHalf: TRACK.roadHalf + 0.1, start: TRACK.start,
+    track: TRACK.points.map(([x, z]) => ({ x, z })) };
+  const layout = layoutId(map.roadHalf, map.start, TRACK.points);
+  const old = { id: 'coast', name: TRACK.name, roadHalf: TRACK.roadHalf, start: TRACK.start, points: TRACK.points };
+  const episode = { id: 'old-run', mapId: 'coast', createdAt: '2026-01-01', obs: [], act: [] };
+  const stores = { tracks: new Map([[old.id, old]]), episodes: new Map([[episode.id, episode]]) };
+  const db = {
+    transaction(store) {
+      const rows = stores[store];
+      const tx = { objectStore: () => ({
+        put(row) {
+          rows.set(row.id, structuredClone(row));
+          queueMicrotask(() => tx.oncomplete());
+        },
+        getAll() {
+          const request = { result: [...rows.values()] };
+          queueMicrotask(() => request.onsuccess());
+          return request;
+        },
+      }) };
+      return tx;
+    },
+  };
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: {
+    databases: async () => [],
+    open() {
+      const request = { result: db };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    },
+  } });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'indexedDB', descriptor);
+    else delete globalThis.indexedDB;
+  });
+  const recorder = new Recorder(map);
+  recorder.beginLap({ carName: 'PEARL GT', variant: 0, power: 'PEARL DRIFT' });
+  const records = (await recorder.exportJsonl()).trim().split('\n').map((line) => JSON.parse(line));
+  const tracks = records.filter((row) => row.kind === 'track');
+  const episodes = records.filter((row) => row.kind === 'episode');
+  assert.deepEqual(tracks.map((row) => [row.id, row.layout, row.roadHalf]), [['coast', layout, map.roadHalf]]);
+  assert.deepEqual(episodes.map((row) => [row.map, row.layout]), [['coast', layout]]);
+  assert.deepEqual(stores.tracks.get('coast'), old);
+  assert.equal(stores.tracks.get(`coast:${layout}`).layout, layout);
+  assert.deepEqual(stores.episodes.get('old-run'), episode);
 });
 
 const SAMPLE_MS = 200; // the client's lap trace interval

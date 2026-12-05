@@ -95,9 +95,18 @@ records with a saved trace use the start/finish gates to identify the layout;
 without a decisive trace, they use `SPRITE_FROSTBITE_LAYOUT_CUTOVER`. Set it
 to the actual deployment time in ISO 8601 if that differs from the merge time
 (`2026-12-05T01:44:41Z`, the default).
+Untagged Sakura records use the same approach, but the gates are about 40 m
+apart and their validation areas overlap. A trace is decisive only if both
+endpoints fit one gate and not the other. Other records use
+`SPRITE_SAKURA_LAYOUT_CUTOVER`, defaulting to `2026-12-05T01:59:24Z` (#10's
+merge); set it to the actual deployment time if different.
 For Mirage Mesa's earlier gate move along the same road, untagged records
 with both endpoints within 7 m of the former gate are treated as historical.
 Records without that trace evidence use the frozen Mesa baseline.
+
+Browser bests and recorded runs are also scoped to the current layout.
+Local bests and recordings from older layouts stay stored, but aren't shown
+as current bests or included in current-layout run exports/uploads.
 
 Every accepted submission is also appended to the lap history (capped at
 5000) for the data desk. The best entry keeps a downsampled trace for future

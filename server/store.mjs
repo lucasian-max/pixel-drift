@@ -8,6 +8,7 @@ import { legacyLayoutId } from '../src/layout-id.mjs';
 import { trackLayoutIds } from './anticheat.mjs';
 import { legacyFrostbiteLayout } from './frostbite-cutover.mjs';
 import { formerMesaTraceLayout } from './mesa-cutover.mjs';
+import { legacySakuraLayout } from './sakura-cutover.mjs';
 
 export const SESSION_COOKIE = 'sd_session';
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -556,6 +557,7 @@ export class Store {
   recordLayout(record) {
     if (record.layout != null) return record.layout;
     if (record.map === 'alpine') return legacyFrostbiteLayout(record);
+    if (record.map === 'sakura') return legacySakuraLayout(record);
     if (record.map === 'mesa') return formerMesaTraceLayout(record.trace) ?? legacyLayoutId(record.map);
     return legacyLayoutId(record.map);
   }
