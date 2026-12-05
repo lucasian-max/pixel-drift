@@ -17,7 +17,7 @@ import { validateLap, RULES, trackList, trackLayoutIds } from './anticheat.mjs';
 import { Store } from './store.mjs';
 import { legacyFrostbiteLayout } from './frostbite-cutover.mjs';
 import { legacySakuraLayout, sakuraTraceLayout } from './sakura-cutover.mjs';
-import { layoutId, legacyLayoutId } from '../src/layout-id.mjs';
+import { browserLegacyLayoutId, layoutId, legacyLayoutId } from '../src/layout-id.mjs';
 import { localBestKey, readLocalBest } from '../src/localBest.ts';
 import { Recorder } from '../src/recorder.ts';
 import { appendTunnelBlink } from '../src/lapTrace.ts';
@@ -41,41 +41,41 @@ test('legacy laps stay on unchanged layouts and a slower new PB leaves history i
   const db = path.join(dir, 'db.json');
   const user = { id: 'driver', username: 'driver' };
   const trace = [{ x: 1, z: 2, t: 0 }, { x: 1, z: 2, t: 23000 }];
-  const old = { userId: user.id, username: user.username, map: 'interlagos', ms: 20000, trace: [[1, 2, 0], [1, 2, 20000]] };
+  const old = { userId: user.id, username: user.username, map: 'mesa', ms: 20000, trace: [[1, 2, 0], [1, 2, 20000]] };
   fs.writeFileSync(db, JSON.stringify({ times: [old], laps: [old] }));
   const unchanged = new Store(db);
-  const changedLayout = layoutId(DATA.interlagos.roadHalf + 0.1, DATA.interlagos.start, DATA.interlagos.points);
-  const changed = new Store(db, { ...trackLayoutIds(), interlagos: changedLayout });
+  const changedLayout = layoutId(DATA.mesa.roadHalf + 0.1, DATA.mesa.start, DATA.mesa.points);
+  const changed = new Store(db, { ...trackLayoutIds(), mesa: changedLayout });
   t.after(() => {
     changed.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  assert.equal(unchanged.topTimes('interlagos')[0].ms, old.ms);
-  assert.equal(unchanged.bestsFor(user.id).interlagos, old.ms);
-  assert.deepEqual(unchanged.ghostFor('interlagos').trace, old.trace);
-  assert.deepEqual(changed.topTimes('interlagos'), []);
+  assert.equal(unchanged.topTimes('mesa')[0].ms, old.ms);
+  assert.equal(unchanged.bestsFor(user.id).mesa, old.ms);
+  assert.deepEqual(unchanged.ghostFor('mesa').trace, old.trace);
+  assert.deepEqual(changed.topTimes('mesa'), []);
   assert.deepEqual(changed.bestsFor(user.id), {});
-  assert.equal(changed.ghostFor('interlagos'), null);
-  assert.equal(changed.identicalLapCount(user.id, 'interlagos', old.ms), 0);
+  assert.equal(changed.ghostFor('mesa'), null);
+  assert.equal(changed.identicalLapCount(user.id, 'mesa', old.ms), 0);
 
-  assert.equal(changed.submitTime(user, 23000, 'interlagos', trace)[0].ms, 23000);
-  assert.equal(changed.bestsFor(user.id).interlagos, 23000);
-  assert.equal(changed.ghostFor('interlagos').layout, changedLayout);
+  assert.equal(changed.submitTime(user, 23000, 'mesa', trace)[0].ms, 23000);
+  assert.equal(changed.bestsFor(user.id).mesa, 23000);
+  assert.equal(changed.ghostFor('mesa').layout, changedLayout);
   assert.equal(changed.db.laps.at(-1).layout, changedLayout);
   assert.equal(changed.db.times.at(-1).layout, changedLayout);
   assert.deepEqual(changed.db.times[0], old);
   assert.deepEqual(changed.db.laps[0], old);
   const other = { id: 'other', username: 'other' };
-  changed.submitTime(other, 24000, 'interlagos', trace);
-  assert.deepEqual(changed.deleteTime('interlagos', user.username).times.map((row) => row.username), [other.username]);
+  changed.submitTime(other, 24000, 'mesa', trace);
+  assert.deepEqual(changed.deleteTime('mesa', user.username).times.map((row) => row.username), [other.username]);
   assert.deepEqual(changed.db.laps.map((lap) => lap.username), [user.username, other.username]);
-  assert.equal(changed.clearTimes('interlagos').removed, 1);
+  assert.equal(changed.clearTimes('mesa').removed, 1);
   assert.deepEqual(changed.db.times, [old]);
   assert.deepEqual(changed.db.laps, [old]);
   changed.flush();
-  const reloaded = new Store(db, { ...trackLayoutIds(), interlagos: legacyLayoutId('interlagos') });
-  assert.deepEqual(reloaded.ghostFor('interlagos').trace, old.trace);
+  const reloaded = new Store(db, { ...trackLayoutIds(), mesa: legacyLayoutId('mesa') });
+  assert.deepEqual(reloaded.ghostFor('mesa').trace, old.trace);
 });
 
 test('Frostbite legacy ghost traces override the timestamp fallback', () => {
@@ -135,7 +135,8 @@ test('local bests use only the current layout without removing history', () => {
     [localBestKey('alpine', layouts.alpine), '23'],
   ]);
   const storage = { getItem: (key) => values.get(key) ?? null };
-  assert.equal(readLocalBest(storage, 'interlagos', layouts.interlagos, 18790), 20);
+  assert.equal(readLocalBest(storage, 'mesa', browserLegacyLayoutId('mesa'), 4740), 14);
+  assert.equal(readLocalBest(storage, 'interlagos', layouts.interlagos, 11650), 0);
   assert.equal(readLocalBest(storage, 'alpine', layouts.alpine, 5000), 23);
   assert.equal(readLocalBest(storage, 'mesa', layouts.mesa, 4740), 0);
   assert.equal(values.size, 5);
@@ -583,6 +584,24 @@ function course(track) {
 }
 
 const ALPINE_COURSE = course(ALPINE);
+
+test('the shorter Interlagos circuit accepts a full lap', () => {
+  const track = DATA.interlagos;
+  assert.notEqual(trackLayoutIds().interlagos, legacyLayoutId('interlagos'));
+  assert.ok(track.length >= 900 && track.length <= 1000);
+  assert.equal(track.roadHalf, 3.8);
+  const { path, total } = course(track);
+  const ms = Math.round(total / 25 * 1000);
+  const trace = [];
+  let i = 0;
+  for (let t = 0; t < ms; t += SAMPLE_MS) {
+    while (i + 1 < path.length && path[i + 1].s <= t * 0.025) i++;
+    trace.push({ x: path[i].x, z: path[i].z, t });
+  }
+  trace.push({ x: path.at(-1).x, z: path.at(-1).z, t: ms });
+  const v = validateLap('interlagos', ms, trace);
+  assert.equal(v.ok, true, v.reason);
+});
 
 function alpineAt(s) {
   const p = ALPINE_COURSE.path;
