@@ -1336,17 +1336,18 @@ async function boot() {
   };
 
   net.onWelcome = (slot) => {
+    if (net.map !== mapId) {
+      const url = new URL(location.href);
+      url.searchParams.set('map', net.map);
+      if (joiningInvite) net.disconnect();
+      location.replace(url.toString());
+      return;
+    }
     if (joiningInvite) {
       joiningInvite = false;
       const url = new URL(location.href);
       url.searchParams.delete('gpInvite');
       history.replaceState(null, '', url);
-    }
-    if (net.map !== mapId) {
-      const url = new URL(location.href);
-      url.searchParams.set('map', net.map);
-      location.replace(url.toString());
-      return;
     }
     mySlot = slot;
     if (garage) setGarage(false);

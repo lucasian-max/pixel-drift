@@ -164,6 +164,10 @@ export class Net {
       else this.scheduleRetry();
       return;
     }
+    if (this.inviting && this.onMap && joined.body.map !== this.map) {
+      this.onMap(joined.body.map);
+      return;
+    }
     const wsPath = import.meta.env.MODE === 'gamepix' && import.meta.env.VITE_GAMEPIX_WS_URL;
     const url = new URL(wsPath || '/api/ws', API_BASE || location.origin);
     if (url.protocol === 'https:') url.protocol = 'wss:';
