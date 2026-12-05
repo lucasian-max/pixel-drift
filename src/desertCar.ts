@@ -79,7 +79,6 @@ export function buildDesertCar(): THREE.Group {
     sand: shell.lam(SAND),
     orange: shell.lam(ORANGE),
     white: shell.lam(WHITE),
-    cream: shell.lam(CREAM),
     ink: shell.lam(INK),
     glass: shell.lam(GLASS),
     tyre: shell.lam(TYRE),
@@ -90,6 +89,9 @@ export function buildDesertCar(): THREE.Group {
     dOrange: shell.decal(ORANGE),
     dInk: shell.decal(INK),
     dCream: shell.decal(CREAM),
+    rack: shell.lam(0x343c40),
+    rackEdge: shell.lam(0x667078),
+    boardEdge: shell.lam(0xf49b45),
   };
 
   // ---------- Body shell: sand, black skirt below the raised sill ----------
@@ -132,23 +134,59 @@ export function buildDesertCar(): THREE.Group {
     box(0.016, 0.020, 1.55, M.dInk, side * 0.552, 1.296, -0.8325); // rain gutter
   }
 
-  // ---------- Roof rack: rails on legs, cross bars, two sand ladders lashed down ----------
+  // ---------- Expedition rack: a low basket with two slotted recovery boards ----------
+  // Everything sits inside the flat roof, with four feet instead of unsupported
+  // overhangs. The raised rim and orange boards read separately from the glass.
   for (const side of [1, -1] as const) {
-    box(0.045, 0.045, 1.90, M.ink, side * 0.46, 1.372, -0.86); // rail
-    for (const z of [0.06, -0.76, -1.58]) {
-      box(0.045, 0.062, 0.045, M.ink, side * 0.46, 1.346, z);  // leg onto the roof panel
+    for (const z of [-0.25, -1.42]) {
+      box(0.10, 0.050, 0.14, M.ink, side * 0.43, 1.340, z); // rubber mounting foot
+    }
+    box(0.050, 0.095, 1.46, M.rack, side * 0.48, 1.412, -0.835); // raised side wall
+    box(0.052, 0.012, 1.46, M.rackEdge, side * 0.48, 1.459, -0.835); // metal top edge
+  }
+  for (const z of [-0.13, -1.54]) {
+    box(0.96, 0.065, 0.050, M.rack, 0, 1.398, z); // front and rear lip
+  }
+  for (let i = 0; i < 6; i++) {
+    box(0.91, 0.026, 0.075, M.rack, 0, 1.370, -0.25 - i * 0.234); // open basket floor
+  }
+
+  // Chamfered boards with real open slots, not white paint marks on black bars.
+  const board = new THREE.Shape();
+  board.moveTo(-0.085, -0.57);
+  board.lineTo(0.085, -0.57);
+  board.lineTo(0.135, -0.52);
+  board.lineTo(0.135, 0.52);
+  board.lineTo(0.085, 0.57);
+  board.lineTo(-0.085, 0.57);
+  board.lineTo(-0.135, 0.52);
+  board.lineTo(-0.135, -0.52);
+  board.closePath();
+  for (const z of [-0.36, -0.12, 0.12, 0.36]) {
+    const slot = new THREE.Path();
+    slot.moveTo(-0.065, z - 0.065);
+    slot.lineTo(-0.065, z + 0.065);
+    slot.lineTo(0.065, z + 0.065);
+    slot.lineTo(0.065, z - 0.065);
+    slot.closePath();
+    board.holes.push(slot);
+  }
+  const boardGeometry = new THREE.ExtrudeGeometry(board, {
+    depth: 0.026, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.008, bevelSegments: 1,
+  });
+  boardGeometry.rotateX(-Math.PI / 2);
+  for (const side of [1, -1] as const) {
+    const recoveryBoard = new THREE.Mesh(boardGeometry, M.orange);
+    recoveryBoard.position.set(side * 0.225, 1.390, -0.835);
+    shell.car.add(recoveryBoard);
+    for (const edge of [-1, 1]) {
+      box(0.018, 0.015, 0.94, M.boardEdge, side * 0.225 + edge * 0.112, 1.423, -0.835); // raised grip rib
     }
   }
-  for (const z of [0.10, -0.76, -1.62]) {
-    box(0.96, 0.034, 0.048, M.ink, 0, 1.386, z); // cross bar
+  for (const z of [-0.32, -1.35]) {
+    box(0.79, 0.020, 0.045, M.ink, 0, 1.439, z); // transverse tie-down, clear of the slots
+    box(0.075, 0.024, 0.065, M.rackEdge, 0, 1.453, z); // central metal buckle
   }
-  for (const side of [1, -1] as const) {
-    box(0.19, 0.028, 1.22, M.ink, side * 0.29, 1.412, -0.80); // sand ladder
-    for (let i = 0; i < 5; i++) {
-      box(0.19, 0.012, 0.028, M.cream, side * 0.29, 1.430, -0.26 - i * 0.26); // ladder rung
-    }
-  }
-  box(0.09, 0.045, 1.34, M.orange, 0, 1.432, -0.80); // bright centre tie-down strap
 
   // ---------- Snorkel: raid intake up the outside of the A-pillar ----------
   beam(new THREE.Vector3(0.90, 0.80, 0.74), new THREE.Vector3(0.86, 1.33, 0.18), 0.055, M.ink);
