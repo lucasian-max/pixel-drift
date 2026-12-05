@@ -53,3 +53,11 @@ test('trackside placement clears a rotated board, keeping clear props in place',
   assert.deepEqual(clearTracksidePosition(10, 23, 1, 0, clear), { x: 10, z: 23 });
   assert.equal(clearTracksidePosition(10, 20, 1, 0, () => false), undefined);
 });
+
+test('a board can reach the kerb when its center is clear', () => {
+  const road = { x: 0, z: 0, r: 4.75 };
+  const board = { x: 0, z: 6, rot: Math.PI / 2, w: 3.9 };
+  assert.ok(Math.hypot(board.x - road.x, board.z - road.z) > road.r);
+  assert.equal(boardHitsProp(board, road), true);
+  assert.equal(boardHitsProp({ ...board, z: 7 }, road), false);
+});

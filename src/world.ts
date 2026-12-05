@@ -3064,8 +3064,10 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       // as a sign nailed to the lake
       if (inLake(x, z, 1.4)) return;
       const canPlace = (px: number, pz: number) => {
-        if ((px !== x || pz !== z) && (nearbyRoad(px, pz, ROAD_HALF + 1.2) || inLake(px, pz, 1.4))) return false;
-        return !boardObstacles.some((p) => boardHitsProp({ x: px, z: pz, rot, w }, p));
+        if (inLake(px, pz, 1.4)) return false;
+        const footprint = { x: px, z: pz, rot, w };
+        if (track.some((p) => boardHitsProp(footprint, { ...p, r: ROAD_HALF + 0.55 }))) return false;
+        return !boardObstacles.some((p) => boardHitsProp(footprint, p));
       };
       const clear = clearTracksidePosition(x, z, Math.sin(rot), Math.cos(rot), canPlace)
         ?? clearTracksidePosition(x, z, Math.cos(rot), -Math.sin(rot), canPlace);
