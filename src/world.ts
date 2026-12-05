@@ -121,7 +121,7 @@ export interface MapDef {
   /** saltmarsh: a working quay of creosote mooring posts with cream caps
    *  marching through the shallows of the lake shore the circuit runs beside */
   pylonWall?: boolean;
-  /** tyre-wall lines that close a gap between two branches of the circuit, as
+  /** fence lines that close a gap between two branches of the circuit, as
    *  centreline points (x1, z1, x2, z2); the wall stops short of both roads */
   fences?: [number, number, number, number][];
 }
@@ -240,7 +240,7 @@ export const MAPS: MapDef[] = [
     // Frostbite Pass doubles back on itself three times: 18.2 m, 20.4 m and
     // 28.6 m apart. A car can cross a gap up to twice the off-road tolerance
     // (2 x 18.2 m) without ever leaving the road's shadow, and each crossing
-    // skips 71 m to 152 m of the lap, so tyre walls close all three
+    // skips 71 m to 152 m of the lap, so snow fences close all three
     fences: [
       [-1.6, -29.2, -3.1, -11],
       [24.7, -47.6, 18.3, -28.2],
@@ -1475,15 +1475,19 @@ function arrowTexture(dir: number): THREE.Texture {
 
 export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<World> {
   const map = MAPS.find((m) => m.id === mapId) ?? MAPS[0];
+  const rockSprite = map.id === 'mesa' ? 'rock-mesa' : map.snow ? 'rock-snow' : 'rock';
+  const markerSprite = map.id === 'coast' ? 'harbor-post' : map.id === 'sakura' ? 'toro'
+    : map.snow ? 'slalom-pole' : 'lamp';
   /* sprite fetch+decode is the slowest single await in the build; started up
      front it overlaps the grid and ground painting, which are pure main-thread
      work — the sheets are ready about when the paint is */
   const sheetsReady = Promise.all([
     loadSheet('/sprites/pine.png'), loadSheet('/sprites/sakura.png'),
     loadSheet('/sprites/pine-snow.png'), loadSheet('/sprites/palm.png'),
-    loadSheet('/sprites/rock.png'), loadSheet('/sprites/lamp.png'), loadSheet('/sprites/tyres.png'),
+    loadSheet(`/sprites/${rockSprite}.png`), loadSheet(`/sprites/${markerSprite}.png`), loadSheet('/sprites/tyres.png'),
     loadSheet('/sprites/building-a.png'), loadSheet('/sprites/building-b.png'),
     loadSheet('/sprites/building-c.png'), loadSheet('/sprites/shadow.png'),
+    map.fences?.length ? loadSheet('/sprites/snow-fence.png') : null,
   ]);
   ROAD_HALF = map.roadHalf ?? 4.4;
   WORLD = map.world ?? 172;
@@ -1654,7 +1658,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     skidDirty = true;
   };
 
-  const [pineTex, sakuraTex, snowTex, palmTex, rockTex, lampTex, tyreTex, bldA, bldB, bldC, shadowTex] = await sheetsReady;
+  const [pineTex, sakuraTex, snowTex, palmTex, rockTex, markerTex, tyreTex, bldA, bldB, bldC, shadowTex, fenceTex] = await sheetsReady;
 
   const defs: Record<string, StackDef> = {
     pine: { layers: 18, sheetW: 40, sheetH: 40, worldW: 3.1, lift: 0.125 },
@@ -1662,6 +1666,10 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     palm: { layers: 18, sheetW: 40, sheetH: 40, worldW: 3.4, lift: 0.135 },
     rock: { layers: 10, sheetW: 28, sheetH: 28, worldW: 1.9, lift: 0.09 },
     lamp: { layers: 26, sheetW: 16, sheetH: 16, worldW: 1.0, lift: 0.075 },
+    'harbor-post': { layers: 16, sheetW: 16, sheetH: 16, worldW: 1.0, lift: 0.064 },
+    toro: { layers: 24, sheetW: 20, sheetH: 20, worldW: 1.45, lift: 0.077 },
+    'slalom-pole': { layers: 23, sheetW: 12, sheetH: 12, worldW: 0.8, lift: 0.064 },
+    snowFence: { layers: 17, sheetW: 32, sheetH: 6, worldW: 1.5, lift: 0.064 },
     tyres: { layers: 12, sheetW: 24, sheetH: 24, worldW: 1.5, lift: 0.072 },
     snowpine: { layers: 18, sheetW: 40, sheetH: 40, worldW: 3.1, lift: 0.125 },
     bldA: { layers: 14, sheetW: 64, sheetH: 64, worldW: 7.0, lift: 0.30 },
@@ -1861,7 +1869,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
   }
 
-  const lamps: Placement[] = [];
+  const markers: Placement[] = [];
   for (let i = 0; i < track.length; i += (map.props?.lampStride ?? 58)) {
     const p = track[i];
     const q = track[(i + 6) % track.length];
@@ -1870,11 +1878,11 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const nx = dz / len, nz = -dx / len;
     const x = p.x + nx * (ROAD_HALF + 1.6);
     const z = p.z + nz * (ROAD_HALF + 1.6);
-    // A nearby branch of the circuit can put the lamp on tarmac, and a lake
+    // A nearby branch of the circuit can put the marker on tarmac, and a lake
     // can put it on the sand; skip both.
     if (nearbyRoad(x, z, ROAD_HALF + 0.7)) continue;
     if (inLake(x, z, 1.2)) continue;
-    lamps.push({ x, z, rot: Math.atan2(dx, dz), scale: 1 });
+    markers.push({ x, z, rot: Math.atan2(dx, dz), scale: 1 });
     colliders.push({ x, z, r: 0.28 });
     shadows.push({ x, z, rot: 0, scale: 0.6 });
   }
@@ -1920,24 +1928,30 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
   }
 
+  const snowFences: Placement[] = [];
   // a fence across a gap the circuit leaves open: without it a car can drive
   // between two branches and skip the road that runs between them
   for (const [ax, az, bx, bz] of map.fences ?? []) {
     const dx = bx - ax;
     const dz = bz - az;
     const span = Math.hypot(dx, dz);
-    const inset = ROAD_HALF + 1.3;   // stop on the grass, clear of both roads
+    const inset = ROAD_HALF + 1.3;   // stop clear of both roads
     if (span <= inset * 2) continue;
     const ux = dx / span;
     const uz = dz / span;
-    const steps = Math.round((span - inset * 2) / 1.5);
+    const run = span - inset * 2;
+    const steps = Math.max(1, Math.round(run / defs.snowFence.worldW));
+    const spacing = run / steps;
+    const rot = Math.atan2(-dz, dx);
     for (let k = 0; k <= steps; k++) {
-      const f = inset + ((span - inset * 2) * k) / steps;
+      const f = inset + spacing * k;
       const x = ax + ux * f;
       const z = az + uz * f;
-      tyres.push({ x, z, rot: rnd() * 6.28, scale: 0.95 + rnd() * 0.15 });
+      const shadowRot = rnd() * 6.28;
+      const shadowScale = 0.75 + rnd() * 0.15;
+      snowFences.push({ x, z, rot, scale: spacing / defs.snowFence.worldW });
       colliders.push({ x, z, r: 0.62 });
-      shadows.push({ x, z, rot: 0, scale: 0.9 });
+      shadows.push({ x, z, rot: shadowRot, scale: shadowScale });
     }
   }
 
@@ -2848,7 +2862,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   group.add(instancedStack(sakuraTex, defs.sakura, sakuras, tint));
   group.add(instancedStack(palmTex, defs.palm, palms, tint));
   group.add(instancedStack(rockTex, defs.rock, rocks, tint));
-  group.add(instancedStack(lampTex, defs.lamp, lamps, tint));
+  group.add(instancedStack(markerTex, defs[markerSprite], markers, tint));
+  if (fenceTex) group.add(instancedStack(fenceTex, defs.snowFence, snowFences, tint));
   group.add(instancedStack(tyreTex, defs.tyres, tyres, tint));
   group.add(instancedStack(bldA, defs.bldA, buildings[0], tint));
   group.add(instancedStack(bldB, defs.bldB, buildings[1], tint));
@@ -2953,11 +2968,10 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   {
     const furniture = new THREE.Group();
     const postColor = 0x24262b;
-    const backMat = new THREE.MeshBasicMaterial({ color: 0xe8e2d2, toneMapped: false });
     const n = track.length;
 
     const placeBoard = (x: number, z: number, rot: number, tex: THREE.Texture,
-      w: number, h: number, bottom: number) => {
+      w: number, h: number, bottom: number, backTex = tex) => {
       // never on the water or on the beach it frames: a board on a shore reads
       // as a sign nailed to the lake
       if (inLake(x, z, 1.4)) return;
@@ -2970,7 +2984,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       const face = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
       face.position.set(0, bottom + h / 2, 0.02);
       g.add(face);
-      const back = new THREE.Mesh(geo, backMat);
+      const back = new THREE.Mesh(geo, backTex === tex ? face.material
+        : new THREE.MeshBasicMaterial({ map: backTex, toneMapped: false }));
       back.position.set(0, bottom + h / 2, -0.02);
       back.rotation.y = Math.PI;
       g.add(back);
@@ -3111,7 +3126,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       lastBoard = i;
       if (nearbyRoad(x, z, ROAD_HALF + 1.2)) continue;
       const rot = Math.atan2(-tx, -tz) - side * 0.35;
-      placeBoard(x, z, rot, arrowTexture(curvAt(i) > 0 ? 1 : -1), 2.1, 2.1, 1.0);
+      placeBoard(x, z, rot, arrowTexture(side), 2.1, 2.1, 1.0, arrowTexture(-side));
     }
     group.add(furniture);
   }
