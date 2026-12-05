@@ -72,6 +72,17 @@ export class Sound {
    *  music's mute — the two toggles are genuinely two things */
   get musicBus() { return this.musicGain; }
 
+  private platformMuted = false;
+
+  setPlatformMuted(muted: boolean) {
+    this.platformMuted = muted;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.master.gain.cancelScheduledValues(ctx.currentTime);
+    this.master.gain.setValueAtTime(muted || this.muted ? 0 : 0.55, ctx.currentTime);
+    this.musicGain?.gain.setValueAtTime(muted ? 0 : 0.55, ctx.currentTime);
+  }
+
   /** An autostarted race (?skip, ?demo) builds the context with no user
    *  gesture, so it lands suspended and nothing later resumes it. main.ts
    *  calls this on the session's first key press and click; once the context
@@ -89,7 +100,7 @@ export class Sound {
     // master → compressor → speakers: the compressor exists so a power stinger
     // has somewhere to go but up
     this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.55;
+    this.master.gain.value = this.muted || this.platformMuted ? 0 : 0.55;
     this.pump = ctx.createDynamicsCompressor();
     this.pump.threshold.value = -16;
     this.pump.knee.value = 10;
@@ -104,7 +115,7 @@ export class Sound {
     // switches: muting the car leaves the songs playing. The 0.55 keeps the
     // music at the level it had when it rode the master's volume.
     this.musicGain = ctx.createGain();
-    this.musicGain.gain.value = 0.55;
+    this.musicGain.gain.value = this.platformMuted ? 0 : 0.55;
     this.musicGain.connect(this.pump);
 
     /* ---- engine ----------------------------------------------------------
@@ -175,7 +186,7 @@ export class Sound {
     this.muted = !this.muted;
     try { localStorage.setItem('sprite-drift:muted', this.muted ? '1' : '0'); } catch { /* private mode */ }
     const ctx = this.ctx;
-    if (ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.55, ctx.currentTime, 0.05);
+    if (ctx) this.master.gain.setTargetAtTime(this.muted || this.platformMuted ? 0 : 0.55, ctx.currentTime, 0.05);
     return this.muted;
   }
 
@@ -184,7 +195,7 @@ export class Sound {
   /** one-shot renderer: every cue in audio.ts is a list of these two shapes */
   private play(events: readonly Event[]) {
     const ctx = this.ctx;
-    if (!ctx || this.muted) return;
+    if (!ctx || this.muted || this.platformMuted) return;
     const t0 = ctx.currentTime;
     for (const e of events) {
       const at = t0 + e.at;

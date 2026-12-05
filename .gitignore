@@ -9,6 +9,8 @@ server/.venv/
 
 # never track dependencies or scratch
 node_modules/
+dist-gamepix/
+pixel-drift-gamepix.zip
 tmp/
 tmp-s2/
 tmp-s3/

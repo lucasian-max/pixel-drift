@@ -17,6 +17,8 @@
  * rather than starting a second one.
  */
 
+import { assetPath } from './assets';
+
 export interface Track {
   readonly id: string;
   /** served from public/music; keep it relative so a subpath deploy works */
@@ -262,7 +264,7 @@ export class Music {
     if (!ctx) return null;
     const job = (async (): Promise<AudioBuffer | null> => {
       try {
-        const res = await (this.opts.fetchImpl ?? fetch)(track.url);
+        const res = await (this.opts.fetchImpl ?? fetch)(assetPath(track.url));
         if (!res.ok) throw new Error(`${track.url}: ${res.status}`);
         const data = await res.arrayBuffer();
         const buf = await ctx.decodeAudioData(data);

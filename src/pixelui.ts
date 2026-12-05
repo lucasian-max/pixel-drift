@@ -75,6 +75,9 @@ export interface UiState {
   racers?: number;
   connected?: boolean;
   roomFull?: boolean;
+  roomStatus?: string;
+  canLeaveRoom?: boolean;
+  gamePixRoom?: boolean;
   place?: number;
   /** how many seats the room has: the ROOM row reads `racers/roomCap` the way
       CAR reads `01/03` */
@@ -143,6 +146,7 @@ export interface UiState {
   powerCooldown?: number;
   adminPanel?: boolean;
   adminConfirm?: boolean;
+  adminDashboard?: boolean;
   adminUpload?: string;
   warning?: string;
   notice?: string;
@@ -213,7 +217,7 @@ export type HitId = 'prev-car' | 'next-car' | 'host' | 'solo' | 'login' | 'logou
   | 'settings' | `setting-${string}`
   | 'retry'
   | 'board-all' | 'fullboard-close' | `fb-map-${string}` | `pick-map-${string}`
-  | 'join-code';
+  | 'join-code' | 'leave-room';
 
 interface Button { id: HitId; x: number; y: number; w: number; h: number; label: string }
 
@@ -946,14 +950,16 @@ export class PixelUI {
       this.bAdminClear.y + 4, { size: 8, weight: 700, color: CREAM, align: 'center' });
     this.buttons.push(this.bAdminClear);
 
-    this.bAdminDash.x = x + 124;
-    this.bAdminDash.y = y + h - 30;
-    pxRect(c, this.bAdminDash.x, this.bAdminDash.y, this.bAdminDash.w, this.bAdminDash.h, SLAB);
-    pxBorder(c, this.bAdminDash.x, this.bAdminDash.y, this.bAdminDash.w, this.bAdminDash.h,
-      'rgba(242,238,225,0.55)');
-    this.text(this.bAdminDash.label, this.bAdminDash.x + this.bAdminDash.w / 2,
-      this.bAdminDash.y + 4, { size: 8, color: CREAM, align: 'center' });
-    this.buttons.push(this.bAdminDash);
+    if (state.adminDashboard !== false) {
+      this.bAdminDash.x = x + 124;
+      this.bAdminDash.y = y + h - 30;
+      pxRect(c, this.bAdminDash.x, this.bAdminDash.y, this.bAdminDash.w, this.bAdminDash.h, SLAB);
+      pxBorder(c, this.bAdminDash.x, this.bAdminDash.y, this.bAdminDash.w, this.bAdminDash.h,
+        'rgba(242,238,225,0.55)');
+      this.text(this.bAdminDash.label, this.bAdminDash.x + this.bAdminDash.w / 2,
+        this.bAdminDash.y + 4, { size: 8, color: CREAM, align: 'center' });
+      this.buttons.push(this.bAdminDash);
+    }
 
     this.bAdminClose.x = x + w - this.bAdminClose.w - 12;
     this.bAdminClose.y = y + h - 30;
@@ -1790,9 +1796,10 @@ export class PixelUI {
      docks left in the HUD column under the lap block, so it never sits over the
      track; on the title screen it stays centred over the dimmed lockup. */
   private drawRoomChip(state: UiState, y: number, align: 'left' | 'center' = 'center') {
-    const label = state.roomFull ? `ROOM ${state.room} · ROOM FULL`
+    const label = state.roomStatus ? `ROOM ${state.room} · ${state.roomStatus}`
+      : state.roomFull ? `ROOM ${state.room} · ROOM FULL`
       : !state.connected ? `ROOM ${state.room} · CONNECTING…`
-      : !state.started ? `ROOM ${state.room} · ${state.racers ?? 1} IN ROOM · SHARE THIS LINK`
+      : !state.started ? `ROOM ${state.room} · ${state.racers ?? 1} IN ROOM · ${state.gamePixRoom ? 'INVITE IN GAMEPIX' : 'SHARE THIS LINK'}`
       : `ROOM ${state.room}  ${state.racers ?? 1} RACING` +
         (state.place ? `  P${state.place}/${state.racers}` : '');
     const w = Math.ceil(this.measure(label, 8, 700)) + 14;
@@ -2071,14 +2078,15 @@ export class PixelUI {
         });
       }
       if (inRoom) {
-        const status = state.roomFull ? 'ROOM FULL' : !state.connected ? 'CONNECTING…' : '';
+        const status = state.roomStatus || (state.roomFull ? 'ROOM FULL' : !state.connected ? 'CONNECTING…' : '');
         if (status) {
           this.text(status, gx, fieldY + 4, {
-            size: 8, weight: state.roomFull ? 700 : 400, color: state.roomFull ? ACCENT : HINT,
+            size: 8, weight: state.roomStatus || state.roomFull ? 700 : 400, color: state.roomStatus || state.roomFull ? ACCENT : HINT,
           });
         }
       } else {
         this.buttons.push({ id: 'join-code', x: gx, y: fieldY, w: colW, h: 15, label: 'JOIN' });
+        if (state.roomStatus) this.text(state.roomStatus, gx, fieldY + 19, { size: 8, color: ACCENT });
       }
     }
 
@@ -2092,7 +2100,7 @@ export class PixelUI {
       this.bSolo.label = state.room ? 'START' : 'PLAY';
       this.bSolo.w = state.room ? 128 : 116;
       this.bSolo.h = playH + press.dh;
-      this.bSolo.x = Math.round(state.room ? cx - this.bSolo.w / 2 : cx - 122);
+      this.bSolo.x = Math.round(state.room && !state.canLeaveRoom ? cx - this.bSolo.w / 2 : cx - 122);
       this.bSolo.y = yPlay + settle + press.dy - breath;
       const b = this.bSolo;
       const shadow = hovered ? 4 : 2 + breath;
@@ -2106,12 +2114,12 @@ export class PixelUI {
       this.text(b.label, b.x + b.w / 2, b.y + 7, {
         size: 16, weight: 700, color: CREAM, align: 'center',
       });
-      this.buttons.push({ ...b });
-      if (!state.room) {
-        const host: Button = { id: 'host', label: 'HOST', x: cx + 6, y: b.y, w: 116, h: b.h };
+      if (!state.roomStatus || !state.room) this.buttons.push({ ...b });
+      if (!state.room || state.canLeaveRoom) {
+        const host: Button = { id: state.room ? 'leave-room' : 'host', label: state.room ? 'LEAVE' : 'HOST', x: cx + (state.room ? 12 : 6), y: b.y, w: 116, h: b.h };
         pxRect(c, host.x + 2, host.y + 2, host.w, host.h, SHADOW);
         pxRect(c, host.x, host.y, host.w, host.h, SLAB);
-        pxBorder(c, host.x, host.y, host.w, host.h, hot === 'host' ? CREAM : LINE);
+        pxBorder(c, host.x, host.y, host.w, host.h, hot === host.id ? CREAM : LINE);
         this.text(host.label, host.x + host.w / 2, host.y + 7, {
           size: 16, weight: 700, color: CREAM, align: 'center',
         });

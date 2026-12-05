@@ -100,9 +100,14 @@ function send(res, status, body) {
 const CORS_ORIGINS = (process.env.CORS_ORIGINS
   ?? 'https://html-classic.itch.zone,https://html.itch.zone,https://v6p9d9t4.ssl.hwcdn.net')
   .split(',').map((s) => s.trim()).filter(Boolean);
+const GAMEPIX_ORIGINS = (process.env.GAMEPIX_ORIGINS ?? '')
+  .split(',').map((s) => s.trim()).filter((s) => /^https?:\/\/[^/]+$/.test(s));
+function allowedEmbed(origin) {
+  return CORS_ORIGINS.includes(origin) || GAMEPIX_ORIGINS.includes(origin);
+}
 function applyCors(req, res) {
   const origin = req.headers.origin;
-  if (typeof origin !== 'string' || !CORS_ORIGINS.includes(origin)) return false;
+  if (typeof origin !== 'string' || !allowedEmbed(origin)) return false;
   res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Vary', 'Origin');
@@ -249,11 +254,16 @@ async function handle(req, res, pathname, embed = false) {
     if ((code && !ROOM_CODE_RE.test(code)) || !Object.hasOwn(mapNames(), map)) {
       return send(res, 400, { error: 'invalid_room' });
     }
-    const room = code ? rooms.get(code, map) : rooms.create(map);
+    const invite = body.invite === true;
+    const room = invite ? rooms.rooms.get(code) : code ? rooms.get(code, map) : rooms.create(map);
+    if (invite) {
+      const problem = rooms.inviteProblem(room);
+      if (problem) return send(res, problem.code === 4006 ? 404 : 409, { error: problem.error });
+    }
     if (!room) return send(res, 503, { error: 'no_room_codes' });
     // A browser WS cannot set Authorization. Exchange the bearer/cookie for
     // a short-lived, single-use room ticket; the session stays out of URLs.
-    return send(res, 200, { ...rooms.summary(room), ticket: rooms.ticket(room, user) });
+    return send(res, 200, { ...rooms.summary(room), ticket: rooms.ticket(room, user, invite) });
   }
 
   if (pathname === '/api/me') {
@@ -471,7 +481,7 @@ server.on('upgrade', (req, socket, head) => {
     try { host = new URL(origin).hostname; } catch { socket.destroy(); return; }
     const local = ['localhost', '127.0.0.1', 'drift.lucasian.tech',
       'devdrift.lucasian.tech', 'drift.iammridul.me', 'iammridul.me'].includes(host);
-    if (!local && !CORS_ORIGINS.includes(origin)) { socket.destroy(); return; }
+    if (!local && !allowedEmbed(origin)) { socket.destroy(); return; }
   }
   const code = (url.searchParams.get('room') ?? '').toUpperCase();
   if (!ROOM_CODE_RE.test(code)) { socket.destroy(); return; }
@@ -484,13 +494,17 @@ server.on('upgrade', (req, socket, head) => {
   const ticket = url.searchParams.get('ticket');
   const identity = ticket ? rooms.consumeTicket(ticket, code) : null;
   if (ticket && !identity) { socket.destroy(); return; }
-  const room = rooms.get(code, askedMap ?? DEFAULT_MAP);
+  const room = identity?.invite ? rooms.rooms.get(code) : rooms.get(code, askedMap ?? DEFAULT_MAP);
   // Existing same-origin cookies still work; embeds use the ticket.
   const cookie = parseCookies(req)[SESSION_COOKIE];
   const user = identity ? identity.user : cookie ? store.userForToken(cookie) : null;
   wss.handleUpgrade(req, socket, head, (ws) => {
     ws.alive = true;
     ws.on('pong', () => { ws.alive = true; });
+    if (identity?.invite) {
+      const problem = rooms.inviteProblem(room);
+      if (problem) { ws.close(problem.code, problem.error); return; }
+    }
     rooms.join(ws, room, user);
   });
 });

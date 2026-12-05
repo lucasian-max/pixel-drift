@@ -511,6 +511,22 @@ test('mute silences the cue and the car, and is remembered', async () => {
   assert.ok(audio.log.osc.length > osc, 'unmuted, a power is heard');
 });
 
+test('platform mute silences both buses and restores the independent sound setting', async () => {
+  const { sound, store } = await boot({ muted: '1' });
+  sound.setPlatformMuted(true);
+  assert.equal(sound.levels.master, 0);
+  assert.equal(sound.musicBus.gain.value, 0);
+  sound.setPlatformMuted(false);
+  assert.equal(sound.levels.master, 0);
+  assert.equal(sound.musicBus.gain.value, 0.55);
+  assert.equal(store.get('sprite-drift:muted'), '1');
+  sound.toggleMute();
+  sound.setPlatformMuted(true);
+  assert.equal(sound.levels.master, 0);
+  sound.setPlatformMuted(false);
+  assert.equal(sound.levels.master, 0.55);
+});
+
 test('switching cars swaps the engine: a new stack, a lower stop', async () => {
   const { sound, audio } = await boot();
   drive(sound, audio, { speed: 20, variant: 0 }, 30, 1 / 120, 1);
