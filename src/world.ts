@@ -1315,26 +1315,10 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
     }
   }
 
-  strokePath(g, track, map.palette.shoulder, (ROAD_HALF * 2 + 1.6) * PPU);
-  strokePath(g, track, map.palette.asphalt, ROAD_HALF * 2 * PPU);
-
-  g.globalAlpha = 1;
-  for (let i = 0; i < 24000; i++) {
-    const p = track[(rnd() * track.length) | 0];
-    const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * ROAD_HALF * 0.96;
-    const x = (p.x + Math.cos(a) * r + HALF_G) * PPU;
-    const y = (p.z + Math.sin(a) * r + HALF_G) * PPU;
-    g.globalAlpha = 0.5 + rnd() * 0.4;
-    g.fillStyle = rnd() > 0.5 ? map.palette.grainA : map.palette.grainB;
-    g.fillRect(x | 0, y | 0, rnd() > 0.7 ? 2 : 1, 1);
-  }
-
-  g.globalAlpha = 1;
-
   /* Gravel: every corner that actually asks something of the car gets a
      painted run-off apron behind it, with the red and white band along its far
-     edge. The flag kerb pair for the same corners is painted after the plain
-     kerb, further down. */
+     edge. Paint both before the shoulders and asphalt so the full width of
+     each road stays clear, even where another corner's apron reaches it. */
   if (map.flagKerbs) {
     const n = track.length;
 
@@ -1389,6 +1373,22 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       dotted(g, outer, '#c8463c', 0.8 * PPU, 1.1 * PPU, 1.1 * PPU, false);
     }
   }
+
+  strokePath(g, track, map.palette.shoulder, (ROAD_HALF * 2 + 1.6) * PPU);
+  strokePath(g, track, map.palette.asphalt, ROAD_HALF * 2 * PPU);
+
+  g.globalAlpha = 1;
+  for (let i = 0; i < 24000; i++) {
+    const p = track[(rnd() * track.length) | 0];
+    const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * ROAD_HALF * 0.96;
+    const x = (p.x + Math.cos(a) * r + HALF_G) * PPU;
+    const y = (p.z + Math.sin(a) * r + HALF_G) * PPU;
+    g.globalAlpha = 0.5 + rnd() * 0.4;
+    g.fillStyle = rnd() > 0.5 ? map.palette.grainA : map.palette.grainB;
+    g.fillRect(x | 0, y | 0, rnd() > 0.7 ? 2 : 1, 1);
+  }
+
+  g.globalAlpha = 1;
 
   const gap = track.findIndex((_, i) => elevated(i));
   const markRoad = (path: P2[], paint: (run: P2[], closed: boolean) => void) => {

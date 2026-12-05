@@ -12,9 +12,12 @@ registerHooks({
 
 // Keep the real scene, collision generation and physics; stub only texture I/O.
 const noop = () => {};
+let paintOrder;
 const paint = new Proxy({
   createRadialGradient: () => ({ addColorStop: noop }),
   measureText: () => ({ width: 0 }),
+  fill() { paintOrder?.push({ color: this.fillStyle }); },
+  stroke() { paintOrder?.push({ color: this.strokeStyle, width: this.lineWidth }); },
 }, {
   get: (target, key) => target[key] ?? noop,
 });
@@ -139,4 +142,25 @@ test('Mirage Mesa completes an on-road lap with production car physics and no im
   assert.ok(progress >= n, 'failed to complete a lap');
   assert.equal(impacts, 0);
   console.log(`Mirage Mesa: clean lap in ${(tick / 120).toFixed(2)} s`);
+});
+
+test('Interlagos paints gravel aprons and outer kerbs beneath the full road', async () => {
+  const operations = [];
+  paintOrder = operations;
+  try {
+    await buildWorld(new Scene(), 'interlagos');
+  } finally {
+    paintOrder = undefined;
+  }
+  const { palette } = MAPS.find(({ id }) => id === 'interlagos');
+  const shoulder = operations.findIndex(({ color }) => color === palette.shoulder);
+  const asphalt = operations.findIndex(({ color }) => color === palette.asphalt);
+  assert.ok(asphalt > shoulder && shoulder > 0);
+  const outerKerbWidth = operations.find(({ color }) => color === '#efe9d8')?.width;
+  assert.ok(outerKerbWidth > 0);
+  const runoff = ({ color, width }) => color === '#b9ae8e' || color === '#efe9d8'
+    || (color === '#c8463c' && width === outerKerbWidth);
+  assert.ok(operations.some(({ color }) => color === '#b9ae8e'));
+  assert.ok(operations.some((op) => op.color === '#c8463c' && runoff(op)));
+  assert.ok(operations.findLastIndex(runoff) < shoulder);
 });
