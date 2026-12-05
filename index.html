@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pixel Drift</title>
+    <script type="module" crossorigin src="./assets/index-BFurKhiD.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CkuMZWTV.css">
+  </head>
+  <body>
+    <canvas id="game" width="640" height="360"></canvas>
+    <canvas id="ui" width="640" height="360"></canvas>
+    <div id="grade"></div>
+    <div id="boot-error"></div>
+    <dialog id="online" aria-labelledby="online-title">
+      <h2 id="online-title">Online</h2>
+      <div class="online-create">
+        <button id="create-room" type="button">Create Room</button>
+        <p>Host on <span id="online-track"></span>.</p>
+      </div>
+      <form>
+        <label for="room-invite">Room code or invite link</label>
+        <input id="room-invite" type="text" placeholder="Paste a code or link"
+          autocomplete="off" autocapitalize="off" spellcheck="false" autofocus />
+        <p>Ask your friend for an invite. You'll race on their track.</p>
+        <p class="join-status" role="status"></p>
+        <div class="join-actions">
+          <button id="online-cancel" type="button">Cancel</button>
+          <button type="submit">Join</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="fallback">
+      Pixel Drift is a canvas game. Enable JavaScript and WebGL to drive.
+    </div>
+  </body>
+</html>
