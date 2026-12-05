@@ -201,8 +201,10 @@ export class CarShell {
   readonly brakes: THREE.Mesh[] = [];
   private readonly outer = new THREE.MeshBasicMaterial({ color: 0x050505, side: THREE.BackSide });
   private readonly brakeMat = new THREE.MeshLambertMaterial({ color: 0xd02a2a, emissive: 0x330000 });
+  private readonly arches: WheelArch[];
 
-  constructor(private readonly arches: WheelArch[] = []) {
+  constructor(arches: WheelArch[] = []) {
+    this.arches = arches;
     this.car.name = 'car';
   }
 
