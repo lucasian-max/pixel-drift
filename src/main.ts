@@ -27,6 +27,7 @@ import { Recorder } from './recorder';
 import { installDevKit } from './devkit';
 import { assetPath } from './assets';
 import { createGamePixBridge, inviteRoomCode, type GamePixSdk } from './gamepix';
+import { chaseZoomOut } from './chaseCamera';
 
 const gamePixBuild = import.meta.env.MODE === 'gamepix';
 const sdk = gamePixBuild ? (window as Window & { GamePix?: GamePixSdk }).GamePix : undefined;
@@ -1528,7 +1529,8 @@ async function boot() {
        (-sin h, -cos h), so the camera yaw matches the heading), shortest way
        round; Q/E takes over as manual look and drops the lock */
     if (chase && input.look !== 0) chase = false;
-    if (chase && running && !garage && !overview) {
+    const raceChase = chase && running && !garage && !overview;
+    if (raceChase) {
       let d = car.heading - camYaw;
       d = Math.atan2(Math.sin(d), Math.cos(d));
       // soft when parked, tighter the faster the car goes
@@ -1758,7 +1760,8 @@ async function boot() {
       (p.sprite.material as THREE.SpriteMaterial).opacity = Math.max(0, (p.life / p.max) * 0.5);
     }
 
-    const wantZoom = 1 + Math.min(0.14, Math.abs(car.speed) * 0.0048);
+    const chaseZoom = raceChase ? chaseZoomOut(track, idx, car.onRoad ? car.speed : 0) : 0;
+    const wantZoom = 1 + Math.min(0.14, Math.abs(car.speed) * 0.0048) + chaseZoom;
     speedZoom += (wantZoom - speedZoom) * (1 - Math.exp(-dt * 2.5));
     layout();
 
