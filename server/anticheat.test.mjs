@@ -8,6 +8,7 @@
 // { e: 'blink' }; the car keeps rolling from there.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -142,6 +143,36 @@ test('untagged Mesa times recorded at the former gate remain history', (t) => {
   assert.equal(store.bestsFor(old.userId).mesa, current.ms);
   assert.deepEqual(store.ghostFor('mesa').trace, current.trace);
   assert.deepEqual(store.db.times, [old, current]);
+});
+
+test('correcting the Sakura cutoff restores the verified best and ghost', (t) => {
+  const dir = fs.mkdtempSync(path.join(here, '.layout-test-'));
+  const db = path.join(dir, 'db.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const layout = trackLayoutIds().sakura;
+  const old = { userId: 'driver', username: 'driver', map: 'sakura', ms: 19000, at: '2026-12-05T01:00:00Z' };
+  const wronglyDated = { ...old, ms: 20000, at: '2026-12-05T01:30:00Z' };
+  const trace = [[-33.61, 32.19, 0], [-33.61, 32.19, 23000]];
+  const verified = { ...old, ms: 23000, at: '2026-12-05T02:00:00Z', trace, layout };
+  const { trace: _, ...journalBest } = verified;
+  const journalOnly = { ...journalBest, userId: 'other', username: 'other', ms: 24000 };
+  fs.writeFileSync(db, JSON.stringify({
+    times: [old, verified], laps: [old, wronglyDated, journalBest, journalOnly],
+  }));
+  const read = (cutoff) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { Store } from ${JSON.stringify(new URL('./store.mjs', import.meta.url).href)};
+    const store = new Store(process.argv[1]);
+    console.log(JSON.stringify({
+      board: store.topTimes('sakura'), bests: store.bestsFor('driver'), ghost: store.ghostFor('sakura'),
+    }));
+    store.close();
+  `, db], { encoding: 'utf8', env: { ...process.env, SPRITE_SAKURA_LAYOUT_CUTOVER: cutoff } }));
+  assert.equal(read('2026-12-05T01:15:00Z').board[0].ms, 20000);
+  const corrected = read('2026-12-05T01:59:24Z');
+  assert.equal(corrected.board[0]?.ms, 23000);
+  assert.equal(corrected.bests.sakura, 23000);
+  assert.deepEqual(corrected.ghost.trace, trace);
+  assert.deepEqual(corrected.board.map((row) => row.ms), [23000, 24000]);
 });
 
 test('Sakura legacy traces override dates only when one gate matches', () => {

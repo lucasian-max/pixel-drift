@@ -54,6 +54,7 @@ const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const KEYLEN = 64; // bytes -> 128 hex chars
 const SAVE_DEBOUNCE_MS = 1000; // at most one disk write per second
 const DUMMY_SALT = '00'.repeat(16); // burn time on unknown-user logins
+const CUTOVER_MAPS = ['alpine', 'sakura', 'mesa'];
 
 export class StoreError extends Error {
   constructor(status, code, message) {
@@ -177,27 +178,52 @@ export class Store {
   }
 
   _recoverCutoverBests() {
-    for (const map of ['alpine', 'sakura', 'mesa']) {
+    for (const map of CUTOVER_MAPS) {
       const layout = this.layoutFor(map);
       if (layout == null) continue;
       const archived = new Set();
       const bests = new Map();
-      for (const [i, best] of this.db.times.entries()) {
+      const verified = new Map();
+      for (const best of this.db.times) {
         if (best.map !== map) continue;
-        if (this.isCurrentLayout(best)) bests.set(best.userId, i);
-        else archived.add(best.userId);
+        if (!this.isCurrentLayout(best)) {
+          archived.add(best.userId);
+          continue;
+        }
+        if (best.ms < (bests.get(best.userId)?.ms ?? Infinity)) bests.set(best.userId, best);
+        if (best.layout != null && best.ms < (verified.get(best.userId)?.ms ?? Infinity)) {
+          verified.set(best.userId, best);
+        }
       }
+      const recovered = new Map();
+      const inferred = new Map();
       for (const lap of this.db.laps) {
-        if (lap.map !== map || lap.layout != null || !archived.has(lap.userId)) continue;
+        if (lap.map !== map) continue;
+        if (lap.layout != null) {
+          if (lap.layout === layout && lap.ms < (verified.get(lap.userId)?.ms ?? Infinity)) {
+            verified.set(lap.userId, lap);
+            recovered.set(lap.userId, lap);
+          }
+          continue;
+        }
+        if (!archived.has(lap.userId)) continue;
         // The historical Mesa journal did not save traces. Its default
         // classification alone cannot distinguish the two gate positions.
         const evidence = map === 'mesa' ? movedMesaTraceLayout(lap.trace) : this.recordLayout(lap);
         if (evidence !== layout) continue;
-        const index = bests.get(lap.userId) ?? this.db.times.length;
-        const best = this.db.times[index];
-        if (best && best.ms <= lap.ms) continue;
-        this.db.times[index] = { ...lap };
-        bests.set(lap.userId, index);
+        if (lap.ms < (bests.get(lap.userId)?.ms ?? Infinity)) {
+          bests.set(lap.userId, lap);
+          inferred.set(lap.userId, lap);
+        }
+      }
+      for (const [userId, lap] of inferred) {
+        if (lap.ms < (verified.get(userId)?.ms ?? Infinity)) {
+          this.db.times.push({ ...lap });
+          this._scheduleSave();
+        }
+      }
+      for (const lap of recovered.values()) {
+        this.db.times.push({ ...lap });
         this._scheduleSave();
       }
     }
@@ -275,9 +301,7 @@ export class Store {
    *  replay. Shape matches the stored trace: compact [x, z, t, heading, event?]
    *  points (heading may be null on older lines). */
   ghostFor(map = DEFAULT_MAP) {
-    const best = this.db.times
-      .filter((t) => t.map === map && this.isCurrentLayout(t))
-      .sort((a, b) => a.ms - b.ms)[0];
+    const best = this._currentBests(map)[0];
     if (!best || !Array.isArray(best.trace) || best.trace.length < 2) return null;
     return {
       username: best.username,
@@ -403,7 +427,10 @@ export class Store {
     if (this.db.laps.length > 5000) this.db.laps.splice(0, this.db.laps.length - 5000);
 
     const shortTrace = this._shortTrace(trace);
-    const best = this.db.times.find((t) => t.userId === user.id && t.map === map && this.isCurrentLayout(t));
+    const best = this.db.times
+      .filter((t) => t.userId === user.id && t.map === map && this.isCurrentLayout(t)
+        && (!CUTOVER_MAPS.includes(map) || t.layout != null))
+      .sort((a, b) => a.ms - b.ms)[0];
     if (best) {
       if (ms >= best.ms) {
         this._scheduleSave();
@@ -569,8 +596,8 @@ export class Store {
     const keep = (record) => record.map !== map || !this.isCurrentLayout(record) || !matches(record);
     const times = this.db.times.filter(keep);
     const laps = this.db.laps.filter(keep);
-    const removed = this.db.times.length - times.length;
-    if (removed || laps.length !== this.db.laps.length) {
+    const removed = this._currentBests(map).filter(matches).length;
+    if (times.length !== this.db.times.length || laps.length !== this.db.laps.length) {
       this.db.times = times;
       this.db.laps = laps;
       this._scheduleSave();
@@ -595,11 +622,21 @@ export class Store {
   }
 
   topTimes(map = DEFAULT_MAP, limit = 10) {
-    return this.db.times
-      .filter((t) => t.map === map && this.isCurrentLayout(t))
-      .sort((a, b) => a.ms - b.ms)
+    return this._currentBests(map)
       .slice(0, limit)
       .map((t, i) => ({ rank: i + 1, username: t.username, ms: t.ms, at: t.at }));
+  }
+
+  _currentBests(map) {
+    const bests = new Map();
+    for (const t of this.db.times) {
+      if (t.map !== map || !this.isCurrentLayout(t)) continue;
+      const best = bests.get(t.userId);
+      if (!best || t.ms < best.ms || (t.ms === best.ms && t.layout != null && best.layout == null)) {
+        bests.set(t.userId, t);
+      }
+    }
+    return [...bests.values()].sort((a, b) => a.ms - b.ms);
   }
 
   /** A player's own anticheat-validated best ms per map: the source of truth
@@ -607,7 +644,7 @@ export class Store {
   bestsFor(userId) {
     const bests = {};
     for (const t of this.db.times) {
-      if (t.userId === userId && this.isCurrentLayout(t) && !(t.map in bests)) bests[t.map] = t.ms;
+      if (t.userId === userId && this.isCurrentLayout(t) && t.ms < (bests[t.map] ?? Infinity)) bests[t.map] = t.ms;
     }
     return bests;
   }
