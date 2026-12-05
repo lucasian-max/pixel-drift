@@ -1,12 +1,11 @@
 #!/usr/bin/env node
-// scripts/room-code.check.mjs — the join-by-code field's rules, read straight
-// from src/roomCode.ts and held to the server's own alphabet. A key that could
-// never be part of a code must never enter one, the field holds four places, and
-// only a full code is joinable. Fails CI if the entry drifts from the room.
+// Room codes and invite links must resolve to the server's four-character alphabet.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, typeRoomCode, isRoomCode, makeRoomCode } from '../src/roomCode.ts';
+import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, isRoomCode, makeRoomCode, readRoomInvite, roomInviteUrl } from '../src/roomCode.ts';
+
+const origin = 'https://drift.example';
 
 test('the entry alphabet is the room alphabet, character for character', () => {
   assert.match(ROOM_CODE_ALPHABET, /^[A-HJ-NP-Z2-9]+$/);
@@ -19,23 +18,19 @@ test('the entry alphabet is the room alphabet, character for character', () => {
   assert.deepEqual([...generated].sort(), [...ROOM_CODE_ALPHABET].sort());
 });
 
-test('a field fills four places and takes nothing beyond them', () => {
-  assert.equal(typeRoomCode('', 'a'), 'A');
-  assert.equal(typeRoomCode('A', 'b'), 'AB');
-  assert.equal(typeRoomCode('AB', '3'), 'AB3');
-  assert.equal(typeRoomCode('AB3', 'd'), 'AB3D');
-  assert.equal(typeRoomCode('AB3D', 'x'), 'AB3D');
+test('code entry accepts exactly four characters with optional surrounding whitespace', () => {
+  assert.equal(readRoomInvite(' ab3d ', origin), 'AB3D');
+  assert.equal(readRoomInvite('AB3DX', origin), null);
+  assert.equal(readRoomInvite('AB3', origin), null);
 });
 
-test('keys that cannot be in a code are never taken', () => {
-  for (const key of ['i', 'o', '0', '1', '!', 'Shift', 'Dead', 'Space', 'ArrowLeft']) {
-    assert.equal(typeRoomCode('AB', key), 'AB', key);
+test('code entry rejects characters outside the server alphabet', () => {
+  for (const ch of ['i', 'o', '0', '1', '!', ' ']) {
+    assert.equal(readRoomInvite(`AB${ch}D`, origin), null, ch);
   }
 });
 
-test('backspace takes one place back, and only a full code is joinable', () => {
-  assert.equal(typeRoomCode('AB3D', 'Backspace'), 'AB3');
-  assert.equal(typeRoomCode('', 'Backspace'), '');
+test('only a full code is joinable', () => {
   assert.equal(isRoomCode('AB3D'), true);
   assert.equal(isRoomCode('AB3'), false);
   assert.equal(isRoomCode('AB3DX'), false);
@@ -43,6 +38,21 @@ test('backspace takes one place back, and only a full code is joinable', () => {
   assert.equal(isRoomCode(''), false);
 });
 
+test('same-origin invite links supply a room code, not a destination', () => {
+  assert.equal(readRoomInvite(` ${origin}/?room=ab3d&map=alpine `, origin), 'AB3D');
+  assert.equal(readRoomInvite(`${origin}/?room=AB1D`, origin), null);
+  assert.equal(readRoomInvite(`${origin}/?map=alpine`, origin), null);
+  assert.equal(readRoomInvite('https://another.example/?room=AB3D', origin), null);
+  assert.equal(readRoomInvite('javascript:alert(1)?room=AB3D', origin), null);
+});
+
+test('a copied invite retains the game path and shares only the room and current track', () => {
+  const page = new URL(`${origin}/game/?car=2&map=coast&room=AB3D&cover=1#preview`);
+  const invite = roomInviteUrl(page, 'AB3D', 'alpine');
+  assert.equal(invite.href, `${origin}/game/?room=AB3D&map=alpine`);
+  assert.equal(readRoomInvite(invite.href, origin), 'AB3D');
+  assert.equal(page.searchParams.get('map'), 'coast');
+});
 
 test('hosting fills the same four places, including both ends of the alphabet', (t) => {
   for (let i = 0; i < ROOM_CODE_ALPHABET.length; i++) {
@@ -67,6 +77,6 @@ test('hosting samples each place separately and its code can be typed back', (t)
     (ROOM_CODE_ALPHABET.indexOf(wanted[place++]) + 0.5) / ROOM_CODE_ALPHABET.length);
   const hosted = makeRoomCode();
   assert.equal(hosted, wanted);
-  assert.equal([...hosted.toLowerCase()].reduce(typeRoomCode, ''), hosted);
+  assert.equal(readRoomInvite(hosted.toLowerCase(), origin), hosted);
   assert.equal(isRoomCode(hosted), true);
 });
