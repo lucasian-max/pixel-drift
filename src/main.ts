@@ -1090,6 +1090,7 @@ async function boot() {
     if (!document.hidden) refreshBoard();
   });
 
+  let invitePointer: number | undefined;
   addEventListener('pointerdown', (e) => {
     if (loginForm.isOpen() || joinDialog.open) return;
     const hit = ui.hit(e.clientX, e.clientY);
@@ -1098,8 +1099,22 @@ async function boot() {
       if (hit === 'menu') backToTitle();
       return;
     }
+    if (hit === 'copy-invite' && e.pointerType !== 'mouse') {
+      if (e.isPrimary) invitePointer = e.pointerId;
+      return;
+    }
     if (hit === 'join-room') e.preventDefault();
     ui.onAction?.(hit);   // only the PLAY button starts a race
+  });
+  addEventListener('pointerup', (e) => {
+    if (e.pointerId !== invitePointer) return;
+    invitePointer = undefined;
+    if (!running && !loginForm.isOpen() && !joinDialog.open && ui.hit(e.clientX, e.clientY) === 'copy-invite') {
+      ui.onAction?.('copy-invite');
+    }
+  });
+  addEventListener('pointercancel', (e) => {
+    if (e.pointerId === invitePointer) invitePointer = undefined;
   });
   addEventListener('keydown', (e) => {
     if (loginForm.isOpen() || joinDialog.open) return;
