@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
+import { boardHitsProp, clearTracksidePosition, type BoardFootprint } from './trackside';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (the Interlagos lap is 1.6 km and needs 400 units across); maps
@@ -1344,6 +1345,8 @@ function boardTexture(label: string, accent: string): THREE.Texture {
   return tex;
 }
 
+const jpSignFont = '"Drift Japanese", "Noto Sans CJK JP", "Noto Sans JP", sans-serif';
+
 /** Japanese circuit board: cream field, red rising sun, kanji. */
 function jpBoardTexture(label: string, accent: string): THREE.Texture {
   const cv = document.createElement('canvas');
@@ -1355,7 +1358,7 @@ function jpBoardTexture(label: string, accent: string): THREE.Texture {
   g.fillRect(5, 9, 150, 2); g.fillRect(5, 53, 150, 2);
   g.beginPath(); g.arc(25, 27, 11, 0, Math.PI * 2); g.fillStyle = '#c8463c'; g.fill();
   g.fillStyle = '#f6f0e4'; g.beginPath(); g.arc(25, 27, 7, 0, Math.PI * 2); g.fill();
-  g.font = 'bold 27px "Noto Sans CJK JP", "Noto Sans JP", sans-serif';
+  g.font = `bold 27px ${jpSignFont}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillStyle = '#1b1d22';
@@ -1374,7 +1377,7 @@ function jpBannerTexture(label: string, accent: string): THREE.Texture {
   g.fillStyle = '#f6f0e4'; g.fillRect(0, 0, 64, 192);
   g.fillStyle = accent; g.fillRect(0, 0, 64, 8); g.fillRect(0, 184, 64, 8);
   g.fillStyle = '#22252a'; g.fillRect(4, 12, 56, 2); g.fillRect(4, 178, 56, 2);
-  g.font = 'bold 44px "Noto Sans CJK JP", "Noto Sans JP", sans-serif';
+  g.font = `bold 44px ${jpSignFont}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillStyle = '#1b1d22';
@@ -1481,13 +1484,14 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   /* sprite fetch+decode is the slowest single await in the build; started up
      front it overlaps the grid and ground painting, which are pure main-thread
      work — the sheets are ready about when the paint is */
-  const sheetsReady = Promise.all([
+  const assetsReady = Promise.all([
     loadSheet('/sprites/pine.png'), loadSheet('/sprites/sakura.png'),
     loadSheet('/sprites/pine-snow.png'), loadSheet('/sprites/palm.png'),
     loadSheet(`/sprites/${rockSprite}.png`), loadSheet(`/sprites/${markerSprite}.png`), loadSheet('/sprites/tyres.png'),
     loadSheet('/sprites/building-a.png'), loadSheet('/sprites/building-b.png'),
     loadSheet('/sprites/building-c.png'), loadSheet('/sprites/shadow.png'),
     map.fences?.length ? loadSheet('/sprites/snow-fence.png') : null,
+    map.id === 'sakura' || map.overpass ? document.fonts.load('bold 27px "Drift Japanese"', '桜') : null,
   ]);
   ROAD_HALF = map.roadHalf ?? 4.4;
   WORLD = map.world ?? 172;
@@ -1658,7 +1662,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     skidDirty = true;
   };
 
-  const [pineTex, sakuraTex, snowTex, palmTex, rockTex, markerTex, tyreTex, bldA, bldB, bldC, shadowTex, fenceTex] = await sheetsReady;
+  const [pineTex, sakuraTex, snowTex, palmTex, rockTex, markerTex, tyreTex, bldA, bldB, bldC, shadowTex, fenceTex] = await assetsReady;
 
   const defs: Record<string, StackDef> = {
     pine: { layers: 18, sheetW: 40, sheetH: 40, worldW: 3.1, lift: 0.125 },
@@ -1867,24 +1871,6 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       const z = (rnd() - 0.5) * (WORLD - 10);
       addRock(x, z, (0.7 + rnd() * 0.7) * (map.props?.rockScale ?? 1));
     }
-  }
-
-  const markers: Placement[] = [];
-  for (let i = 0; i < track.length; i += (map.props?.lampStride ?? 58)) {
-    const p = track[i];
-    const q = track[(i + 6) % track.length];
-    const dx = q.x - p.x, dz = q.z - p.z;
-    const len = Math.hypot(dx, dz) || 1;
-    const nx = dz / len, nz = -dx / len;
-    const x = p.x + nx * (ROAD_HALF + 1.6);
-    const z = p.z + nz * (ROAD_HALF + 1.6);
-    // A nearby branch of the circuit can put the marker on tarmac, and a lake
-    // can put it on the sand; skip both.
-    if (nearbyRoad(x, z, ROAD_HALF + 0.7)) continue;
-    if (inLake(x, z, 1.2)) continue;
-    markers.push({ x, z, rot: Math.atan2(dx, dz), scale: 1 });
-    colliders.push({ x, z, r: 0.28 });
-    shadows.push({ x, z, rot: 0, scale: 0.6 });
   }
 
   const tyres: Placement[] = [];
@@ -2862,13 +2848,11 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   group.add(instancedStack(sakuraTex, defs.sakura, sakuras, tint));
   group.add(instancedStack(palmTex, defs.palm, palms, tint));
   group.add(instancedStack(rockTex, defs.rock, rocks, tint));
-  group.add(instancedStack(markerTex, defs[markerSprite], markers, tint));
   if (fenceTex) group.add(instancedStack(fenceTex, defs.snowFence, snowFences, tint));
   group.add(instancedStack(tyreTex, defs.tyres, tyres, tint));
   group.add(instancedStack(bldA, defs.bldA, buildings[0], tint));
   group.add(instancedStack(bldB, defs.bldB, buildings[1], tint));
   group.add(instancedStack(bldC, defs.bldC, buildings[2], tint));
-  group.add(shadowPatch(shadowTex, shadows, 2.6));
 
   const si = straightestIndex(track, map.overpass ? 46 : 0);
   const ahead = track.length > 300 ? 8 : 3;
@@ -2896,7 +2880,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     c2.fillStyle = '#22252a';
     c2.textAlign = 'center';
     if (map.id === 'sakura') {
-      c2.font = 'bold 19px "Noto Sans CJK JP", "Noto Sans JP", sans-serif';
+      c2.font = `bold 19px ${jpSignFont}`;
       c2.fillText('桜サーキット', 128, 34);
     } else if (map.id === 'interlagos') {
       c2.fillStyle = '#0b8043'; c2.fillRect(0, 10, 256, 38);
@@ -2965,16 +2949,26 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
   }
 
+  const boards: BoardFootprint[] = [];
   {
     const furniture = new THREE.Group();
     const postColor = 0x24262b;
     const n = track.length;
+    const boardObstacles = [...taken, ...colliders, ...snowFences.map(({ x, z, scale }) =>
+      ({ x, z, r: defs.snowFence.worldW * scale * 0.52 }))];
 
     const placeBoard = (x: number, z: number, rot: number, tex: THREE.Texture,
       w: number, h: number, bottom: number, backTex = tex) => {
       // never on the water or on the beach it frames: a board on a shore reads
       // as a sign nailed to the lake
       if (inLake(x, z, 1.4)) return;
+      const canPlace = (px: number, pz: number) => {
+        if ((px !== x || pz !== z) && (nearbyRoad(px, pz, ROAD_HALF + 1.2) || inLake(px, pz, 1.4))) return false;
+        return !boardObstacles.some((p) => boardHitsProp({ x: px, z: pz, rot, w }, p));
+      };
+      const clear = clearTracksidePosition(x, z, Math.sin(rot), Math.cos(rot), canPlace)
+        ?? clearTracksidePosition(x, z, Math.cos(rot), -Math.sin(rot), canPlace);
+      if (!clear) return;
       const g = new THREE.Group();
       for (const side of [-1, 1]) {
         addBox(g, 0.12, bottom + h * 0.5, 0.12, postColor,
@@ -2989,9 +2983,10 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       back.position.set(0, bottom + h / 2, -0.02);
       back.rotation.y = Math.PI;
       g.add(back);
-      g.position.set(x, 0, z);
+      g.position.set(clear.x, 0, clear.z);
       g.rotation.y = rot;
       furniture.add(g);
+      boards.push({ ...clear, rot, w });
     };
 
     let ccx = 0, ccz = 0;
@@ -3130,6 +3125,29 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
     group.add(furniture);
   }
+
+  const markers: Placement[] = [];
+  const markerRadius = defs[markerSprite].worldW * 0.56;
+  for (let i = 0; i < track.length; i += (map.props?.lampStride ?? 58)) {
+    const p = track[i], q = track[(i + 6) % track.length];
+    const dx = q.x - p.x, dz = q.z - p.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const x = p.x + dz / len * (ROAD_HALF + 1.6);
+    const z = p.z - dx / len * (ROAD_HALF + 1.6);
+    if (nearbyRoad(x, z, ROAD_HALF + 0.7) || inLake(x, z, 1.2)) continue;
+    const clear = clearTracksidePosition(x, z, dx / len, dz / len, (px, pz) => {
+      if (boards.some((board) => boardHitsProp(board, { x: px, z: pz, r: markerRadius }))) return false;
+      if (px === x && pz === z) return true;
+      if (nearbyRoad(px, pz, ROAD_HALF + 0.7) || inLake(px, pz, 1.2)) return false;
+      return !colliders.some((p) => (p.x - px) ** 2 + (p.z - pz) ** 2 < (p.r + markerRadius) ** 2);
+    });
+    if (!clear) continue;
+    markers.push({ ...clear, rot: Math.atan2(dx, dz), scale: 1 });
+    colliders.push({ ...clear, r: 0.28 });
+    shadows.push({ ...clear, rot: 0, scale: 0.6 });
+  }
+  group.add(instancedStack(markerTex, defs[markerSprite], markers, tint));
+  group.add(shadowPatch(shadowTex, shadows, 2.6));
 
   // Everything above drew boxes one mesh at a time. Collapse them now: one
   // instanced mesh per colour for the whole furniture layer of the map.

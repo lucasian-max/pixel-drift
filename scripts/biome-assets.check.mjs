@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
+import { boardHitsProp, clearTracksidePosition } from '../src/trackside.ts';
 
 const pixels = (png) => {
   const chunks = [];
@@ -42,4 +43,13 @@ test('biome sprite sheets match the generator and their stack dimensions', () =>
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('trackside placement clears a rotated board, keeping clear props in place', () => {
+  const board = { x: 10, z: 20, rot: Math.PI / 2, w: 4 };
+  const clear = (x, z) => !boardHitsProp(board, { x, z, r: 0.8 });
+  assert.equal(clear(10, 22.5), false);
+  assert.deepEqual(clearTracksidePosition(10, 20, 1, 0, clear), { x: 11, z: 20 });
+  assert.deepEqual(clearTracksidePosition(10, 23, 1, 0, clear), { x: 10, z: 23 });
+  assert.equal(clearTracksidePosition(10, 20, 1, 0, () => false), undefined);
 });
