@@ -37,6 +37,17 @@ export interface GhostLap {
   variant?: number | null;
 }
 
+interface BoardPayload {
+  times?: TimeEntry[];
+  features?: Features;
+  ghost?: GhostLap;
+}
+
+interface SavedLapPayload extends BoardPayload {
+  bests?: Record<string, number>;
+  reason?: string;
+}
+
 /* Laps the server never answered. A dropped connection, a redeploy or a session
    that expired mid-race used to lose the lap outright — the driver saw a
    two-second warning and the time was gone. They wait here and go out again on
@@ -59,15 +70,17 @@ const PENDING_KEY = 'pixel-drift:pending-laps';
    token is also kept here and offered as a Bearer on every call. The cookie
    still leads wherever it works; the token is what carries the embed. */
 const SESSION_KEY = 'pixel-drift:session-token';
+const gamePixBuild = import.meta.env.MODE === 'gamepix';
+const sessionStorageForBuild = () => gamePixBuild ? sessionStorage : localStorage;
 let sessionToken: string | null = null;
 const rememberSession = (token: string | null) => {
   sessionToken = token;
   try {
-    if (token) localStorage.setItem(SESSION_KEY, token);
-    else localStorage.removeItem(SESSION_KEY);
+    if (token) sessionStorageForBuild().setItem(SESSION_KEY, token);
+    else sessionStorageForBuild().removeItem(SESSION_KEY);
   } catch { /* private mode: the token lives in memory alone */ }
 };
-try { sessionToken = localStorage.getItem(SESSION_KEY); } catch { /* private mode */ }
+try { sessionToken = sessionStorageForBuild().getItem(SESSION_KEY); } catch { /* private mode */ }
 const PENDING_MAX = 8;   // a session's worth; older laps age out first
 
 function readPending(): PendingLap[] {
@@ -127,21 +140,26 @@ let noApi = false;
    host the API will not answer cross-origin reads as offline, exactly like
    the static mirror always did. */
 const SAME_ORIGIN_HOSTS = ['drift.lucasian.tech', 'drift.iammridul.me', 'iammridul.me', 'devdrift.lucasian.tech', 'localhost', '127.0.0.1'];
-export const API_BASE = SAME_ORIGIN_HOSTS.includes(location.hostname) ? '' : 'https://drift.lucasian.tech';
+export const API_BASE = gamePixBuild
+  ? (import.meta.env.VITE_GAMEPIX_API_URL || 'https://drift.lucasian.tech').replace(/\/+$/, '')
+  : SAME_ORIGIN_HOSTS.includes(location.hostname) ? '' : 'https://drift.lucasian.tech';
+
+export function apiFetch(path: string, init: RequestInit): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (sessionToken) headers.set('Authorization', `Bearer ${sessionToken}`);
+  return fetch(`${API_BASE}${path}`, {
+    ...init, headers,
+    credentials: gamePixBuild ? 'omit' : API_BASE ? 'include' : 'same-origin',
+  });
+}
 
 /** fetch wrapper: resolves for every outcome, rejects nothing. status 0 = network. */
 export async function request<T>(path: string, method: 'GET' | 'POST', body?: unknown): Promise<Read<T>> {
   if (noApi) return { ok: false, status: 0 };
   try {
-    const r = await fetch(`${API_BASE}${path}`, {
+    const r = await apiFetch(path, {
       method,
-      /* cross-origin fetches only carry the session with 'include', and the
-         API answers credentials for the game's own embeds alone */
-      credentials: API_BASE ? 'include' : 'same-origin',
-      headers: {
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-        ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
-      },
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (r.status === 204) return { ok: true, status: 204 };
@@ -201,7 +219,7 @@ export const account = {
       bests = me.body?.bests ?? null;
     }
 
-    const board = await request<{ times?: TimeEntry[]; features?: Features; ghost?: GhostLap }>(
+    const board = await request<BoardPayload>(
       `/api/times?map=${encodeURIComponent(boardMap)}`, 'GET',
     );
     if (board.status === 0 || board.status >= 500) offline = true;
@@ -295,7 +313,7 @@ export const account = {
     const effMs = ms - (meta?.driftBonusMs ?? 0);
     const previousBest = this.times.find((t) => t.username === name)?.ms;
     const proof = meta?.proof ?? undefined;
-    const r = await request<{ times?: TimeEntry[]; error?: string; reason?: string; bests?: Record<string, number> }>(
+    const r = await request<SavedLapPayload>(
       '/api/times', 'POST', { ms, trace, map: lapMap, car: meta?.car, variant: meta?.variant, proof },
     );
     if (!r.ok) {
@@ -310,11 +328,18 @@ export const account = {
       return { ok: false, error: `LAP NOT SAVED · ${reason.toUpperCase()}` };
     }
     const times = r.body?.times ?? [];
-    this.map = lapMap;
-    this.times = times;
-    this.bests = r.body?.bests ?? this.bests;
+    this.applySavedLap(lapMap, r.body);
     const mine = times.find((t) => t.username === name && t.ms === effMs);
     return { ok: true, rank: mine?.rank, improved: previousBest === undefined || effMs < previousBest };
+  },
+
+  applySavedLap(map: string, board?: SavedLapPayload): void {
+    if (!board) return;
+    this.bests = board.bests ?? this.bests;
+    if (map !== this.map) return;
+    this.times = board.times ?? this.times;
+    this.features = board.features ?? this.features;
+    this.ghost = board.ghost ?? null;
   },
 
   /** Send the laps that never got an answer. Returns how many landed. */
@@ -325,13 +350,10 @@ export const account = {
     const answered: PendingLap[] = [];   // laps this flush got a verdict for
     let landed = 0;
     for (const lap of list) {
-      const r = await request<{ times?: TimeEntry[]; bests?: Record<string, number> }>('/api/times', 'POST', lap);
+      const r = await request<SavedLapPayload>('/api/times', 'POST', lap);
       if (r.ok) {
         landed++;
-        this.bests = r.body?.bests ?? this.bests;
-        // the response carries the board for the lap's own map: only take it
-        // when that is the board on screen
-        if (lap.map === this.map) this.times = r.body?.times ?? this.times;
+        this.applySavedLap(lap.map, r.body);
         answered.push(lap);
         continue;
       }

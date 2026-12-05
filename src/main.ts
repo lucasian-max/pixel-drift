@@ -20,11 +20,17 @@ import { account } from './account';
 import { Net, gridPoint } from './net';
 import { isRoomCode, typeRoomCode, makeRoomCode } from './roomCode';
 import type { LapTracePoint } from './account';
-import { buildGhostModel, sampleGhost, ghostEvents } from './ghost';
-import { GhostFx } from './ghostFx';
+import { appendTunnelBlink } from './lapTrace';
+import { GhostReplay } from './ghost';
 import { traceDriftCombo, driftBonusMs } from './drift';
 import { Recorder } from './recorder';
 import { installDevKit } from './devkit';
+import { assetPath } from './assets';
+import { createGamePixBridge, inviteRoomCode, type GamePixSdk } from './gamepix';
+
+const gamePixBuild = import.meta.env.MODE === 'gamepix';
+const sdk = gamePixBuild ? (window as Window & { GamePix?: GamePixSdk }).GamePix : undefined;
+const gamePix = sdk ? createGamePixBridge(sdk) : undefined;
 
 const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
 const uiCanvas = document.getElementById('ui') as HTMLCanvasElement;
@@ -39,7 +45,8 @@ const BASE_HEIGHT = 360;
 /* Cloudflare Turnstile: an invisible-until-needed human check rendered into
  * the signup form. The site key is public by design (it identifies the
  * widget, it does not verify anything); the secret lives server-side. */
-const TURNSTILE_SITEKEY = '0x4AAAAAAGWSXQab4CExjYpd';
+const TURNSTILE_SITEKEY = (gamePixBuild && import.meta.env.VITE_GAMEPIX_TURNSTILE_SITEKEY)
+  || '0x4AAAAAAGWSXQab4CExjYpd';
 interface TurnstileApi {
   render: (el: HTMLElement, opts: Record<string, unknown>) => string;
   getResponse: (id?: string) => string | undefined;
@@ -249,6 +256,10 @@ const loginForm = (() => {
     if (mode === 'signup') {
       const t = turnstileToken();
       if (!t) {
+        if (gamePixBuild && !checkFailed && !widgetId) {
+          loadTurnstile();
+          armCheck();
+        }
         errEl.textContent = checkFailed
           ? 'human check did not load — press RETRY'
           : 'human check still running — one moment';
@@ -282,8 +293,10 @@ const loginForm = (() => {
     const retry = checkFailed;
     checkFailed = false;
     if (retry) turnstileEl.replaceChildren();
-    loadTurnstile(retry);
-    armCheck();
+    if (!gamePixBuild) {
+      loadTurnstile(retry);
+      armCheck();
+    }
     /* defer: the opening click's default focus action would otherwise win */
     setTimeout(() => userEl.focus(), 0);
   }
@@ -310,7 +323,7 @@ const loginForm = (() => {
 
 const garageClip = (() => {
   /* one clip per car, in CAR_POWERS order */
-  const SRC = ['/clips/pearl-drift.webm', '/clips/thunderclap.webm', '/clips/tunnel-2.webm'];
+  const SRC = ['/clips/pearl-drift.webm', '/clips/thunderclap.webm', '/clips/tunnel-2.webm'].map(assetPath);
 
   const style = document.createElement('style');
   /* the film is 16:9 and the band's demo window is a wide strip, so it is
@@ -385,6 +398,10 @@ const garageClip = (() => {
 })();
 
 async function boot() {
+  gamePix?.loading(0);
+  let applyPlatformPause = (_paused: boolean) => {};
+  gamePix?.onPauseChange((paused) => applyPlatformPause(paused));
+  let gamePixReady = false;
   /* the shadow sheet is needed only after the world exists, but its fetch and
      decode are free to happen while the world builds */
   const shadowReady = loadSheet('/sprites/shadow.png');
@@ -392,7 +409,9 @@ async function boot() {
   /* gated features: public on the server, or always on for an admin session */
   const devOn = (name: string) =>
     account.features?.[name] === true || account.user?.role === 'admin';
-  const roomParam = (params.get('room') ?? '').toUpperCase();
+  let roomParam = (params.get('room') ?? '').toUpperCase();
+  let joiningInvite = gamePixBuild && params.has('gpInvite');
+  let badInvite = false;
   const net = new Net();
   let mySlot = 0;
   /* arrived from a circuit switch: the boot curtain is up. Drop the marker so a
@@ -433,6 +452,7 @@ async function boot() {
   const mapId = MAPS.some((m) => m.id === wantedMap) ? wantedMap! : 'coast';
   const sessionReady = account.refresh(mapId);   // session + this map's leaderboard
   const world = await buildWorld(scene, mapId);
+  gamePix?.loading(75);
   scene.background = new THREE.Color(world.sky);
   const mapIndex = Math.max(0, MAPS.findIndex((m) => m.id === mapId));
   const overview = params.has('overview');
@@ -510,13 +530,10 @@ async function boot() {
      The map's best lap replayed as a see-through body, paced by the running
      lap clock. Gated: visible while the server makes the feature public or
      for an admin session. ?ghost=0 is the owner's kill switch, ?ghost=1
-     forces it on for visual probes. Built once, on the first visible frame. */
+     forces it on for visual probes. */
   const ghostParam = params.get('ghost');
   const ghostAllowed = () => ghostParam !== '0' && (ghostParam === '1' || (devOn('ghost') && playerGhost));
-  let ghostModel: THREE.Group | null = null;
-  let ghostFx: GhostFx | null = null;   // the ghost shows its powers, not a chip
-  let ghostEventsSeen = 0;               // power marks the ghost clock has passed
-  let ghostBurst = 0;                    // seconds of activation flash left
+  const ghost = new GhostReplay(scene);
   const shadowDummy = new THREE.Object3D();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 600);
   const PITCH = THREE.MathUtils.degToRad(50);
@@ -630,7 +647,7 @@ async function boot() {
   let finished = false;
   let acc = 0;   // fixed-step carry; declared before begin so skip can clear it
   const begin = (fromRoom = false) => {
-    if (running) return;
+    if (running || net.roomError) return;
     // never carry a queued F/C/V/X/R press or a stored boost into a new run
     input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
     input.consumeReset();
@@ -643,6 +660,7 @@ async function boot() {
     car.steerAngle = 0;
     acc = 0;
     running = true;
+    gamePix?.start();
     /* the default view rides behind the car: start the lock already behind it, otherwise
        a look left over from the title or the studio angle swings in over the first second */
     chase = true;
@@ -663,11 +681,23 @@ async function boot() {
   /* join by code: the same door the share link walks through. The URL names the
      room, the room's own circuit wins on arrival, and a code nobody holds still
      opens the room — the server creates it on first join, as it always has. */
-  const joinRoom = (code: string, hostCar?: number) => {
+  const joinRoom = (code: string, { invite = false, hostCar }: { invite?: boolean; hostCar?: number } = {}) => {
     const url = new URL(location.href);
     url.searchParams.set('room', code.toUpperCase());
     url.searchParams.set('map', mapId);
     if (hostCar !== undefined) url.searchParams.set('hostCar', String(hostCar));
+    if (gamePixBuild) {
+      if (invite) url.searchParams.set('gpInvite', '1');
+      else url.searchParams.delete('gpInvite');
+    }
+    location.href = url.toString();
+  };
+  const leaveRoom = () => {
+    gamePix?.leaveRoom();
+    net.disconnect();
+    const url = new URL(location.href);
+    url.searchParams.delete('room');
+    url.searchParams.delete('gpInvite');
     location.href = url.toString();
   };
   /* the chequer curtain closes over the circuit being left, and the navigation
@@ -913,7 +943,8 @@ async function boot() {
     } },
     { key: 'prev-car', run: () => cycleCar(-1) },
     // HOST picks a code, then takes the very same ticketed join as the field.
-    { key: 'host', run: () => joinRoom(makeRoomCode(), car.variant) },
+    { key: 'host', run: () => joinRoom(makeRoomCode(), { hostCar: car.variant }) },
+    { key: 'leave-room', run: leaveRoom },
     { key: 'next-car', run: () => cycleCar(1) },
     { key: 'power-info', run: () => { powerInfo = !powerInfo; if (powerInfo) fullBoardOpen = false; } },
     { key: 'board-all', run: () => openFullBoard() },
@@ -940,7 +971,7 @@ async function boot() {
     { key: 'setting-music', run: () => music.toggle() },
     { key: 'setting-ghost', run: () => {
       playerGhost = !playerGhost;
-      ghostEventsSeen = 0;
+      ghost.resetEffects();
       try { localStorage.setItem(GHOST_KEY, playerGhost ? '1' : '0'); } catch { /* private mode */ }
     } },
     { key: 'setting-board', run: () => {
@@ -1022,7 +1053,21 @@ async function boot() {
   if (import.meta.env.DEV) ui.setActionTest(answers);
 
   const input = new Input();
-  if (params.has('skip') || params.has('demo')) begin();
+  applyPlatformPause = (paused) => {
+    input.clear();
+    sound.setPlatformMuted(paused);
+  };
+  if (gamePix) {
+    applyPlatformPause(gamePix.paused);
+    for (const event of ['keydown', 'pointerdown', 'pointerup', 'pointermove', 'click', 'wheel']) {
+      addEventListener(event, (e) => {
+        if (gamePixReady && !gamePix.paused) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }, { capture: true, passive: false });
+    }
+  }
+  if (!gamePix && (params.has('skip') || params.has('demo'))) begin();
 
   // keep the title board fresh (and recover from a transient API restart)
   const refreshBoard = () => {
@@ -1129,14 +1174,18 @@ async function boot() {
   const placeWormhole = () => {
     if (!car.aiming) return;
     const a = clampedAim();
+    const departure: LapTracePoint = {
+      x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), s: +car.slip.toFixed(2),
+      t: Math.round(lapTime * 1000),
+    };
     if (car.confirmAim(world, a.x, a.z)) {
       net.markBlink();
       sound.powerLand();   // the snap, once the placement is committed
       recorder.markPower();
       recorder.noteEvent('power');
-      lapTrace.push({
+      appendTunnelBlink(lapTrace, departure, {
         x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), s: +car.slip.toFixed(2),
-        t: Math.round(lapTime * 1000), e: 'blink',
+        t: departure.t,
       });
     }
   };
@@ -1291,8 +1340,15 @@ async function boot() {
     if (net.map !== mapId) {
       const url = new URL(location.href);
       url.searchParams.set('map', net.map);
+      if (joiningInvite) net.disconnect();
       location.replace(url.toString());
       return;
+    }
+    if (joiningInvite) {
+      joiningInvite = false;
+      const url = new URL(location.href);
+      url.searchParams.delete('gpInvite');
+      history.replaceState(null, '', url);
     }
     mySlot = slot;
     if (garage) setGarage(false);
@@ -1312,9 +1368,19 @@ async function boot() {
     resetRaceLocal();
     countdownUntil = performance.now() + Math.max(0, ms);
   };
-  net.onDisconnect = () => { finished = false; countdownUntil = 0; };
-  if (roomParam) net.connect(roomParam, scene, world.start, mapId);
-  addEventListener('pagehide', () => net.disconnect());
+  if (gamePix) net.onRoomChange = () => {
+    if (net.connected) gamePix.updateRoom(net.room, net.count < net.cap && (!net.racing || net.finished));
+  };
+  net.onDisconnect = () => {
+    gamePix?.leaveRoom();
+    finished = false;
+    countdownUntil = 0;
+  };
+  if (!gamePix && roomParam) net.connect(roomParam, scene, world.start, mapId, joiningInvite);
+  addEventListener('pagehide', () => {
+    gamePix?.leaveRoom();
+    net.disconnect();
+  });
 
   /* C before the lap timer starts: swap cars without leaving the map. The
      open launch episode is closed and reopened so a recording never labels
@@ -1347,7 +1413,7 @@ async function boot() {
   const backToTitle = () => {
     if (garage) setGarage(false);
     if (!running && !started) return;   // already parked on the title
-    if (!net.finished) net.resetRace();
+    if (!net.finished) net.resetRace(gamePixBuild);
     recorder.noteEvent('menu');
     recorder.endLap(0, false);           // the lap in progress is a partial
     resetRaceLocal();
@@ -1448,6 +1514,7 @@ async function boot() {
     const now = performance.now() / 1000;
     const dt = Math.min(0.05, now - last);
     last = now;
+    if (gamePix?.paused) return;
     /* dev freeze: the sim stands still while the render keeps running, and a
        queued step lets exactly that many 1/120 ticks through */
     const devFrozen = devkit?.frozen() ?? false;
@@ -1521,6 +1588,7 @@ async function boot() {
           recorder.tick(STEP, car, controls, {
             progress: ((ti - startIdx + track.length) % track.length) / track.length,
             trackDist: Math.hypot(car.x - tp.x, car.z - tp.z),
+            timed: started && !devFrozen,
           });
         }
         if (devFrozen) acc = 0;   // a stepped frame leaves no remainder behind
@@ -1724,37 +1792,7 @@ async function boot() {
       if (!a || !b) return null;
       return Math.atan2(-(b.x - a.x), -(b.z - a.z));
     };
-    const ghostPowers = ghostShown ? ghostEvents(ghostLap!.trace) : [];
-    if (ghostShown) {
-      const g = ghostLap!;
-      const gv = typeof g.variant === 'number' ? g.variant : 0;
-      if (!ghostModel) {
-        ghostModel = buildGhostModel(gv);
-        ghostFx = new GhostFx(ghostModel, gv);
-        scene.add(ghostModel);
-      }
-      const s = sampleGhost(g.trace, lapTime * 1000, ghostTangent);
-      ghostModel.visible = s !== null;
-      if (s) {
-        /* the ghost rides the same ground the car does — on the overpass the
-           record climbed, it climbs too, instead of driving under the bridge */
-        ghostModel.position.set(s.x, world.groundAt ? world.groundAt(s.x, s.z, s.heading) : 0, s.z);
-        ghostModel.rotation.y = s.heading;
-      }
-      // the record's powers replay on the ghost body itself: the clock inside
-      // a mark's window lights the rig up, a freshly crossed mark flashes it
-      const tMs = lapTime * 1000;
-      const hold = (CAR_POWERS[gv]?.duration ?? 0) * 1000;
-      const on = ghostPowers.some((ev) =>
-        tMs >= ev.t && tMs < ev.t + (ev.e === 'blink' ? 500 : hold));
-      const passed = ghostPowers.filter((ev) => ev.t <= tMs).length;
-      if (passed > ghostEventsSeen) ghostBurst = 0.38;
-      ghostEventsSeen = passed;
-      ghostFx?.update(dt, on, ghostBurst);
-    } else if (ghostModel) {
-      ghostModel.visible = false;
-    }
-    ghostBurst = Math.max(0, ghostBurst - dt);
+    ghost.update(ghostShown ? ghostLap : null, lapTime * 1000, dt, ghostTangent, world.groundAt);
 
     renderer.render(scene, camera);
     devkit?.update(now * 1000, renderer.info.render.calls, renderer.info.render.triangles);
@@ -1764,6 +1802,9 @@ async function boot() {
       room: roomParam || undefined, racers: net.count, roomCap: net.cap,
       joinCode, joinFocus,
       connected: net.connected, roomFull: net.full,
+      roomStatus: net.roomError || (badInvite ? 'BAD INVITE' : undefined),
+      canLeaveRoom: gamePixBuild && !!roomParam,
+      gamePixRoom: !!gamePix,
       place: net.place, toast: net.notice && now < net.noticeUntil ? net.notice : undefined,
       remoteCars: roomParam ? net.remoteBodies() : undefined,
       countdown, finished, results: net.finalStandings,
@@ -1800,6 +1841,7 @@ async function boot() {
       mapName: MAPS[mapIndex]?.name,
       account,
       adminPanel: adminPanel && account.user?.role === 'admin',
+      adminDashboard: !gamePixBuild,
       adminConfirm: now / 1000 < adminConfirmUntil,
       adminUpload: now / 1000 < adminUploadUntil ? adminUploadMsg : undefined,
       garage,
@@ -1861,6 +1903,31 @@ async function boot() {
        same silent treatment a pause gets */
     sound.update(car, controls.throttle, input.paused || devFrozen || !running);
   };
+  if (gamePix) {
+    await gamePix.loaded();
+    const applyInvite = (invite: unknown, atStartup = false) => {
+      const code = inviteRoomCode(invite);
+      if (!code) { badInvite = true; return; }
+      badInvite = false;
+      if (!atStartup) {
+        if (code !== roomParam || net.roomError) joinRoom(code, { invite: true });
+        return;
+      }
+      roomParam = code;
+      joiningInvite = true;
+      const url = new URL(location.href);
+      url.searchParams.set('room', code);
+      url.searchParams.set('gpInvite', '1');
+      url.searchParams.set('gpHandled', '1');
+      history.replaceState(null, '', url);
+    };
+    if (!joiningInvite && !params.has('gpHandled') && gamePix.invite != null) applyInvite(gamePix.invite, true);
+    gamePix.onInvite((invite) => applyInvite(invite));
+    if (roomParam) net.connect(roomParam, scene, world.start, mapId, joiningInvite);
+    gamePixReady = true;
+    if (params.has('skip') || params.has('demo')) begin();
+  }
+  document.getElementById('gamepix-loading')?.remove();
   frame();
   void sessionReady.then(() => {
     if (account.user) flushLaps();
@@ -1878,7 +1945,7 @@ async function boot() {
     get trace() { return lapTrace; },
     get lastTrace() { return lastTrace; },
     get warning() { return warning; },
-    get ghost() { return ghostModel; },
+    get ghost() { return ghost.model; },
     get ghostOn() { return ghostAllowed(); },
   };
   /* dev toolkit (?dev=1): the same gate that built the panel guards these —
@@ -1894,6 +1961,7 @@ async function boot() {
 }
 
 boot().catch((e) => {
+  document.getElementById('gamepix-loading')?.remove();
   console.error(e);
   /* a failed boot under the curtain: the chequers come down with it, so the
      error is read, not buried behind a flag that never opens */

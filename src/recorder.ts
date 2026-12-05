@@ -11,6 +11,7 @@
  */
 
 import type { Car, CarControls } from './car';
+import { apiFetch } from './account';
 
 export interface TrackPoint { x: number; z: number }
 
@@ -74,7 +75,7 @@ export interface EpisodeEvent {
  *  no arrays: the server's bot gate reads them (server/botguard.mjs), and a
  *  lap driven with no steering at all cannot be a human lap. */
 export interface LapProof {
-  /** samples recorded on this lap */
+  /** samples recorded while the lap clock was running */
   samples: number;
   /** samples whose steer was not exactly 0 */
   steer: number;
@@ -198,7 +199,7 @@ export class Recorder {
   private savedTracks = new Set<string>();
   private sessionLaps = 0;
   private sessionSamples = 0;
-  /** input activity of the open lap, for LapProof */
+  /** timed input activity of the open lap, for LapProof */
   private lapSamples = 0;
   private lapSteer = 0;
   private lapThrottle = 0;
@@ -335,7 +336,7 @@ export class Recorder {
 
   /** Advance the sampler. Call once per physics step with the applied controls. */
   tick(dt: number, car: Car, controls: CarControls, lap: {
-    progress: number; trackDist: number;
+    progress: number; trackDist: number; timed: boolean;
   }) {
     if (!this.on) return;
     const step = 1 / this.fps;
@@ -353,16 +354,13 @@ export class Recorder {
       car.trackIndex, q3(lap.progress), q3(lap.trackDist),
       q2(car.powerTime), q2(car.powerCd), q2(car.powerCharge),
     );
-    ep.act.push(
-      q2(controls.throttle), q2(controls.steer),
-      controls.handbrake ? 1 : 0, this.powerPulse ? 1 : 0,
-    );
-    // the lap's input activity, counted on the values that were recorded so the
-    // proof describes the episode the server can audit, not a second reading
     const throttle = q2(controls.throttle), steer = q2(controls.steer);
-    this.lapSamples++;
-    if (steer !== 0) this.lapSteer++;
-    if (throttle > 0) this.lapThrottle++;
+    ep.act.push(throttle, steer, controls.handbrake ? 1 : 0, this.powerPulse ? 1 : 0);
+    if (lap.timed) {
+      this.lapSamples++;
+      if (steer !== 0) this.lapSteer++;
+      if (throttle > 0) this.lapThrottle++;
+    }
     this.powerPulse = false;
 
     if (o.length / OBS_FIELDS.length >= this.maxSamples) this.endLap(null, false);
@@ -473,7 +471,8 @@ export class Recorder {
     } catch {
       /* send plain JSONL */
     }
-    const res = await fetch('/api/runs', {
+    const upload = import.meta.env.MODE === 'gamepix' ? apiFetch : fetch;
+    const res = await upload('/api/runs', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': type },
