@@ -1524,7 +1524,9 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     loadSheet('/sprites/building-a.png'), loadSheet('/sprites/building-b.png'),
     loadSheet('/sprites/building-c.png'), loadSheet('/sprites/shadow.png'),
     map.fences?.length ? loadSheet('/sprites/snow-fence.png') : null,
-    map.id === 'sakura' || map.overpass ? document.fonts.load('bold 27px "Drift Japanese"', '桜') : null,
+    map.id === 'sakura' || map.overpass
+      ? document.fonts.load('bold 27px "Drift Japanese"', '桜').catch(() => [])
+      : null,
   ]);
   ROAD_HALF = map.roadHalf ?? 4.4;
   WORLD = map.world ?? 172;
