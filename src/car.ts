@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { buildCarModel, CAR_VARIANTS } from './carModel';
 import { CAR_POWERS, type CarPower } from './powers';
-import { CAR_STATS } from './carStats';
+import { CAR_OFFROAD, CAR_STATS } from './carStats';
 import type { World } from './world';
 import { buildPowerFx, DUST, writeBolts } from './wormFx';
 
@@ -217,7 +217,8 @@ export class Car {
 
     this.onRoad = world.roadAt(this.x, this.z);
     this.onKerb = world.kerbAt(this.x, this.z);
-    const surface = this.onRoad ? 1 : 0.62;
+    const off = CAR_OFFROAD[this.variant] ?? CAR_OFFROAD[0];
+    const surface = this.onRoad ? 1 : off.surface;
 
     const power = this.power;
     const powered = this.powerTime > 0;
@@ -235,7 +236,7 @@ export class Car {
       else if (vLong > -10) vLong += 13 * throttle * surface * dt;
     }
     // rolling drag
-    const drag = this.onRoad ? 0.55 : 2.1;
+    const drag = this.onRoad ? 0.55 : off.drag;
     vLong -= vLong * drag * dt;
     vLong = THREE.MathUtils.clamp(vLong, -10, (st.top + 2) * speedK);
 
@@ -261,7 +262,8 @@ export class Car {
     this.x += this.vx * dt;
     this.z += this.vz * dt;
 
-    this.collide(world, powered && !!power.ghost);
+    const ghostActive = powered && !!power.ghost && (power.duration - this.powerTime) <= 0.5;
+    this.collide(world, ghostActive);
 
     const sp = Math.hypot(this.vx, this.vz);
     this.speed = vLong;
@@ -396,7 +398,7 @@ export class Car {
       }
     }
     this.setGlow(on);
-    this.setGhost(on && !!p.ghost);
+    this.setGhost(on && !!p.ghost && (p.duration - this.powerTime) <= 0.5);
 
     this.fxTimer -= dt;
     if (this.fxBolts.visible && this.fxTimer <= 0) {
