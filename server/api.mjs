@@ -64,7 +64,7 @@ async function verifyTurnstile(token) {
 }
 
 const BODY_LIMIT_BYTES = 32768;
-const LAP_BODY_LIMIT_BYTES = 1024 * 1024; // up to 10,000 trace points plus lap metadata
+const LAP_BODY_LIMIT_BYTES = 192 * 1024; // trace points plus lap metadata
 const AUTH_WINDOW_MS = 60_000; // 10 signup/login attempts per IP per 60s
 const AUTH_MAX = 10;
 const MAP_RE = /^[a-z0-9_-]{1,32}$/; // must match Store's map validation

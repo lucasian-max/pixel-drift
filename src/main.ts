@@ -21,7 +21,7 @@ import { localBestKey, localBestKeys, readLocalBest } from './localBest';
 import { Net, gridPoint } from './net';
 import { isRoomCode, makeRoomCode, readRoomInvite, roomInviteUrl } from './roomCode';
 import type { LapTracePoint } from './account';
-import { appendTunnelBlink, recordLapSample } from './lapTrace';
+import { appendLapTracePoint, appendTunnelBlink, recordLapSample } from './lapTrace';
 import { MAX_LAP_TIME_MS } from './lap-limits.mjs';
 import { GhostReplay } from './ghost';
 import { traceDriftCombo, driftBonusMs } from './drift';
@@ -1658,7 +1658,7 @@ async function boot() {
               // WORMHOLE lands the car instantly: mark the placement frame so
               // the server can tell an aimed placement from a forged teleport
               const mark = car.power.blink ? 'blink' : 'power';
-              lapTrace.push({ x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), s: +car.slip.toFixed(2), t, e: mark });
+              appendLapTracePoint(lapTrace, { x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), s: +car.slip.toFixed(2), t, e: mark });
             }
           }
         }
@@ -1730,7 +1730,7 @@ async function boot() {
 
     if (crossed && !finished && countdown <= 0 && running) {
       const ms = Math.round(lapTime * 1000);
-      lapTrace.push({ x: car.x, z: car.z, t: ms, h: car.heading, s: +car.slip.toFixed(2) });
+      appendLapTracePoint(lapTrace, { x: car.x, z: car.z, t: ms, h: car.heading, s: +car.slip.toFixed(2) });
       lastTrace = lapTrace.slice();
       /* the drift combo at the line, replayed from the same samples the server
          checks: the slide buys time off the lap clock, and the lap bar, the

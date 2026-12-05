@@ -20,7 +20,7 @@ import { legacySakuraLayout, sakuraTraceLayout } from './sakura-cutover.mjs';
 import { browserLegacyLayoutId, layoutId, legacyLayoutId } from '../src/layout-id.mjs';
 import { localBestKey, readLocalBest } from '../src/localBest.ts';
 import { Recorder } from '../src/recorder.ts';
-import { appendTunnelBlink, recordLapSample } from '../src/lapTrace.ts';
+import { appendLapTracePoint, appendTunnelBlink, recordLapSample } from '../src/lapTrace.ts';
 import { LAP_TRACE_SAMPLE_MS, MAX_LAP_TIME_MS, MAX_LAP_TRACE_POINTS } from '../src/lap-limits.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -632,16 +632,21 @@ test('slow Interlagos laps retain valid full traces, even at the lap time limit'
     };
     for (let t = 0; t < ms; t += 50) {
       const p = atTime(t);
-      if (t === powerTime) trace.push({ ...p, e: 'power' });
+      if (t === powerTime) appendLapTracePoint(trace, { ...p, e: 'power' });
       else if (t === blinkTime) appendTunnelBlink(trace, p, { ...atTime(t + 0.001), t });
       else recordLapSample(trace, t, p.x, p.z, -2.18, 0);
+      assert.ok(trace.length <= MAX_LAP_TRACE_POINTS);
     }
-    trace.push(atTime(ms));
+    appendLapTracePoint(trace, atTime(ms));
     assert.ok(trace.length > 600 && trace.length <= MAX_LAP_TRACE_POINTS);
     assert.equal(trace[0].t, 0);
-    assert.equal(trace[1].t, LAP_TRACE_SAMPLE_MS);
+    if (ms === 184650) assert.equal(trace[1].t, LAP_TRACE_SAMPLE_MS);
+    else assert.ok(trace[1].t > LAP_TRACE_SAMPLE_MS);
     const verdict = validateLap('interlagos', ms, trace);
     assert.equal(verdict.ok, true, `${ms}ms: ${verdict.reason}`);
+    const track = DATA.interlagos;
+    assert.ok(track.points.every(([x, z]) =>
+      trace.some((p) => Math.hypot(p.x - x, p.z - z) <= track.roadHalf)));
     const compact = Store.prototype._shortTrace(trace);
     const blink = compact.findIndex((p) => p[4] === 'blink');
     const departure = atTime(blinkTime);

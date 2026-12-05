@@ -160,7 +160,7 @@ test('HTTP and WS integrate room tickets, bearer accounts, origins and the live 
     const token = auth.body.token;
     const padding = ' '.repeat(32768);
     assert.equal((await post('/api/times', { ...lap, padding }, token)).status, 200);
-    const oversized = ' '.repeat(1024 * 1024);
+    const oversized = ' '.repeat(192 * 1024);
     const rejected = await post('/api/times', { ...lap, padding: oversized }, token);
     assert.equal(rejected.status, 413);
     assert.equal(rejected.body.error, 'payload_too_large');
