@@ -202,13 +202,13 @@ function pxBorder(c: CanvasRenderingContext2D, x: number, y: number, w: number, 
   c.fillRect(x + w - 1, y + 1, 1, h - 2);
 }
 
-export type HitId = 'prev-car' | 'next-car' | 'host' | 'solo' | 'login' | 'logout'
+export type HitId = 'prev-car' | 'next-car' | 'online' | 'solo' | 'login' | 'logout'
   | 'power-info' | 'garage' | 'garage-back' | 'menu'
   | 'admin' | 'admin-close' | 'admin-clear' | 'admin-dashboard' | 'admin-upload' | `admin-del-${number}`
   | 'settings' | `setting-${string}`
   | 'retry'
   | 'board-all' | 'fullboard-close' | `fb-map-${string}` | `pick-map-${string}`
-  | 'join-room' | 'copy-invite' | 'leave-room';
+  | 'copy-invite' | 'leave-room';
 
 interface Button { id: HitId; x: number; y: number; w: number; h: number; label: string }
 
@@ -2041,9 +2041,8 @@ export class PixelUI {
       this.text(label, x + w / 2, y + (h - size) / 2, { size, weight: 700, color: CREAM, align: 'center' });
       this.buttons.push({ id, label, x, y, w, h });
     };
-    const soloW = Math.floor(colW * 0.27);
-    const multiX = gx + soloW + 5;
-    const multiW = gridRight - multiX;
+    const soloW = Math.floor((colW - 5) / 2);
+    const onlineX = gx + soloW + 5;
     if (this.stage(t, 0.53, 0.10, 4) > 0) {
       if (state.room) {
         this.text(`ROOM CODE ${state.room.slice(0, 4)}`, gx, yExtra, { size: 9, weight: 700, color: CREAM });
@@ -2062,11 +2061,8 @@ export class PixelUI {
         if (state.connected) titleButton('copy-invite', state.inviteFeedback === 'copied' ? 'LINK COPIED' : 'COPY INVITE LINK',
           gx, yExtra + 24, 124, 15, 8);
         titleButton('leave-room', 'LEAVE ROOM', gridRight - 90, yExtra + 24, 90, 15, 8);
-      } else {
-        this.text('MULTIPLAYER', multiX + multiW / 2, yExtra, {
-          size: 8, weight: 700, color: HINT, spacing: 1, align: 'center',
-        });
-        if (state.roomStatus) this.text(state.roomStatus, gx, yExtra + 12, { size: 8, color: ACCENT });
+      } else if (state.roomStatus) {
+        this.text(state.roomStatus, gx, yExtra + 12, { size: 8, color: ACCENT });
       }
     }
 
@@ -2092,21 +2088,19 @@ export class PixelUI {
       c.fillRect(b.x, b.y + b.h - 1, b.w, 1);
       c.fillRect(b.x, b.y + 1, 1, b.h - 2);
       c.fillRect(b.x + b.w - 1, b.y + 1, 1, b.h - 2);
-      const labelSize = state.room ? 15 : 8;
+      const labelSize = state.room ? 15 : 10;
       this.text(b.label, b.x + b.w / 2, b.y + (b.h - labelSize) / 2, {
         size: labelSize, weight: 700, color: canStart ? CREAM : HINT, align: 'center',
       });
       if (canStart) this.buttons.push({ ...b });
       if (!state.room) {
-        const hostW = Math.floor((multiW - 5) / 2);
-        titleButton('host', 'HOST ROOM', multiX, b.y, hostW, b.h, 10);
-        titleButton('join-room', 'JOIN ROOM', multiX + hostW + 5, b.y, multiW - hostW - 5, b.h, 10);
+        titleButton('online', 'ONLINE', onlineX, b.y, gridRight - onlineX, b.h, 10);
       }
     }
 
     const hintA = this.stage(t, 0.70, 0.1, 2);
     if (hintA > 0 && (!state.room || (state.connected && !state.roomStatus))) {
-      this.text(state.room ? 'SPACE TO START' : 'HOST ON THIS TRACK · J TO JOIN', cx, yHint, {
+      this.text(state.room ? 'SPACE TO START' : 'J TO OPEN ONLINE', cx, yHint, {
         size: 8, color: HINT, align: 'center', spacing: 1,
       });
     }

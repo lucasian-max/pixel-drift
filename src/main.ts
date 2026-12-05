@@ -35,7 +35,7 @@ const gamePix = sdk ? createGamePixBridge(sdk) : undefined;
 const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
 const uiCanvas = document.getElementById('ui') as HTMLCanvasElement;
 const bootError = document.getElementById('boot-error') as HTMLDivElement;
-const joinDialog = document.querySelector<HTMLDialogElement>('#join-room')!;
+const onlineDialog = document.querySelector<HTMLDialogElement>('#online')!;
 
 const BASE_HEIGHT = 360;
 
@@ -714,21 +714,27 @@ async function boot() {
     }
     inviteFeedbackUntil = performance.now() / 1000 + 5;
   };
-  const joinForm = joinDialog.querySelector('form')!;
-  const inviteInput = joinDialog.querySelector('input')!;
-  const joinStatus = joinDialog.querySelector<HTMLElement>('.join-status')!;
-  const joinSubmit = joinDialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  const joinForm = onlineDialog.querySelector('form')!;
+  const inviteInput = joinForm.querySelector('input')!;
+  const joinStatus = joinForm.querySelector<HTMLElement>('.join-status')!;
+  const joinSubmit = joinForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  const onlineTrack = onlineDialog.querySelector('#online-track')!;
   let joinAttempt = 0;
-  const showJoin = () => {
+  const showOnline = () => {
     joinAttempt++;
     joinSubmit.disabled = false;
     inviteInput.readOnly = false;
     joinStatus.textContent = '';
     joinForm.reset();
-    joinDialog.showModal();
+    onlineTrack.textContent = MAPS[mapIndex]?.name ?? mapId;
+    onlineDialog.showModal();
   };
-  joinDialog.addEventListener('keydown', (e) => e.stopPropagation());
-  joinDialog.querySelector('button[type="button"]')!.addEventListener('click', () => joinDialog.close());
+  onlineDialog.addEventListener('keydown', (e) => e.stopPropagation());
+  onlineDialog.querySelector('#online-cancel')!.addEventListener('click', () => onlineDialog.close());
+  onlineDialog.querySelector('#create-room')!.addEventListener('click', () => {
+    onlineDialog.close();
+    joinRoom(makeRoomCode(), { hostCar: car.variant });
+  });
   joinForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (joinSubmit.disabled) return;
@@ -743,7 +749,7 @@ async function boot() {
     inviteInput.readOnly = true;
     joinStatus.textContent = 'Finding room…';
     const result = await request<{ map: string; players: number; cap: number }>(`/api/rooms?room=${code}`, 'GET');
-    if (!joinDialog.open || attempt !== joinAttempt) return;
+    if (!onlineDialog.open || attempt !== joinAttempt) return;
     const room = result.body;
     if (result.ok && room && MAPS.some((m) => m.id === room.map)) {
       if (room.players < room.cap) { joinRoom(code, { map: room.map }); return; }
@@ -988,14 +994,12 @@ async function boot() {
     { key: 'solo', run: () => { begin(); fullBoardOpen = false; } },
     // the title's corner menu is the UI's own state: nothing here to switch
     { key: 'menu', run: () => ui.toggleMenu() },
-    { key: 'join-room', run: showJoin },
+    { key: 'online', run: showOnline },
     { key: 'pick-map-', prefix: true, run: (id) => {
       const i = Math.min(MAPS.length - 1, Math.max(0, Number(id.slice(9)) || 0));
       if (i !== mapIndex) pickCircuit(i);
     } },
     { key: 'prev-car', run: () => cycleCar(-1) },
-    // HOST picks a code, then takes the very same ticketed join as the field.
-    { key: 'host', run: () => joinRoom(makeRoomCode(), { hostCar: car.variant }) },
     { key: 'copy-invite', run: () => void copyInvite() },
     { key: 'leave-room', run: leaveRoom },
     { key: 'next-car', run: () => cycleCar(1) },
@@ -1133,7 +1137,7 @@ async function boot() {
 
   let invitePointer: number | undefined;
   addEventListener('pointerdown', (e) => {
-    if (loginForm.isOpen() || joinDialog.open) return;
+    if (loginForm.isOpen() || onlineDialog.open) return;
     const hit = ui.hit(e.clientX, e.clientY);
     if (!hit) return;
     if (running) {                 // mid-race the only wired chip is the menu
@@ -1144,13 +1148,13 @@ async function boot() {
       if (e.isPrimary) invitePointer = e.pointerId;
       return;
     }
-    if (hit === 'join-room') e.preventDefault();
+    if (hit === 'online') e.preventDefault();
     ui.onAction?.(hit);   // only the PLAY button starts a race
   });
   addEventListener('pointerup', (e) => {
     if (e.pointerId !== invitePointer) return;
     invitePointer = undefined;
-    if (!running && !loginForm.isOpen() && !joinDialog.open && ui.hit(e.clientX, e.clientY) === 'copy-invite') {
+    if (!running && !loginForm.isOpen() && !onlineDialog.open && ui.hit(e.clientX, e.clientY) === 'copy-invite') {
       ui.onAction?.('copy-invite');
     }
   });
@@ -1158,7 +1162,7 @@ async function boot() {
     if (e.pointerId === invitePointer) invitePointer = undefined;
   });
   addEventListener('keydown', (e) => {
-    if (loginForm.isOpen() || joinDialog.open) return;
+    if (loginForm.isOpen() || onlineDialog.open) return;
     /* session keys are single-shot: key auto-repeat would storm them */
     const fresh = !e.repeat;
     /* pause is handled here rather than in Input so a held key cannot toggle it on
@@ -1189,7 +1193,7 @@ async function boot() {
     }
     if (fresh && e.code === 'KeyJ' && !running && !roomParam && !garage && !fullBoardOpen && !settings && !powerInfo) {
       e.preventDefault();
-      showJoin();
+      showOnline();
       return;
     }
     if (fresh && e.code === 'KeyM') { backToTitle(); return; }

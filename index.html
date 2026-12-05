@@ -11,17 +11,21 @@
     <canvas id="ui" width="640" height="360"></canvas>
     <div id="grade"></div>
     <div id="boot-error"></div>
-    <dialog id="join-room" aria-labelledby="join-room-title">
+    <dialog id="online" aria-labelledby="online-title">
+      <h2 id="online-title">Online</h2>
+      <div class="online-create">
+        <button id="create-room" type="button">Create Room</button>
+        <p>Host on <span id="online-track"></span>.</p>
+      </div>
       <form>
-        <h2 id="join-room-title">Join room</h2>
         <label for="room-invite">Room code or invite link</label>
         <input id="room-invite" type="text" placeholder="Paste a code or link"
           autocomplete="off" autocapitalize="off" spellcheck="false" autofocus />
         <p>Ask your friend for an invite. You'll race on their track.</p>
         <p class="join-status" role="status"></p>
         <div class="join-actions">
-          <button type="button">Cancel</button>
-          <button type="submit">Join room</button>
+          <button id="online-cancel" type="button">Cancel</button>
+          <button type="submit">Join</button>
         </div>
       </form>
     </dialog>

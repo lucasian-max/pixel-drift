@@ -1,10 +1,10 @@
 # Multiplayer rooms
 
-Casual same-circuit racing. Pick a track on the title screen and select **HOST
-ROOM**. In the lobby, send a friend the four-character room code or use **COPY
-INVITE LINK**. They can open that link directly or paste the code or link into
-**JOIN ROOM**. Joining from the form looks up the room's current track, so
-the friend doesn't need to select the same track first.
+Casual same-circuit racing. Pick a track on the title screen, open **ONLINE**
+and select **Create Room**. In the lobby, send a friend the four-character
+room code or use **COPY INVITE LINK**. They can open that link directly or
+paste the code or link into **ONLINE** and select **Join**. The form looks up
+the room's current track, so the friend doesn't need to select it first.
 
 The lobby shows who has joined. Select **START RACE** to start the shared
 countdown, or **LEAVE ROOM** to return to solo. A direct room link has the form
@@ -93,10 +93,11 @@ The race's HUD keeps its corners for the race:
 
 ## Host and join
 
-- **HOST ROOM** creates a code using the selected track; no separate create
+- **ONLINE** (or **J**) opens the panel for creating or joining a room.
+- **Create Room** creates a code using the selected track; no separate create
   request is needed. `Net.open()` requests a single-use ticket for the
   WebSocket upgrade.
-- **JOIN ROOM** (or **J**) opens the join form. It accepts four characters
+- The join form accepts four characters
   from the room alphabet (no I/O/0/1) or an invite link from the same game
   site. It looks up the room before navigating and reports invalid, missing
   or full rooms in the form.
