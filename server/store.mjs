@@ -516,7 +516,7 @@ export class Store {
     };
   }
 
-  /** Admin moderation: drop one player's best on one map. */
+  /** Admin moderation: drop one player's records on the current layout. */
   deleteTime(map, username) {
     if (typeof map !== 'string' || !MAP_RE.test(map)) {
       throw new StoreError(400, 'invalid_map', 'map must match [a-z0-9_-]{1,32}');
@@ -524,23 +524,28 @@ export class Store {
     if (typeof username !== 'string' || username === '') {
       throw new StoreError(400, 'invalid_username', 'username required');
     }
-    const before = this.db.times.length;
-    this.db.times = this.db.times.filter((t) => !(t.map === map && t.username === username));
-    this.db.laps = this.db.laps.filter((l) => !(l.map === map && l.username === username));
-    if (this.db.times.length !== before) this._scheduleSave();
-    return { removed: before - this.db.times.length, times: this.topTimes(map) };
+    return this._removeCurrentTimes(map, (record) => record.username === username);
   }
 
-  /** Admin moderation: wipe a map's board. */
+  /** Admin moderation: wipe the current layout's board. */
   clearTimes(map) {
     if (typeof map !== 'string' || !MAP_RE.test(map)) {
       throw new StoreError(400, 'invalid_map', 'map must match [a-z0-9_-]{1,32}');
     }
-    const before = this.db.times.length;
-    this.db.times = this.db.times.filter((t) => t.map !== map);
-    this.db.laps = this.db.laps.filter((l) => l.map !== map);
-    if (this.db.times.length !== before) this._scheduleSave();
-    return { removed: before - this.db.times.length, times: this.topTimes(map) };
+    return this._removeCurrentTimes(map, () => true);
+  }
+
+  _removeCurrentTimes(map, matches) {
+    const keep = (record) => record.map !== map || !this.isCurrentLayout(record) || !matches(record);
+    const times = this.db.times.filter(keep);
+    const laps = this.db.laps.filter(keep);
+    const removed = this.db.times.length - times.length;
+    if (removed || laps.length !== this.db.laps.length) {
+      this.db.times = times;
+      this.db.laps = laps;
+      this._scheduleSave();
+    }
+    return { removed, times: this.topTimes(map) };
   }
 
   layoutFor(map) {

@@ -52,6 +52,8 @@ With this in place, pages on `https://drift.lucasian.tech` can call
 | POST   | `/api/times`  | cookie | `{ms, trace:[{x,z,t}], map?}` | `200 {times}` after upsert, `401`, `400 invalid_ms`, `422 invalid_trace` |
 | POST   | `/api/admin/delete-time` | admin | `{map, username}` | `200 {removed, times}`, `403`, `401` |
 | POST   | `/api/admin/clear-map` | admin | `{map}` | `200 {removed, times}`, `403`, `401` |
+
+Both admin actions remove records only from the map's current layout.
 | GET    | `/api/admin/stats` | admin | — | `200` aggregate laps/players/maps/recent, `403`, `401` |
 | POST   | `/api/runs` | cookie | gzip or plain JSONL recorder export (≤8 MB) | `200 {ok, episodes, bytes}`, `401`, `400`, `413` |
 | GET    | `/api/admin/runs` | admin | — | `200` upload totals/users/recent, `403`, `401` |

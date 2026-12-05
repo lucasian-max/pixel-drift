@@ -63,8 +63,16 @@ test('legacy laps stay on unchanged layouts and a slower new PB leaves history i
   assert.equal(changed.db.times.at(-1).layout, changedLayout);
   assert.deepEqual(changed.db.times[0], old);
   assert.deepEqual(changed.db.laps[0], old);
-  assert.equal(changed.clearTimes('coast').removed, 2);
-  assert.deepEqual(changed.db.laps, []);
+  const other = { id: 'other', username: 'other' };
+  changed.submitTime(other, 24000, 'coast', trace);
+  assert.deepEqual(changed.deleteTime('coast', user.username).times.map((row) => row.username), [other.username]);
+  assert.deepEqual(changed.db.laps.map((lap) => lap.username), [user.username, other.username]);
+  assert.equal(changed.clearTimes('coast').removed, 1);
+  assert.deepEqual(changed.db.times, [old]);
+  assert.deepEqual(changed.db.laps, [old]);
+  changed.flush();
+  const reloaded = new Store(db, { ...trackLayoutIds(), coast: legacyLayoutId('coast') });
+  assert.deepEqual(reloaded.ghostFor('coast').trace, old.trace);
 });
 
 test('Frostbite legacy ghost traces override the timestamp fallback', () => {
