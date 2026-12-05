@@ -126,6 +126,13 @@ export interface MapDef {
   fences?: [number, number, number, number][];
 }
 
+const frostbiteFishingHoles: [number, number][] = [[-7, -5.8], [0, -6.9]];
+
+function frostbiteHeight(x: number, z: number) {
+  const t = Math.max(0, 1 - ((x + 46) / 22) ** 2 - ((z - 19) / 19) ** 2);
+  return 2.6 * t * t;
+}
+
 function figure8(rx: number, rz: number, n = 64, phase = 0): [number, number][] {
   const pts: [number, number][] = [];
   for (let i = 0; i < n; i++) {
@@ -220,7 +227,8 @@ export const MAPS: MapDef[] = [
   {
     id: 'alpine', name: 'Frostbite Pass', roadHalf: 4.2, smooth: true,
     ctrl: [
-      [-50, 4], [-40, 22], [-20, 36], [4, 42], [28, 38], [46, 28], [58, 10],
+      [-50, 4], [-43, 21], [-34, 28], [-23, 27], [-14, 31], [-5, 40],
+      [8, 43], [28, 38], [46, 28], [58, 10],
       [58, -10], [50, -30], [34, -44], [12, -50],
       [-8, -48], [-14, -43], [-15, -36], [-10, -31], [0, -29], [10, -29],
       [19, -28], [26, -24], [29, -19], [28, -15], [21, -12], [9, -11],
@@ -234,7 +242,7 @@ export const MAPS: MapDef[] = [
       shoulder: '#93a2ab', asphalt: '#4a4f57', grainA: '#737a84', grainB: '#2f333a',
       line: 'rgba(250,252,255,0.85)', kerbA: '#f2f6f8', kerbB: '#3f6fb0',
     },
-    lake: { x: 2, z: 8, rx: 10, rz: 7 },
+    lake: { x: 7, z: 7, rx: 17, rz: 9 },
     trees: 'pine', density: 1.0, tint: '#f3fbff', snow: true, snowGear: true,
     props: { trees: 230, rocks: 44, buildings: 0, lampStride: 46, rockScale: 1.2 },
     // Frostbite Pass doubles back on itself three times: 18.2 m, 20.4 m and
@@ -258,23 +266,23 @@ export const MAPS: MapDef[] = [
     dressing: {
       rows: [
         // the north sweep, clustered at the two bend entries, gap on the straight
-        { near: [-14, 39], metres: 26, side: -1, offset: 8.5, step: 5 },
-        { near: [38, 34], metres: 26, side: -1, offset: 8.5, step: 5 },
+        { near: [-14, 31], metres: 26, side: -1, offset: 7.5, step: 5 },
+        { near: [38, 34], metres: 26, side: -1, offset: 7.5, step: 5 },
         // the east wall: two overlapping lines so it reads as a wall, not a dotted row
-        { near: [57, 6], metres: 54, side: -1, offset: 9, step: 5.5 },
-        { near: [55, 2], metres: 44, side: -1, offset: 12.5, step: 6.5 },
+        { near: [57, 6], metres: 54, side: -1, offset: 7, step: 5.5 },
+        { near: [55, 2], metres: 44, side: -1, offset: 9.5, step: 6.5 },
         // the west corner and the run down to it
-        { near: [-49, 3], metres: 22, side: -1, offset: 8, step: 5 },
-        { near: [-40, 22], metres: 44, side: -1, offset: 8, step: 6 },
+        { near: [-49, 3], metres: 22, side: -1, offset: 7, step: 5 },
+        { near: [-40, 22], metres: 44, side: -1, offset: 7.5, step: 6 },
         // the top hairpin, both ends of it
-        { near: [34, -44], metres: 48, side: -1, offset: 9, step: 6.5 },
-        { near: [46, -34], metres: 20, side: -1, offset: 8.5, step: 5 },
+        { near: [34, -44], metres: 48, side: -1, offset: 7.5, step: 6.5 },
+        { near: [46, -34], metres: 20, side: -1, offset: 7.5, step: 5 },
         // the switchback wall with its entry
-        { near: [-24, -46], metres: 54, side: -1, offset: 8.5, step: 6 },
-        { near: [-6, -49], metres: 18, side: -1, offset: 8.5, step: 5 },
+        { near: [-24, -46], metres: 54, side: -1, offset: 7.5, step: 6 },
+        { near: [-6, -49], metres: 18, side: -1, offset: 7.5, step: 5 },
         // the inner chicane, trees on the outside of each flick
-        { near: [10, -32], metres: 20, side: -1, offset: 8, step: 5 },
-        { near: [32, -21], metres: 18, side: -1, offset: 8, step: 5 },
+        { near: [10, -32], metres: 20, side: -1, offset: 7, step: 5 },
+        { near: [32, -21], metres: 18, side: -1, offset: 7, step: 5 },
         // the lake straight runs open: the pines are on the far rim of the
         // lake, in the crescent below, not marching along the road
       ],
@@ -288,9 +296,9 @@ export const MAPS: MapDef[] = [
         { x: 34, z: 24, r: 8, n: 11 },       // the north-east pocket
         { x: -20, z: -32, r: 8, n: 9 },      // the fold west of the switchbacks
         { x: -58, z: -30, r: 9, n: 12 },     // the wood behind the last corner
-        { x: 26, z: -6, r: 7, n: 9 },        // the mid-field pocket east of the lake
+        { x: 31, z: 10, r: 7, n: 9 },        // the mid-field pocket east of the lake
         { x: -32, z: 12, r: 8, n: 8 },       // the open ground west of the lake
-        { x: -24, z: 34, r: 7, n: 8 },       // the stand between the west and north sweeps
+        { x: -24, z: 15, r: 7, n: 8 },       // the stand inside the downhill kink
         { x: -38, z: 38, r: 7, n: 8 },       // closes the north-west quarter
         // the pine crescent on the lake's far rim: dense at the flanks, a thin
         // line of tall ones behind the middle so the ice keeps its sightline
@@ -311,6 +319,8 @@ export const MAPS: MapDef[] = [
         { x: -38, z: -66, r: 18 },    // the high snowfield, nothing on it
         { x: 64, z: 46, r: 16 },
         { x: -30, z: 56, r: 14 },
+        { x: 33, z: -5, r: 5 },
+        { x: 35, z: 34, r: 8 },
       ],
     },
   },
@@ -1151,7 +1161,7 @@ function paintGround(track: P2[], map: MapDef): HTMLCanvasElement {
       g.stroke();
     }
     // the fishing holes, dark water showing through, with a pale lip
-    for (const [hu, hv] of [[-4.5, 10.5], [-1.5, 12.5]] as [number, number][]) {
+    for (const [hu, hv] of frostbiteFishingHoles) {
       const p = at(hu, hv);
       g.fillStyle = 'rgba(21,42,64,0.9)';
       g.beginPath();
@@ -1177,6 +1187,29 @@ function paintGround(track: P2[], map: MapDef): HTMLCanvasElement {
       const q = at(u + 2.5 + rnd() * 2, v + 1.2 + rnd() * 1.2);
       g.quadraticCurveTo(p.x + (q.x - p.x) * 0.4, p.y - 3, q.x, q.y);
       g.stroke();
+    }
+  }
+
+  if (map.snowGear) {
+    const banks: [number, number][][] = [[], []];
+    for (let i = 0; i < track.length; i++) {
+      const turn = curvature(track, i);
+      for (const [j, side] of [-1, 1].entries()) {
+        const p = edgeAt(track, i, side * (ROAD_HALF + 2.7));
+        const clear = !track.some(q => (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < (ROAD_HALF + 1.7) ** 2);
+        if (turn * side > 0.12 && clear) {
+          banks[j].push([p.x, p.z]);
+        } else if (banks[j].length) {
+          if (banks[j].length >= 5) {
+            for (const [color, width, shift] of [
+              ['#a6b9c7', 2.2, 0.3], ['#eff6fb', 1.8, 0], ['#fafcff', 0.7, -0.24],
+            ] as const) {
+              strokePath(g, banks[j].map(([x, z]) => ({ x, z: z + shift })), color, width * PPU, false);
+            }
+          }
+          banks[j] = [];
+        }
+      }
     }
   }
 
@@ -1527,6 +1560,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       upperIdx: dir === t0 ? i0 : i1,
     };
   }
+  const terrainHeight = map.snowGear ? frostbiteHeight : () => 0;
   const bridgeHeight = (along: number) => {
     if (!bridge) return 0;
     const a = Math.abs(along);
@@ -1535,7 +1569,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     return bridge.height * (1 - t * t);
   };
   const groundAt = (x: number, z: number, heading: number, trackIdx?: number) => {
-    if (!bridge) return 0;
+    if (!bridge) return terrainHeight(x, z);
     if (trackIdx !== undefined) {
       const n = track.length;
       let d = trackIdx - bridge.upperIdx;
@@ -1608,8 +1642,13 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   groundTex.generateMipmaps = false;
   groundTex.colorSpace = THREE.SRGBColorSpace;
   groundTex.anisotropy = 4;
+  const groundGeo = new THREE.PlaneGeometry(GX, GX, map.snowGear ? 64 : 1, map.snowGear ? 64 : 1);
+  if (map.snowGear) {
+    const pos = groundGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setZ(i, terrainHeight(pos.getX(i), -pos.getY(i)));
+  }
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(GX, GX),
+    groundGeo,
     new THREE.MeshBasicMaterial({ map: groundTex, toneMapped: false }),
   );
   ground.rotation.x = -Math.PI / 2;
@@ -1622,8 +1661,15 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   const skidCtx = skidCanvas.getContext('2d')!;
   const skidTex = new THREE.CanvasTexture(skidCanvas);
   skidTex.colorSpace = THREE.SRGBColorSpace;
+  const skidGeo = map.snowGear ? groundGeo.clone() : new THREE.PlaneGeometry(WORLD, WORLD);
+  if (map.snowGear) {
+    const uv = skidGeo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * GX / WORLD, 0.5 + (uv.getY(i) - 0.5) * GX / WORLD);
+    }
+  }
   const skidMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(WORLD, WORLD),
+    skidGeo,
     new THREE.MeshBasicMaterial({
       map: skidTex, transparent: true, depthWrite: false, opacity: 0.55, toneMapped: false,
     }),
@@ -2672,9 +2718,36 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
     group.add(lift);
 
+    const shedIndex = nearestIndex(35, 34);
+    const shedPoint = track[shedIndex];
+    const shedNext = track[(shedIndex + 4) % track.length];
+    const shedYaw = Math.atan2(shedNext.x - shedPoint.x, shedNext.z - shedPoint.z);
+    const shed = new THREE.Group();
+    const timber = 0x684536, beam = 0x9b6b4d;
+    const shedSide = ROAD_HALF + 2;
+    shed.position.set(shedPoint.x, terrainHeight(shedPoint.x, shedPoint.z), shedPoint.z);
+    shed.rotation.y = shedYaw;
+    for (const x of [-shedSide, shedSide]) {
+      for (const z of [-2.3, 2.3]) {
+        addBox(shed, 0.48, 4.45, 0.48, timber, x, 2.225, z);
+        colliders.push({
+          x: shedPoint.x + x * Math.cos(shedYaw) + z * Math.sin(shedYaw),
+          z: shedPoint.z - x * Math.sin(shedYaw) + z * Math.cos(shedYaw),
+          r: 0.42,
+        });
+      }
+      addBox(shed, 0.30, 0.35, 5.6, beam, x, 3.75, 0);
+    }
+    for (const z of [-2.3, 2.3]) addBox(shed, shedSide * 2 + 0.7, 0.36, 0.55, timber, 0, 4.1, z);
+    for (const side of [-1, 1]) {
+      addBox(shed, 6.9, 0.32, 5.9, timber, side * 3.3, 5.07, 0).rotation.z = -side * 0.24;
+      addBox(shed, 6.9, 0.18, 5.9, white, side * 3.3, 5.33, 0).rotation.z = -side * 0.24;
+    }
+    group.add(shed);
+
     const cannon = (x: number, z: number, rot: number) => {
       const g = new THREE.Group();
-      g.position.set(x, 0, z);
+      g.position.set(x, terrainHeight(x, z), z);
       g.rotation.y = rot;
       addBox(g, 1.0, 0.28, 1.0, ink, 0, 0.14, 0);
       addBox(g, 0.55, 2.3, 0.55, white, 0, 1.3, 0);
@@ -2723,8 +2796,25 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       colliders.push({ x: cx, z: cz, r: 3.2 });
     }
 
-    if (map.lake) {
-      // the base station huts, at the foot of the lift and clear of the ice
+    {
+      const chalet = new THREE.Group();
+      chalet.position.set(32, 0, -4);
+      chalet.rotation.y = -0.55;
+      addBox(chalet, 5.8, 0.30, 4.4, steel, 0, 0.15, 0);
+      addBox(chalet, 5.5, 2.55, 4.0, red, 0, 1.58, 0);
+      for (const side of [-1, 1]) {
+        addBox(chalet, 3.4, 0.29, 4.7, timber, side * 1.55, 3.47, 0).rotation.z = -side * 0.40;
+        addBox(chalet, 3.4, 0.20, 4.7, white, side * 1.55, 3.72, 0).rotation.z = -side * 0.40;
+        addBox(chalet, 1.2, 0.88, 0.12, beam, side * 1.65, 1.65, -2.03);
+        addBox(chalet, 1.0, 0.69, 0.12, 0xffd18b, side * 1.65, 1.65, -2.11);
+      }
+      addBox(chalet, 1.0, 1.8, 0.12, timber, 0, 1.18, -2.02);
+      addBox(chalet, 0.56, 1.36, 0.62, timber, 1.35, 4, 1.1);
+      group.add(chalet);
+      colliders.push({ x: 32, z: -4, r: 3.4 });
+    }
+
+    {
       const huts: [number, number, number][] = [[47, -42, 0.3], [52, -46, -0.4], [44, -46, 0.8]];
       for (const [x, z, rot] of huts) {
         const g = new THREE.Group();
@@ -2745,7 +2835,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
          climbing tiers, so the frozen lake behind them is announced by the
          road itself. Every block is baked into the shared instanced mesh. */
       const kerbWhite = 0xf2f6f8, kerbBlue = 0x3f6fb0;
-      const from = 612, to = 700;
+      const from = nearestIndex(20, -12), to = nearestIndex(-14, -12);
       for (let i = from; i <= to; i += 4) {
         const p = track[i % track.length], q = track[(i + 4) % track.length];
         const dx = q.x - p.x, dz = q.z - p.z;
@@ -2770,8 +2860,14 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
          wood pile on the shore, and tip-ups standing over the two fishing
          holes painted in the ice. This is what makes the lake a destination
          instead of a blue patch. */
-      const camp: [number, number, number][] = [[-8, 15.5, 0.5], [-11.2, 12.8, -0.2]];
-      for (const [x, z, rot] of camp) {
+      const lake = map.lake;
+      const iceAt = (u: number, v: number) => ({
+        x: lake.x + u * Math.cos(0.35) - v * Math.sin(0.35),
+        z: lake.z + u * Math.sin(0.35) + v * Math.cos(0.35),
+      });
+      const camp: [number, number, number][] = [[-17.5, -3.2, 0.5], [-19, 1, -0.2]];
+      for (const [u, v, rot] of camp) {
+        const { x, z } = iceAt(u, v);
         const g = new THREE.Group();
         g.position.set(x, 0, z);
         g.rotation.y = rot;
@@ -2785,7 +2881,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       // the sled, parked by the hut, runner-side to the lake
       {
         const g = new THREE.Group();
-        g.position.set(-5.6, 0, 14.6);
+        const { x, z } = iceAt(-16.5, -5.8);
+        g.position.set(x, 0, z);
         g.rotation.y = 0.9;
         addBox(g, 1.5, 0.10, 0.9, red, 0, 0.14, 0);
         addBox(g, 0.12, 0.12, 0.9, ink, -0.66, 0.07, 0);
@@ -2796,7 +2893,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       // the wood pile, snow-capped
       {
         const g = new THREE.Group();
-        g.position.set(-9.5, 0, 18);
+        const { x, z } = iceAt(-20.5, -1.7);
+        g.position.set(x, 0, z);
         g.rotation.y = 0.25;
         for (let k = 0; k < 3; k++) {
           addBox(g, 0.34, 0.34, 1.7, ink, (k - 1) * 0.36, 0.17, 0);
@@ -2805,13 +2903,14 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         group.add(g);
       }
       // tip-ups over the painted holes: a pole, a spool and a blue flag
-      for (const [x, z] of [[-4.5, 10.5], [-1.5, 12.5]] as [number, number][]) {
+      for (const [u, v] of frostbiteFishingHoles) {
+        const { x, z } = iceAt(u, v);
         const g = new THREE.Group();
         g.position.set(x, 0, z);
         g.rotation.y = x;
         addBox(g, 0.5, 0.1, 0.5, white, 0, 0.05, 0);
-        addBox(g, 0.07, 1.0, 0.07, ink, 0, 0.5, 0);
-        addBox(g, 0.24, 0.18, 0.04, blue, 0.15, 1.0, 0);
+        addBox(g, 0.08, 1.7, 0.08, ink, 0, 0.85, 0);
+        addBox(g, 0.74, 0.36, 0.05, 0x2368b3, 0.39, 1.53, 0);
         group.add(g);
         colliders.push({ x, z, r: 0.3 });
       }
@@ -2909,7 +3008,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       g.add(banner);
     }
 
-    g.position.set(start.x, 0, start.z);
+    g.position.set(start.x, terrainHeight(start.x, start.z), start.z);
     g.rotation.y = start.heading;
     group.add(g);
   }
@@ -2974,7 +3073,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       back.position.set(0, bottom + h / 2, -0.02);
       back.rotation.y = Math.PI;
       g.add(back);
-      g.position.set(x, 0, z);
+      g.position.set(x, terrainHeight(x, z), z);
       g.rotation.y = rot;
       furniture.add(g);
     };
@@ -3114,6 +3213,19 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       placeBoard(x, z, rot, arrowTexture(curvAt(i) > 0 ? 1 : -1), 2.1, 2.1, 1.0);
     }
     group.add(furniture);
+  }
+
+  if (map.snowGear) {
+    const matrix = new THREE.Matrix4();
+    group.traverse((o) => {
+      if (!(o instanceof THREE.InstancedMesh)) return;
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, matrix);
+        matrix.elements[13] += terrainHeight(matrix.elements[12], matrix.elements[14]);
+        o.setMatrixAt(i, matrix);
+      }
+      o.instanceMatrix.needsUpdate = true;
+    });
   }
 
   // Everything above drew boxes one mesh at a time. Collapse them now: one
