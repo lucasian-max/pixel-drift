@@ -221,6 +221,7 @@ export class Recorder {
   private sessionLaps = 0;
   private sessionSamples = 0;
   /** timed input activity of the open lap, for LapProof */
+  private lapOpen = false;
   private lapSamples = 0;
   private lapSteer = 0;
   private lapThrottle = 0;
@@ -282,6 +283,7 @@ export class Recorder {
   /** Start an episode if recording, in a lap, and not already inside one. */
   beginLap(info: LapInfo) {
     if (!this.on || this.current) return;
+    this.lapOpen = true;
     this.current = {
       id: uid(),
       index: this.episodeIndex++,
@@ -302,9 +304,6 @@ export class Recorder {
       obs: [],
       act: [],
     };
-    this.lapSamples = 0;
-    this.lapSteer = 0;
-    this.lapThrottle = 0;
   }
 
   /** Record an impact, power use, reset or other event at the current sample. */
@@ -319,12 +318,20 @@ export class Recorder {
    *  lap is open (recorder off, menu, or between laps). Read it before
    *  endLap(), which closes the lap. */
   lapProof(): LapProof | null {
-    if (!this.current) return null;
+    if (!this.lapOpen) return null;
     return { samples: this.lapSamples, steer: this.lapSteer, throttle: this.lapThrottle };
   }
 
-  /** Close the open episode. Non-improvements (resets, stops) set complete=false. */
+  /** Close the lap and its current episode. Resets and stops set complete=false. */
   endLap(lapMs: number | null, complete: boolean) {
+    this.lapOpen = false;
+    this.lapSamples = 0;
+    this.lapSteer = 0;
+    this.lapThrottle = 0;
+    this.closeEpisode(lapMs, complete);
+  }
+
+  private closeEpisode(lapMs: number | null, complete: boolean) {
     const ep = this.current;
     if (!ep) return;
     const O = OBS_FIELDS.length, A = ACT_FIELDS.length;
@@ -343,9 +350,6 @@ export class Recorder {
       resets: ep.events.filter((e) => e.kind === 'reset').length,
     };
     this.current = null;
-    this.lapSamples = 0;
-    this.lapSteer = 0;
-    this.lapThrottle = 0;
     if (samples < MIN_SAMPLES) return;
     this.completed.push(ep);
     this.sessionSamples += samples;
@@ -363,6 +367,12 @@ export class Recorder {
     this.acc += dt;
     if (this.acc < step) return;
     this.acc -= step;
+    const throttle = q2(controls.throttle), steer = q2(controls.steer);
+    if (this.lapOpen && lap.timed) {
+      this.lapSamples++;
+      if (steer !== 0) this.lapSteer++;
+      if (throttle > 0) this.lapThrottle++;
+    }
     const ep = this.current;
     if (!ep) return;
 
@@ -374,16 +384,10 @@ export class Recorder {
       car.trackIndex, q3(lap.progress), q3(lap.trackDist),
       q2(car.powerTime), q2(car.powerCd), q2(car.powerCharge),
     );
-    const throttle = q2(controls.throttle), steer = q2(controls.steer);
     ep.act.push(throttle, steer, controls.handbrake ? 1 : 0, this.powerPulse ? 1 : 0);
-    if (lap.timed) {
-      this.lapSamples++;
-      if (steer !== 0) this.lapSteer++;
-      if (throttle > 0) this.lapThrottle++;
-    }
     this.powerPulse = false;
 
-    if (o.length / OBS_FIELDS.length >= this.maxSamples) this.endLap(null, false);
+    if (o.length / OBS_FIELDS.length >= this.maxSamples) this.closeEpisode(null, false);
   }
 
   /** Toggle recording; stopping also closes the open lap as incomplete. */
