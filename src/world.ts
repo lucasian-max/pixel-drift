@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { CAR_COLLISION_RADIUS } from './car';
 import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
+import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
 
 /* All five are set from the active map in buildWorld. A map may widen its
-   playfield (the Interlagos lap is 1.6 km and needs 400 units across); maps
+   playfield (Interlagos needs 250 units across); maps
    that declare nothing keep the 172 x 172 world, the 180 unit painted ground
    and the 2048 px texture they always had. */
 export let WORLD = 172;
@@ -115,6 +117,8 @@ export interface MapDef {
   windRipples?: boolean;
   /** a timber jetty out over the lake */
   jetty?: { x: number; z: number; rot: number; len: number };
+  /** put the start line on the track point nearest here instead of the straightest stretch */
+  startNear?: [number, number];
   /** flat-topped rock plateaus standing out in the desert */
   mesas?: { x: number; z: number; r: number; h: number; rot: number }[];
   /** saguaro cactus families */
@@ -122,7 +126,7 @@ export interface MapDef {
   /** saltmarsh: a working quay of creosote mooring posts with cream caps
    *  marching through the shallows of the lake shore the circuit runs beside */
   pylonWall?: boolean;
-  /** tyre-wall lines that close a gap between two branches of the circuit, as
+  /** fence lines that close a gap between two branches of the circuit, as
    *  centreline points (x1, z1, x2, z2); the wall stops short of both roads */
   fences?: [number, number, number, number][];
 }
@@ -137,13 +141,19 @@ function frostbiteHeight(x: number, z: number) {
 export const MAPS: MapDef[] = [
   {
     id: 'coast', name: 'Saltmarsh Coast', roadHalf: 4.4,
+    /* A coastal circuit: the pit straight runs up the beach with the sea a few
+       metres off the right-hand kerb, a harbour hairpin turns it round under
+       the fishing hamlet at the north-east end, and the quay road runs back
+       west past the cottages. The bottom straight is broken by a chicane, so
+       the lap has two real stops: the hairpin and the chicane. */
     ctrl: [
-      [-51.4, 18.6], [-59.0, 26.3], [-61.8, 36.7], [-59.0, 47.1], [-51.4, 54.7],
-      [-41.0, 57.5], [-25.4, 57.5], [-9.8, 57.5], [5.9, 57.5], [21.4, 57.5], [31.2, 57.5],
-      [42.2, 55.1], [51.2, 48.1], [57.9, 40.3], [61.0, 29.4], [61.4, 18.1],
-      [60.1, -5.2], [55.9, -18.2], [44.9, -26.3], [31.2, -26.3], [20.2, -18.2],
-      [15.9, -5.2], [12.3, 7.8], [2.9, 17.3], [-10.1, 20.8],
-      [-20.8, 20.4], [-31.9, 16.4], [-41.0, 15.9]],
+      [59.5, 19], [59, 8], [59.6, -2], [61.5, -12], [64.5, -22], [68, -31], [70.5, -39.5],
+      [71.5, -47.5], [68.5, -55], [61, -58.5], [54, -55.5], [51, -48], [50.5, -41.5],
+      [47.5, -36.5], [41, -33.5], [32, -32.5], [23.5, -29.5], [17, -23], [15, -10],
+      [12, 4], [4, 15], [-9, 20], [-21, 20], [-32, 16.5], [-41, 16],
+      [-51.4, 18.6], [-59, 26.3], [-61.8, 36.7], [-59, 47.1], [-51.4, 54.7], [-41, 57.5],
+      [-27, 57.5], [-14, 57.5], [-6, 56], [0, 53], [6, 52.5], [12, 54.5], [19, 57.5],
+      [31.2, 57.5], [42.2, 55.1], [51.2, 48.1], [56.5, 40], [59.5, 30]],
     palette: {
       grass: '#4f7c46', tones: ['#5b8c4e', '#3d6636', '#6fa05d', '#33582f', '#7fb367'],
       bladeA: '#8cc274', bladeB: '#356031',
@@ -151,67 +161,73 @@ export const MAPS: MapDef[] = [
       shoulder: '#6b6350', asphalt: '#43434b', grainA: '#6a6a76', grainB: '#2b2b33',
       line: 'rgba(232,226,206,0.85)', kerbA: '#d8d2bc', kerbB: '#c8463c',
     },
-    lake: { x: 34, z: -38.5, rx: 14, rz: 8 },
+    // the open sea down the east side, its waterline 8 m off the pit straight
+    lake: { x: 92, z: -22, rx: 20, rz: 54 },
+    // and the harbour basin the hairpin wraps round, joining it at the point
+    lakes: [{ x: 58, z: -75.5, rx: 20, rz: 9 }],
     trees: 'mixed', density: 1,
     props: { trees: 280, rocks: 58, buildings: 15, lampStride: 58, rockScale: 1 },
-    /* The coast is a fishing hamlet on the water and a pine ridge behind it, and
-       then a great deal of nothing: salt flat to the west and south, open marsh
-       north. The village sits on the far shore of the lake so the top corner
-       looks across the water at it, and the pines start behind the rooftops. */
+    /* The hamlet faces the water: a row of cottages along the inside of the
+       pit straight, opposite the beach, a terrace on the quay above the
+       hairpin exit, and a back lane south of the quay road. Every one stands
+       just clear of the verge, close enough to fill the racing camera's frame. */
     town: [
-      [18, -49], [27, -47], [36, -49], [45, -46],
-      [21, -57], [30, -58], [39, -56], [46, -55],
-      [24, -64], [33, -65], [42, -63],
+      [47.5, 7], [48, -2.1], [49.5, -11], [51.8, -20.2],
+      [39.2, -45], [31, -44.5], [22, -42],
+      [38, -21.6], [30.5, -20.2],
     ],
     dressing: {
       rows: [
-        // a pine line down the outside of the pit straight, the only grandstand
-        // the circuit has: it frames the run to the line
-        { near: [60, 6], metres: 96, side: 1, offset: 10, step: 7.5 },
-        // and a deeper rank behind it, so the straight reads as an avenue
-        { near: [60, 8], metres: 96, side: 1, offset: 16.5, step: 11 },
-        // palms along the beach where the top corner meets the water
-        { near: [46, -22], metres: 34, side: -1, offset: 8, step: 6, palm: true },
-        // the pine wall on the outside of the carousel, behind the tyres: the
-        // bowl the pylon quay closes
-        { near: [31, -26], metres: 46, side: 1, offset: 9.5, step: 7 },
-        // palms up the sandy rise on the exit of the carousel, pines behind them
-        { near: [19, -12], metres: 22, side: -1, offset: 8, step: 6.5, palm: true },
-        // a windbreak behind the far side of the bottom straight: two ranks of
-        // grown pines, thick enough to read as a wall from the racing line
-        { near: [-6, 58], metres: 110, side: -1, offset: 12, step: 6.5, scale: 1.2 },
-        { near: [-6, 58], metres: 110, side: -1, offset: 17.5, step: 9, scale: 1.1 },
+        // palms on the sand between the pit straight and the cottages
+        { near: [59, 0], metres: 60, side: 1, offset: 7, step: 9, palm: true },
+        // beach palms on the seaward verge into the hairpin
+        { near: [69, -36], metres: 20, side: -1, offset: 6.5, step: 6, palm: true },
+        // a pine screen on the inside of the quay road, the hamlet opposite
+        { near: [38, -33], metres: 34, side: 1, offset: 7.5, step: 6.5 },
+        // palms up the sandy rise on the descent, pines on the far side
+        { near: [16, -14], metres: 30, side: -1, offset: 7, step: 6.5, palm: true },
+        { near: [15, -8], metres: 30, side: 1, offset: 8, step: 7 },
+        // corner-entry pines into the west carousel
+        { near: [-58, 30], metres: 36, side: -1, offset: 8, step: 6.5, scale: 1.1 },
+        // the windbreak along the bottom straight: a rank on the outside, and
+        // trees marking each side of the chicane so its entry reads at speed
+        { near: [-26, 57.5], metres: 34, side: -1, offset: 7.5, step: 6.5, scale: 1.2 },
+        { near: [-22, 57.5], metres: 26, side: 1, offset: 8.5, step: 7, scale: 1.1 },
+        { near: [3, 52.5], metres: 26, side: -1, offset: 7, step: 6 },
+        { near: [26, 57.5], metres: 24, side: -1, offset: 7.5, step: 6.5, scale: 1.2 },
+        { near: [26, 57.5], metres: 24, side: 1, offset: 8.5, step: 7, scale: 1.1 },
       ],
       groves: [
-        { x: 30, z: -63, r: 15, n: 20 },                       // the ridge behind the village
-        { x: 58, z: -55, r: 12, n: 12 },                       // north-east treeline
-        { x: 6, z: -58, r: 13, n: 14 },                        // north-west shoulder
-        { x: 70, z: -12, r: 8, n: 7 },                         // the point past the pits
-        { x: 74, z: 26, r: 11, n: 10 },                        // the east wood
-        { x: 70, z: 62, r: 12, n: 12 },                        // closes the south-east corner
-        { x: -76, z: 44, r: 11, n: 11 },                       // the west treeline
-        { x: -74, z: -46, r: 9, n: 9 },                        // and its north end
-        { x: -8, z: -34, r: 9, n: 8 },                         // west of the lake
-        { x: 12, z: -44, r: 8, n: 6, palm: true, scale: 1.05 },  // west beach palms
-        { x: 57, z: -31, r: 5, n: 5, palm: true },              // the east beach
-        { x: 4, z: -18, r: 6, n: 6 },                          // pines behind the exit palms
+        { x: 30, z: -61, r: 12, n: 16 },                        // the ridge behind the hamlet
+        { x: 6, z: -58, r: 13, n: 14 },                         // north-west shoulder
+        { x: 76, z: 50, r: 9, n: 8 },                           // the east wood, past the beach
+        { x: 70, z: 66, r: 12, n: 12 },                         // closes the south-east corner
+        { x: -76, z: 44, r: 11, n: 11 },                        // the west treeline
+        { x: -74, z: -52, r: 9, n: 9 },                         // and its north end
+        { x: -6, z: -36, r: 9, n: 8 },                          // behind the descent
+        { x: 10, z: -44, r: 7, n: 6, palm: true, scale: 1.05 }, // palms above the quay
+        { x: 2, z: -18, r: 5, n: 5 },                           // pines behind the exit palms
       ],
       beds: [
-        { x: 20, z: -30, r: 7, n: 6, scale: 1.4 },   // the boulders the shore is made of
+        { x: 44, z: -62, r: 5, n: 6, scale: 1.4 },   // the breakwater stones at the harbour mouth
         { x: 8, z: 40, r: 8, n: 5, scale: 1.2 },
-        { x: -34, z: 62, r: 9, n: 5 },
-        { x: 76, z: -40, r: 7, n: 4, scale: 1.6 },
+        { x: -34, z: 66, r: 9, n: 5 },
       ],
-      /* The salt flat is the composition: a wide plain of pan and reed that the
-         circuit curls around, deliberately bare of trees. */
+      /* The salt flat is the composition: pans and reed channels in the open
+         ground the circuit curls round, deliberately bare of trees. */
       open: [
-        { x: -44, z: 26, r: 32 },
-        { x: -66, z: -24, r: 20 },
-        { x: -30, z: -66, r: 16 },
-        { x: 30, z: 40, r: 14 },
+        { x: -40, z: 37, r: 7 },
+        { x: -72, z: -28, r: 18 },
+        { x: -30, z: -52, r: 16 },
+        { x: -22, z: -10, r: 14 },
+        { x: 36, z: 28, r: 12 },
+        { x: -20, z: 76, r: 10 },
       ],
     },
-    jetty: { x: 38, z: -44.5, rot: -0.52, len: 9 },
+    // the jetty walks out from the beach opposite the cottages, in plain view
+    jetty: { x: 67.5, z: -6, rot: Math.PI / 2 + 0.3, len: 10 },
+    // the line sits on the beach straight, the sea beside the grid
+    startNear: [59.3, 5],
     shoreReeds: true,
     marsh: true,
     pylonWall: true,
@@ -240,7 +256,7 @@ export const MAPS: MapDef[] = [
     // Frostbite Pass doubles back on itself three times: 18.2 m, 20.4 m and
     // 28.6 m apart. A car can cross a gap up to twice the off-road tolerance
     // (2 x 18.2 m) without ever leaving the road's shadow, and each crossing
-    // skips 71 m to 152 m of the lap, so tyre walls close all three
+    // skips 71 m to 152 m of the lap, so snow fences close all three
     fences: [
       [-1.6, -29.2, -3.1, -11],
       [24.7, -47.6, 18.3, -28.2],
@@ -468,18 +484,11 @@ export const MAPS: MapDef[] = [
     },
   },
   {
-    id: 'interlagos', name: 'Interlagos', roadHalf: 3.4, smooth: true,
+    id: 'interlagos', name: 'Interlagos', roadHalf: 3.8, smooth: true,
     // The real Autódromo José Carlos Pace, from OpenStreetMap ways: 4.29 km of
     // survey centreline assembled, smoothed and fitted to 160 control points
-    // (0.97 units of reproduction error), scaled to a 1.59 km lap and turned
-    // into its own 400-unit playfield so the genuine shape survives at the
-    // game's road width. Every non-adjacent stretch stays 18.97 m clear,
-    // including the Ferradura and Pinheirinho folds, which is why the four
-    // tightest ones were opened by 4-5 units as the survey points came in.
-    // The circuit sits between two lakes: a long one inside the loop and a
-    // small one beside the Descida do Lago, with the palms and the stands of
-    // a São Paulo park circuit around it.
-    world: 400,
+    // with the tightest folds opened for the game's road width.
+    world: 250,
     ctrl: [
       [-118.34, 69.83], [-119.11, 59.96], [-120.72, 50.12], [-121.73, 40.20], [-121.75, 30.24], [-120.50, 20.35], [-118.79, 10.53],
       [-116.71, 0.77], [-114.44, -8.93], [-114.21, -18.88], [-113.78, -28.81], [-110.93, -38.36], [-108.06, -47.91], [-105.30, -57.49],
@@ -504,7 +513,7 @@ export const MAPS: MapDef[] = [
       [9.40, 185.63], [-0.08, 188.70], [-9.99, 188.38], [-19.84, 186.80], [-29.65, 184.99], [-39.33, 182.68], [-48.66, 179.15],
       [-57.75, 175.05], [-66.77, 170.80], [-75.59, 166.16], [-83.82, 160.53], [-91.37, 154.04], [-97.76, 146.42], [-102.69, 137.77],
       [-105.94, 128.35], [-108.35, 118.68], [-110.43, 108.92], [-112.24, 99.12], [-114.10, 89.32], [-116.13, 79.56],
-    ],
+    ].map(([x, z]): [number, number] => [x * 0.62, z * 0.62]),
     palette: {
       grass: '#557a3a', tones: ['#608549', '#476b35', '#759a53', '#3a5b2c', '#8aad60'],
       bladeA: '#a9c76b', bladeB: '#36542c',
@@ -512,25 +521,20 @@ export const MAPS: MapDef[] = [
       shoulder: '#7c6a4e', asphalt: '#43444c', grainA: '#6c6d77', grainB: '#2c2d34',
       line: 'rgba(240,236,216,0.86)', kerbA: '#f2eee4', kerbB: '#c8463c',
     },
-    // Three lakes, all of them close enough to the road to be seen from a
-    // corner: the big one inside the loop, one on the inside of the last two
-    // corners and one on the outside of the Senna S run out. Interlagos means
-    // "between the lakes" and the ground should say so.
+    // The big lake meets the Descida do Lago and the opposite straight;
+    // the smaller lakes mark Junção and the run out of the Senna S.
     lakes: [
-      { x: -26, z: -106, rx: 48, rz: 32 },
-      { x: 62, z: -88, rx: 26, rz: 17 },
-      { x: 104, z: 118, rx: 28, rz: 21 },
+      { x: -23, z: -55, rx: 30, rz: 26 },
+      { x: 39, z: -52, rx: 14, rz: 11 },
+      { x: 64, z: 76, rx: 15, rz: 12 },
     ],
-    // the park jetty on the big lake, walking out from the rim the west
-    // straight runs beside: the shore the lap is named for becomes a place
-    // instead of a patch of blue
-    jetty: { x: -72, z: -119, rot: 1.3, len: 11 },
+    jetty: { x: -17, z: -27, rot: -2.93, len: 9 },
     trees: 'palm', density: 1.05, tint: '#ffeccb',
-    props: { trees: 1120, rocks: 300, buildings: 8, lampStride: 20, rockScale: 1.2 },
+    props: { trees: 500, rocks: 120, buildings: 8, lampStride: 30, rockScale: 1.2 },
     // the pit block on the inside of the main straight, facing the stands
     town: [
-      [84.5, -26.2], [88.1, -12.5], [91.8, 1.3], [95.6, 14.9],
-      [99.3, 28.7], [103.2, 42.4], [107.1, 56.2], [110.1, 66.3],
+      [47, -15], [49, -6.5], [51.5, 2.3], [54, 11],
+      [56.5, 19.5], [59, 28], [61.5, 36.5], [64, 43],
     ],
     // late afternoon in São Paulo: the sun is low and warm and the haze takes
     // the edge off the green
@@ -542,29 +546,23 @@ export const MAPS: MapDef[] = [
     groves: true,
     mown: true,
     redEarth: true,
-    /* The palm rows are the one thing this circuit is known by from the air, so
-       they are placed by hand along the main straight and the run out of the
-       Senna S rather than left to the grove scatter. The park between the
-       lakes stays the open lawn the grove pass already gives it. The hand
-       groves below anchor the three lake shores the lap reads by: the jetty
-       landing on the big lake, both ends of the tyre wall on the lake bend,
-       and the far rim of the run-out lake. */
     dressing: {
       rows: [
-        { near: [121, 20], metres: 150, side: -1, offset: 11, step: 9, palm: true },
-        { near: [121, 20], metres: 150, side: 1, offset: 11, step: 9, palm: true },
-        { near: [-100, 116], metres: 90, side: 1, offset: 10, step: 9, palm: true },
+        { near: [66, 10], metres: 68, side: -1, offset: 7.5, step: 5.5, palm: true },
+        { near: [45, 56], metres: 38, side: -1, offset: 8.5, step: 5.5, palm: true },
+        { near: [-61, -50], metres: 80, side: 1, offset: 8, step: 5.5, palm: true },
+        { near: [-63, 86], metres: 49, side: 1, offset: 8.5, step: 6, palm: true },
       ],
       groves: [
-        { x: -77, z: -115, r: 4.5, n: 6, palm: true },  // the jetty landing, big lake
-        { x: -63, z: -134, r: 4.5, n: 5, palm: true },  // the south end of its tyre wall
-        { x: 76, z: -100, r: 4, n: 4, palm: true },     // the lake bend wall, north end
-        { x: 70, z: -67, r: 4, n: 4, palm: true },      // and its south end, off the descent
-        { x: 104, z: 146, r: 5, n: 5, palm: true },     // the far rim of the run-out lake
+        { x: -11, z: -26, r: 4.5, n: 7, palm: true },
+        { x: -43, z: -81, r: 5, n: 6, palm: true },
+        { x: 36, z: -67, r: 5, n: 5, palm: true },
+        { x: 40, z: -37, r: 4.5, n: 5, palm: true },
+        { x: 73, z: 66, r: 4.5, n: 6, palm: true },
       ],
       open: [
-        { x: -26, z: -60, r: 34 },     // the infield lawn inside the loop
-        { x: 30, z: 60, r: 26 },
+        { x: -10, z: -41, r: 12 },
+        { x: 18, z: 37, r: 15 },
       ],
     },
   },
@@ -616,6 +614,17 @@ function sampleTrack(ctrl: [number, number][], smooth = true): P2[] {
   return densify(out);
 }
 
+function startIndex(track: P2[], map: MapDef): number {
+  if (!map.startNear) return straightestIndex(track, map.overpass ? 46 : 0);
+  const [x, z] = map.startNear;
+  let best = 0;
+  track.forEach((p, i) => {
+    const b = track[best];
+    if ((p.x - x) ** 2 + (p.z - z) ** 2 < (b.x - x) ** 2 + (b.z - z) ** 2) best = i;
+  });
+  return best;
+}
+
 // Pick the straightest stretch, away from self-crossings, for the start line.
 function straightestIndex(track: P2[], minOriginDist = 0): number {
   const n = track.length;
@@ -661,7 +670,7 @@ function trackStart(track: P2[], si: number) {
 export function trackLayouts(): Record<string, string> {
   return Object.fromEntries(MAPS.map((map) => {
     const track = sampleTrack(map.ctrl, map.smooth !== false);
-    const start = trackStart(track, straightestIndex(track, map.overpass ? 46 : 0));
+    const start = trackStart(track, startIndex(track, map));
     return [map.id, layoutId(map.roadHalf, start, track.map(({ x, z }) => [x, z]))];
   }));
 }
@@ -842,85 +851,164 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
     g.restore();
   }
 
-  /* Saltmarsh. The water sits in a flat of reed and salt pan instead of in a
-     lawn, which is what makes this a coast: pale pans spreading out from the
-     lake, reed beds round every rim, and a tide line left a little way back. */
-  if (map.marsh && map.lake) {
-    const lk = map.lake;
-    const lx = (lk.x + HALF_G) * PPU, ly = (lk.z + HALF_G) * PPU;
-    const pans: { x: number; y: number; rx: number; ry: number }[] = [];
-    const panAt = (px: number, py: number) => {
-      if (px < 40 || py < 40 || px > PX - 40 || py > PX - 40) return;
-      const rx = (4.5 + rnd() * 9) * PPU, ry = (3 + rnd() * 6) * PPU;
-      pans.push({ x: px, y: py, rx, ry });
-      g.fillStyle = rnd() > 0.5 ? 'rgba(122,148,96,0.42)' : 'rgba(196,198,150,0.40)';
-      g.beginPath();
-      g.ellipse(px, py, rx, ry, rnd() * Math.PI, 0, Math.PI * 2);
-      g.fill();
-    };
-    for (let i = 0; i < 140 && pans.length < 24; i++) {
-      const a = rnd() * Math.PI * 2;
-      const d = lk.rx * (1.2 + rnd() * 1.5);
-      panAt(lx + Math.cos(a) * d * PPU, ly + Math.sin(a) * d * 0.8 * PPU);
-    }
-    /* The ground the map keeps clear of trees is the salt flat, so the flat is
-       painted as pan and reed: one broad pale wash per zone carries the plain,
-       a scatter of bright salt speckle sits on it, and the pans and their reed
-       rings gather on top — an empty quarter that reads as a place, not as
-       scattered ovals. */
-    if (map.marsh && map.dressing?.open) {
-      for (const zone of map.dressing.open) {
-        const zx = (zone.x + HALF_G) * PPU, zy = (zone.z + HALF_G) * PPU;
-        g.fillStyle = 'rgba(214,212,172,0.42)';
-        g.beginPath();
-        g.ellipse(zx, zy, zone.r * 0.92 * PPU, zone.r * 0.6 * PPU, rnd() * Math.PI, 0, Math.PI * 2);
-        g.fill();
-        for (let i = 0; i < zone.r * 9; i++) {
-          g.fillStyle = rnd() > 0.5 ? 'rgba(238,236,220,0.5)' : 'rgba(210,208,180,0.42)';
-          g.fillRect((zx + (rnd() - 0.5) * zone.r * 1.6 * PPU) | 0,
-            (zy + (rnd() - 0.5) * zone.r * 1.05 * PPU) | 0, 1, 1);
-        }
-        const n = Math.max(6, Math.round(zone.r / 2.4));
-        for (let i = 0; i < n; i++) {
-          const a = rnd() * Math.PI * 2, r = zone.r * Math.sqrt(rnd()) * 0.85;
-          panAt((zone.x + Math.cos(a) * r + HALF_G) * PPU,
-            (zone.z + Math.sin(a) * r + HALF_G) * PPU);
+  /* Saltmarsh, drawn as pixel art rather than washes: every mark is opaque and
+     laid on a coarse grid of art pixels, so it stays crisp under the racing
+     camera. The salt flat is a set of hard-edged pans with a crust rim, tidal
+     channels wind through it with reeds on both banks, and wherever the road
+     runs by the water a sandy shoulder carries the beach right up to the verge. */
+  if (map.marsh) {
+    const water = [map.lake, ...(map.lakes ?? [])].filter((l) => !!l) as NonNullable<MapDef['lake']>[];
+    const ca = Math.cos(0.35), sa = Math.sin(0.35);
+    const inWater = (x: number, z: number, pad = 0) => water.some((l) => {
+      const dx = x - l.x, dz = z - l.z;
+      const u = dx * ca + dz * sa, v = -dx * sa + dz * ca;
+      return (u / (l.rx - 2 + pad)) ** 2 + (v / (l.rz - 1.8 + pad)) ** 2 < 1;
+    });
+    const nearRoad = (x: number, z: number, r: number) =>
+      track.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r);
+    const C = 3;   // one art pixel, in texture pixels
+    const snap = (v: number) => Math.floor(v / C) * C;
+    const disc = (wx: number, wz: number, r: number, color: string) => {
+      const cx = (wx + HALF_G) * PPU, cy = (wz + HALF_G) * PPU, rp = r * PPU;
+      g.fillStyle = color;
+      for (let y = snap(cy - rp); y <= cy + rp; y += C) {
+        for (let x = snap(cx - rp); x <= cx + rp; x += C) {
+          if ((x + C / 2 - cx) ** 2 + (y + C / 2 - cy) ** 2 <= rp * rp) g.fillRect(x, y, C, C);
         }
       }
-    }
-    const tuft = (x: number, y: number) => {
-      const n = 2 + ((rnd() * 4) | 0);
-      for (let k = 0; k < n; k++) {
-        g.fillStyle = rnd() > 0.4 ? 'rgba(56,90,50,0.8)' : 'rgba(126,154,88,0.75)';
-        g.fillRect((x + (rnd() - 0.5) * 7) | 0, (y + (rnd() - 0.5) * 5) | 0, 1,
-          2 + ((rnd() * 3) | 0));
-      }
     };
-    for (let i = 0; i < 1100; i++) {
-      const a = rnd() * Math.PI * 2;
-      const r = 1 + rnd() * 0.55;
-      tuft(lx + Math.cos(a) * lk.rx * r * PPU, ly + Math.sin(a) * lk.rz * r * PPU);
-    }
-    for (const p of pans) {
-      for (let i = 0; i < 34; i++) {
+    const tuft = (wx: number, wz: number) => {
+      const x = snap((wx + HALF_G) * PPU), y = snap((wz + HALF_G) * PPU);
+      g.fillStyle = rnd() > 0.45 ? '#3f6436' : '#7c9a58';
+      g.fillRect(x, y - C, C, C * (2 + ((rnd() * 2) | 0)));
+      if (rnd() > 0.5) g.fillRect(x + C, y, C, C * 2);
+    };
+    /* a pan: an irregular polygon rasterised on the art grid, its outer ring
+       of cells in the rim colour */
+    const pan = (wx: number, wz: number, r: number, body: string, rim: string) => {
+      const k = 9 + ((rnd() * 4) | 0), rot = rnd() * Math.PI, squash = 0.6 + rnd() * 0.3;
+      const poly: { x: number; y: number }[] = [];
+      for (let i = 0; i < k; i++) {
+        const a = (i / k) * Math.PI * 2, rr = r * (0.72 + rnd() * 0.4);
+        const u = Math.cos(a) * rr, v = Math.sin(a) * rr * squash;
+        poly.push({
+          x: (wx + u * Math.cos(rot) - v * Math.sin(rot) + HALF_G) * PPU,
+          y: (wz + u * Math.sin(rot) + v * Math.cos(rot) + HALF_G) * PPU,
+        });
+      }
+      const inside = (x: number, y: number) => {
+        let c = false;
+        for (let i = 0, j = k - 1; i < k; j = i++) {
+          const a = poly[i], b = poly[j];
+          if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) c = !c;
+        }
+        return c;
+      };
+      const xs = poly.map((p) => p.x), ys = poly.map((p) => p.y);
+      for (let y = snap(Math.min(...ys)); y <= Math.max(...ys); y += C) {
+        for (let x = snap(Math.min(...xs)); x <= Math.max(...xs); x += C) {
+          const cx = x + C / 2, cy = y + C / 2;
+          if (!inside(cx, cy)) continue;
+          const edge = !inside(cx - C, cy) || !inside(cx + C, cy)
+            || !inside(cx, cy - C) || !inside(cx, cy + C);
+          g.fillStyle = edge ? rim : body;
+          g.fillRect(x, y, C, C);
+        }
+      }
+      return inside;
+    };
+    /* a tidal channel: a meander stamped as a mud bank, then the water in it,
+       reeds along both banks, stopping short of the verge */
+    const channel = (x: number, z: number, heading: number, metres: number, w: number) => {
+      const path: { x: number; z: number; a: number }[] = [];
+      let turn = 0;
+      for (let m = 0; m < metres; m += 0.6) {
+        if (nearRoad(x, z, ROAD_HALF + 2.5)) break;
+        path.push({ x, z, a: heading });
+        turn = turn * 0.9 + (rnd() - 0.5) * 0.16;
+        heading += turn;
+        x += Math.cos(heading) * 0.6;
+        z += Math.sin(heading) * 0.6;
+      }
+      const width = (i: number) => w * (1 - (i / Math.max(1, path.length)) * 0.55);
+      path.forEach((p, i) => disc(p.x, p.z, width(i) + 0.5, '#6f6a4c'));
+      path.forEach((p, i) => disc(p.x, p.z, width(i), map.palette.water));
+      path.forEach((p, i) => {
+        if (i % 3) return;
+        disc(p.x, p.z, width(i) * 0.35, '#4f8fa0');
+        for (const s of [-1, 1]) {
+          const off = width(i) + 0.7 + rnd() * 0.9;
+          tuft(p.x - Math.sin(p.a) * off * s, p.z + Math.cos(p.a) * off * s);
+        }
+      });
+    };
+
+    for (const zone of map.dressing?.open ?? []) {
+      // the flat itself, then its crust, a few satellite pans round it and the
+      // salt crystals scattered on the crust
+      const crust = pan(zone.x, zone.z, zone.r * 0.8, '#cfc79c', '#a39d74');
+      pan(zone.x + (rnd() - 0.5) * zone.r * 0.3, zone.z + (rnd() - 0.5) * zone.r * 0.3,
+        zone.r * 0.45, '#e6e0c2', '#d6ceaa');
+      const n = Math.max(2, Math.round(zone.r / 6));
+      for (let i = 0; i < n; i++) {
+        const a = rnd() * Math.PI * 2, d = zone.r * (0.55 + rnd() * 0.35);
+        pan(zone.x + Math.cos(a) * d, zone.z + Math.sin(a) * d, zone.r * (0.18 + rnd() * 0.12),
+          '#ddd6b4', '#9f9a72');
+      }
+      for (let i = 0; i < zone.r * 14; i++) {
+        const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * zone.r * 0.8;
+        const x = snap((zone.x + Math.cos(a) * d + HALF_G) * PPU);
+        const y = snap((zone.z + Math.sin(a) * d + HALF_G) * PPU);
+        if (!crust(x + C / 2, y + C / 2)) continue;
+        g.fillStyle = rnd() > 0.5 ? '#f6f3e4' : '#bdb58a';
+        g.fillRect(x, y, C, C);
+      }
+      // channels wind in from the rim of the flat toward its middle
+      const ch = zone.r > 10 ? 2 : 1;
+      for (let i = 0; i < ch; i++) {
         const a = rnd() * Math.PI * 2;
-        tuft(p.x + Math.cos(a) * p.rx * (0.88 + rnd() * 0.22),
-          p.y + Math.sin(a) * p.ry * (0.88 + rnd() * 0.22));
+        channel(zone.x + Math.cos(a) * zone.r * 1.05, zone.z + Math.sin(a) * zone.r * 1.05,
+          a + Math.PI + (rnd() - 0.5) * 0.6, zone.r * 1.7, 0.9 + rnd() * 0.4);
+      }
+      // reed beds round the rim
+      for (let i = 0; i < zone.r * 5; i++) {
+        const a = rnd() * Math.PI * 2, d = zone.r * (0.85 + rnd() * 0.3);
+        const x = zone.x + Math.cos(a) * d, z = zone.z + Math.sin(a) * d;
+        if (!nearRoad(x, z, ROAD_HALF + 2) && !inWater(x, z, 1)) tuft(x, z);
       }
     }
-    g.strokeStyle = 'rgba(74,92,62,0.32)';
-    g.lineWidth = 2;
-    for (let i = 0; i < 4; i++) {
-      const a0 = rnd() * Math.PI * 2;
-      const rad = 1.55 + rnd() * 0.85;
-      g.beginPath();
-      for (let s = 0; s <= 20; s++) {
-        const a = a0 + s * 0.07;
-        const x = lx + Math.cos(a) * lk.rx * rad * PPU;
-        const y = ly + Math.sin(a) * lk.rz * rad * PPU;
-        s ? g.lineTo(x, y) : g.moveTo(x, y);
+    // and one channel draining each water body out of its far end into the flat
+    for (const l of water) {
+      const a = Math.PI + 0.35;
+      channel(l.x + Math.cos(a) * (l.rx - 2.5), l.z + Math.sin(a) * (l.rx - 2.5),
+        a + 0.2, 26, 1.4);
+    }
+
+    /* Beach shoulders: where the water comes within a few metres of the road,
+       sand runs from the verge to the waterline, dry and pale at the top with
+       marram tufts in it. The lake pass lays its own beach ring over the far
+       edge, so the two meet without a seam. */
+    for (let i = 0; i < track.length; i += 2) {
+      for (const side of [-1, 1]) {
+        let reach = 0;
+        for (let d = ROAD_HALF + 0.6; d < ROAD_HALF + 12; d += 0.5) {
+          const p = edgeAt(track, i, side * d);
+          if (inWater(p.x, p.z, 2)) { reach = d; break; }
+        }
+        if (!reach) continue;
+        for (let d = ROAD_HALF + 0.6; d <= reach + 0.5; d += 0.8) {
+          const p = edgeAt(track, i, side * d);
+          if (nearRoad(p.x, p.z, ROAD_HALF + 0.4)) continue;
+          disc(p.x, p.z, 0.75, map.palette.sand);
+        }
+        const top = edgeAt(track, i, side * (ROAD_HALF + 1.3 + rnd() * 0.6));
+        disc(top.x, top.z, 0.35, '#e4d9ae');
+        if (rnd() > 0.7) {
+          const d = ROAD_HALF + 2 + rnd() * Math.max(0.5, reach - ROAD_HALF - 3);
+          const p = edgeAt(track, i, side * d);
+          tuft(p.x, p.z);
+        }
       }
-      g.stroke();
     }
   }
 
@@ -1367,7 +1455,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
   markRoad(track, (run, closed) =>
     dotted(g, run, 'rgba(246,246,240,0.62)', 0.16 * PPU, 1.9 * PPU, 2.4 * PPU, closed));
 
-  const si = straightestIndex(track, map.overpass ? 46 : 0);
+  const si = startIndex(track, map);
   const s = track[si], s2 = track[(si + 3) % track.length];
   // The start line runs across the road, not along it.
   const ang = Math.atan2(s2.z - s.z, s2.x - s.x) + Math.PI * 0.5;
@@ -1424,6 +1512,8 @@ function boardTexture(label: string, accent: string): THREE.Texture {
   return tex;
 }
 
+const jpSignFont = '"Drift Japanese", "Noto Sans CJK JP", "Noto Sans JP", sans-serif';
+
 /** Japanese circuit board: cream field, red rising sun, kanji. */
 function jpBoardTexture(label: string, accent: string): THREE.Texture {
   const cv = document.createElement('canvas');
@@ -1435,7 +1525,7 @@ function jpBoardTexture(label: string, accent: string): THREE.Texture {
   g.fillRect(5, 9, 150, 2); g.fillRect(5, 53, 150, 2);
   g.beginPath(); g.arc(25, 27, 11, 0, Math.PI * 2); g.fillStyle = '#c8463c'; g.fill();
   g.fillStyle = '#f6f0e4'; g.beginPath(); g.arc(25, 27, 7, 0, Math.PI * 2); g.fill();
-  g.font = 'bold 27px "Noto Sans CJK JP", "Noto Sans JP", sans-serif';
+  g.font = `bold 27px ${jpSignFont}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillStyle = '#1b1d22';
@@ -1454,7 +1544,7 @@ function jpBannerTexture(label: string, accent: string): THREE.Texture {
   g.fillStyle = '#f6f0e4'; g.fillRect(0, 0, 64, 192);
   g.fillStyle = accent; g.fillRect(0, 0, 64, 8); g.fillRect(0, 184, 64, 8);
   g.fillStyle = '#22252a'; g.fillRect(4, 12, 56, 2); g.fillRect(4, 178, 56, 2);
-  g.font = 'bold 44px "Noto Sans CJK JP", "Noto Sans JP", sans-serif';
+  g.font = `bold 44px ${jpSignFont}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillStyle = '#1b1d22';
@@ -1555,15 +1645,22 @@ function arrowTexture(dir: number): THREE.Texture {
 
 export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<World> {
   const map = MAPS.find((m) => m.id === mapId) ?? MAPS[0];
+  const rockSprite = map.id === 'mesa' ? 'rock-mesa' : map.snow ? 'rock-snow' : 'rock';
+  const markerSprite = map.id === 'coast' ? 'harbor-post' : map.id === 'sakura' ? 'toro'
+    : map.snow ? 'slalom-pole' : 'lamp';
   /* sprite fetch+decode is the slowest single await in the build; started up
      front it overlaps the grid and ground painting, which are pure main-thread
      work — the sheets are ready about when the paint is */
-  const sheetsReady = Promise.all([
+  const assetsReady = Promise.all([
     loadSheet('/sprites/pine.png'), loadSheet('/sprites/sakura.png'),
     loadSheet('/sprites/pine-snow.png'), loadSheet('/sprites/palm.png'),
-    loadSheet('/sprites/rock.png'), loadSheet('/sprites/lamp.png'), loadSheet('/sprites/tyres.png'),
+    loadSheet(`/sprites/${rockSprite}.png`), loadSheet(`/sprites/${markerSprite}.png`), loadSheet('/sprites/tyres.png'),
     loadSheet('/sprites/building-a.png'), loadSheet('/sprites/building-b.png'),
     loadSheet('/sprites/building-c.png'), loadSheet('/sprites/shadow.png'),
+    map.fences?.length ? loadSheet('/sprites/snow-fence.png') : null,
+    map.id === 'sakura' || map.overpass
+      ? document.fonts.load('bold 27px "Drift Japanese"', '桜').catch(() => [])
+      : null,
   ]);
   ROAD_HALF = map.roadHalf ?? 4.4;
   WORLD = map.world ?? 172;
@@ -1751,7 +1848,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     skidDirty = true;
   };
 
-  const [pineTex, sakuraTex, snowTex, palmTex, rockTex, lampTex, tyreTex, bldA, bldB, bldC, shadowTex] = await sheetsReady;
+  const [pineTex, sakuraTex, snowTex, palmTex, rockTex, markerTex, tyreTex, bldA, bldB, bldC, shadowTex, fenceTex] = await assetsReady;
 
   const defs: Record<string, StackDef> = {
     pine: { layers: 18, sheetW: 40, sheetH: 40, worldW: 3.1, lift: 0.125 },
@@ -1759,6 +1856,10 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     palm: { layers: 18, sheetW: 40, sheetH: 40, worldW: 3.4, lift: 0.135 },
     rock: { layers: 10, sheetW: 28, sheetH: 28, worldW: 1.9, lift: 0.09 },
     lamp: { layers: 26, sheetW: 16, sheetH: 16, worldW: 1.0, lift: 0.075 },
+    'harbor-post': { layers: 16, sheetW: 16, sheetH: 16, worldW: 1.0, lift: 0.064 },
+    toro: { layers: 24, sheetW: 20, sheetH: 20, worldW: 1.45, lift: 0.077 },
+    'slalom-pole': { layers: 23, sheetW: 12, sheetH: 12, worldW: 0.8, lift: 0.064 },
+    snowFence: { layers: 17, sheetW: 32, sheetH: 6, worldW: 1.5, lift: 0.064 },
     tyres: { layers: 12, sheetW: 24, sheetH: 24, worldW: 1.5, lift: 0.072 },
     snowpine: { layers: 18, sheetW: 40, sheetH: 40, worldW: 3.1, lift: 0.125 },
     bldA: { layers: 14, sheetW: 64, sheetH: 64, worldW: 7.0, lift: 0.30 },
@@ -1958,24 +2059,6 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
   }
 
-  const lamps: Placement[] = [];
-  for (let i = 0; i < track.length; i += (map.props?.lampStride ?? 58)) {
-    const p = track[i];
-    const q = track[(i + 6) % track.length];
-    const dx = q.x - p.x, dz = q.z - p.z;
-    const len = Math.hypot(dx, dz) || 1;
-    const nx = dz / len, nz = -dx / len;
-    const x = p.x + nx * (ROAD_HALF + 1.6);
-    const z = p.z + nz * (ROAD_HALF + 1.6);
-    // A nearby branch of the circuit can put the lamp on tarmac, and a lake
-    // can put it on the sand; skip both.
-    if (nearbyRoad(x, z, ROAD_HALF + 0.7)) continue;
-    if (inLake(x, z, 1.2)) continue;
-    lamps.push({ x, z, rot: Math.atan2(dx, dz), scale: 1 });
-    colliders.push({ x, z, r: 0.28 });
-    shadows.push({ x, z, rot: 0, scale: 0.6 });
-  }
-
   const tyres: Placement[] = [];
   const n = track.length;
   for (let i = 0; i < n; i += 14) {
@@ -2017,24 +2100,30 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
   }
 
+  const snowFences: Placement[] = [];
   // a fence across a gap the circuit leaves open: without it a car can drive
   // between two branches and skip the road that runs between them
   for (const [ax, az, bx, bz] of map.fences ?? []) {
     const dx = bx - ax;
     const dz = bz - az;
     const span = Math.hypot(dx, dz);
-    const inset = ROAD_HALF + 1.3;   // stop on the grass, clear of both roads
+    const inset = ROAD_HALF + 1.3;   // stop clear of both roads
     if (span <= inset * 2) continue;
     const ux = dx / span;
     const uz = dz / span;
-    const steps = Math.round((span - inset * 2) / 1.5);
+    const run = span - inset * 2;
+    const steps = Math.max(1, Math.round(run / defs.snowFence.worldW));
+    const spacing = run / steps;
+    const rot = Math.atan2(-dz, dx);
     for (let k = 0; k <= steps; k++) {
-      const f = inset + ((span - inset * 2) * k) / steps;
+      const f = inset + spacing * k;
       const x = ax + ux * f;
       const z = az + uz * f;
-      tyres.push({ x, z, rot: rnd() * 6.28, scale: 0.95 + rnd() * 0.15 });
+      const shadowRot = rnd() * 6.28;
+      const shadowScale = 0.75 + rnd() * 0.15;
+      snowFences.push({ x, z, rot, scale: spacing / defs.snowFence.worldW });
       colliders.push({ x, z, r: 0.62 });
-      shadows.push({ x, z, rot: 0, scale: 0.9 });
+      shadows.push({ x, z, rot: shadowRot, scale: shadowScale });
     }
   }
 
@@ -2126,7 +2215,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     let ccx = 0, ccz = 0;
     for (const p of track) { ccx += p.x; ccz += p.z; }
     ccx /= track.length; ccz /= track.length;
-    const standStart = straightestIndex(track);
+    const standStart = startIndex(track, map);
     const seatColours = [0xe0513f, 0xf2eee1, 0x2b6d7a];
     const headingAt = (i: number) => {
       const p = track[i % track.length], q = track[(i + 1) % track.length];
@@ -2177,19 +2266,12 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
 
   if (map.armco) {
     const pieces: { x: number; z: number; rot: number; len: number }[] = [];
-    /* A rail every ~2 units of centreline however long the lap is. Each piece
-       runs between two offset points rather than sitting on one point at a
-       fixed length: on the inside of a hairpin a straight 4.65 rail aimed
-       along the tangent swings across the tarmac, and this circuit is 1.59 km
-       of one tight corner after another. */
-    let lapLen = 0;
-    for (let i = 0; i < track.length; i++) {
-      const a = track[i], b = track[(i + 1) % track.length];
-      lapLen += Math.hypot(b.x - a.x, b.z - a.z);
-    }
-    const stride = Math.max(1, Math.round((2 * (track.length - 1)) / (lapLen || 1)));
-    for (let i = 0; i < track.length; i += stride) {
-      const i2 = (i + stride) % track.length;
+    const stride = Math.max(1, Math.round((2 * (track.length - 1)) / lapLen));
+    const capHalfWidth = 0.09;
+    const tyreHalfDiagonal = defs.tyres.worldW / Math.SQRT2;
+    const overlap = 0.06;
+    for (let i = 0; i < track.length - 1; i += stride) {
+      const i2 = Math.min(i + stride, track.length - 1) % (track.length - 1);
       for (const side of [-1, 1]) {
         const a = edgeAt(track, i, side * (ROAD_HALF + 1.15));
         const b = edgeAt(track, i2, side * (ROAD_HALF + 1.15));
@@ -2200,14 +2282,21 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         const dx = b.x - a.x, dz = b.z - a.z;
         const len = Math.hypot(dx, dz);
         if (len < 0.3) continue;
+        if (tyres.some((t) => {
+          const along = THREE.MathUtils.clamp(
+            ((t.x - a.x) * dx + (t.z - a.z) * dz) / (len * len), -overlap, 1 + overlap,
+          );
+          const clearance = tyreHalfDiagonal * t.scale + capHalfWidth;
+          return (t.x - a.x - dx * along) ** 2 + (t.z - a.z - dz * along) ** 2 < clearance ** 2;
+        })) continue;
         pieces.push({
           x: (a.x + b.x) / 2, z: (a.z + b.z) / 2,
-          rot: Math.atan2(dx, dz), len: len * 1.12,
+          rot: Math.atan2(dx, dz), len: len * (1 + 2 * overlap),
         });
       }
     }
     const railGeo = new THREE.BoxGeometry(0.12, 0.46, 1);
-    const capGeo = new THREE.BoxGeometry(0.18, 0.08, 1);
+    const capGeo = new THREE.BoxGeometry(2 * capHalfWidth, 0.08, 1);
     const rails = new THREE.InstancedMesh(railGeo, basic(0xb9bec4), pieces.length);
     const caps = new THREE.InstancedMesh(capGeo, basic(0xeef0ec), pieces.length);
     const dummy = new THREE.Object3D();
@@ -2220,7 +2309,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       dummy.position.y = 0.66;
       dummy.updateMatrix();
       caps.setMatrixAt(i, dummy.matrix);
-      if (i % 3 === 0) colliders.push({ x: p.x, z: p.z, r: 0.8 });
+      colliders.push({ x: p.x, z: p.z, r: 0.8 });
     });
     rails.instanceMatrix.needsUpdate = true;
     caps.instanceMatrix.needsUpdate = true;
@@ -2252,8 +2341,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
      the waterline, close enough to the racing line to be read at speed and to
      be hit by a drift that runs wide. That line of posts is the wall the lake
      is read against, and the map's signature. */
-  if (map.pylonWall && map.lake) {
-    const lk = map.lake;
+  for (const lk of map.pylonWall ? [map.lake, ...(map.lakes ?? [])] : []) {
+    if (!lk) continue;
     const ca = Math.cos(0.35), sa = Math.sin(0.35);
     // one post every ~3.9 m of waterline, standing just inside it
     const stepT = 3.9 / Math.max(lk.rx - 2, lk.rz - 1.8);
@@ -3005,20 +3094,19 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   group.add(instancedStack(sakuraTex, defs.sakura, sakuras, tint));
   group.add(instancedStack(palmTex, defs.palm, palms, tint));
   group.add(instancedStack(rockTex, defs.rock, rocks, tint));
-  group.add(instancedStack(lampTex, defs.lamp, lamps, tint));
+  if (fenceTex) group.add(instancedStack(fenceTex, defs.snowFence, snowFences, tint));
   group.add(instancedStack(tyreTex, defs.tyres, tyres, tint));
   group.add(instancedStack(bldA, defs.bldA, buildings[0], tint));
   group.add(instancedStack(bldB, defs.bldB, buildings[1], tint));
   group.add(instancedStack(bldC, defs.bldC, buildings[2], tint));
-  group.add(shadowPatch(shadowTex, shadows, 2.6));
 
-  const si = straightestIndex(track, map.overpass ? 46 : 0);
+  const si = startIndex(track, map);
   const start = trackStart(track, si);
 
-  {
+  const addGantry = (x: number, z: number, heading: number, sector = false) => {
     const g = new THREE.Group();
     const ink = 0x2a2d33;
-    const span = (ROAD_HALF + 1.6) * 2;
+    const span = (ROAD_HALF + (map.id === 'interlagos' ? 2.1 : 1.6)) * 2;
     for (const side of [-1, 1]) {
       addBox(g, 0.28, 5.2, 0.28, ink, side * (span / 2 - 0.14), 2.6, 0);
       addBox(g, 0.7, 0.18, 0.7, ink, side * (span / 2 - 0.14), 0.09, 0);
@@ -3036,14 +3124,14 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     c2.fillStyle = '#22252a';
     c2.textAlign = 'center';
     if (map.id === 'sakura') {
-      c2.font = 'bold 19px "Noto Sans CJK JP", "Noto Sans JP", sans-serif';
+      c2.font = `bold 19px ${jpSignFont}`;
       c2.fillText('桜サーキット', 128, 34);
     } else if (map.id === 'interlagos') {
       c2.fillStyle = '#0b8043'; c2.fillRect(0, 10, 256, 38);
       c2.fillStyle = '#ffce00'; c2.fillRect(0, 10, 256, 3); c2.fillRect(0, 45, 256, 3);
       c2.fillStyle = '#ffce00';
       c2.font = 'bold 21px monospace';
-      c2.fillText('INTERLAGOS', 128, 35);
+      c2.fillText(sector ? 'RETA OPOSTA' : 'INTERLAGOS', 128, 35);
     } else {
       c2.font = 'bold 16px monospace';
       c2.fillText('PIXEL DRIFT', 128, 34);
@@ -3064,9 +3152,14 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       g.add(banner);
     }
 
-    g.position.set(start.x, terrainHeight(start.x, start.z), start.z);
-    g.rotation.y = start.heading;
+    g.position.set(x, terrainHeight(x, z), z);
+    g.rotation.y = heading;
     group.add(g);
+  };
+  addGantry(start.x, start.z, start.heading);
+  if (map.id === 'interlagos') {
+    const p = track[450], q = track[456];
+    addGantry(p.x, p.z, Math.atan2(p.x - q.x, p.z - q.z), true);
   }
 
   /* The Senna S kerb: the corner the circuit is known by is the one place on
@@ -3105,17 +3198,40 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
   }
 
+  const boards: (BoardFootprint & { base: number; top: number })[] = [];
+  const propBounds = (def: StackDef, { x, z, scale }: Pick<Placement, 'x' | 'z' | 'scale'>) => {
+    const base = terrainHeight(x, z);
+    const r = def.worldW * scale * Math.hypot(1, def.sheetH / def.sheetW) / 2;
+    return { x, z, r, base, top: base + (def.layers - 1) * def.lift };
+  };
+  const staticProps: [StackDef, Placement[]][] = [
+    [map.snow ? defs.snowpine : defs.pine, pines], [defs.sakura, sakuras], [defs.palm, palms],
+    [defs.rock, rocks], [defs.tyres, tyres], [defs.snowFence, snowFences],
+    [defs.bldA, buildings[0]], [defs.bldB, buildings[1]], [defs.bldC, buildings[2]],
+  ];
+  const visualObstacles = staticProps.flatMap(([def, placements]) => placements.map((p) => propBounds(def, p)));
   {
     const furniture = new THREE.Group();
     const postColor = 0x24262b;
-    const backMat = new THREE.MeshBasicMaterial({ color: 0xe8e2d2, toneMapped: false });
     const n = track.length;
+    const boardObstacles = [...taken, ...colliders, ...snowFences.map(({ x, z, scale }) =>
+      ({ x, z, r: defs.snowFence.worldW * scale * 0.52 }))];
 
     const placeBoard = (x: number, z: number, rot: number, tex: THREE.Texture,
-      w: number, h: number, bottom: number) => {
+      w: number, h: number, bottom: number, backTex = tex): boolean => {
       // never on the water or on the beach it frames: a board on a shore reads
       // as a sign nailed to the lake
-      if (inLake(x, z, 1.4)) return;
+      if (inLake(x, z, 1.4)) return false;
+      const canPlace = (px: number, pz: number) => {
+        if (inLake(px, pz, 1.4)) return false;
+        const base = terrainHeight(px, pz);
+        const footprint = { x: px, z: pz, rot, w, base, top: base + bottom + h };
+        if (visualObstacles.some((p) => boardCrowdsProp(footprint, p))) return false;
+        if (track.some((p) => boardHitsProp(footprint, { ...p, r: ROAD_HALF + 0.55 }))) return false;
+        return !boardObstacles.some((p) => boardHitsProp(footprint, p));
+      };
+      const clear = clearBoardPosition(x, z, rot, canPlace);
+      if (!clear) return false;
       const g = new THREE.Group();
       for (const side of [-1, 1]) {
         addBox(g, 0.12, bottom + h * 0.5, 0.12, postColor,
@@ -3125,13 +3241,19 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       const face = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
       face.position.set(0, bottom + h / 2, 0.02);
       g.add(face);
-      const back = new THREE.Mesh(geo, backMat);
+      const back = new THREE.Mesh(geo, backTex === tex ? face.material
+        : new THREE.MeshBasicMaterial({ map: backTex, toneMapped: false }));
       back.position.set(0, bottom + h / 2, -0.02);
       back.rotation.y = Math.PI;
       g.add(back);
-      g.position.set(x, terrainHeight(x, z), z);
+      const base = terrainHeight(clear.x, clear.z);
+      const top = base + bottom + h;
+      g.position.set(clear.x, base, clear.z);
       g.rotation.y = rot;
       furniture.add(g);
+      boards.push({ ...clear, rot, w, base, top });
+      visualObstacles.push({ ...clear, r: Math.hypot(w / 2, 0.09), base, top });
+      return true;
     };
 
     let ccx = 0, ccz = 0;
@@ -3226,8 +3348,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         if (inLake(x, z, 0.5)) return;
         const rot = Math.atan2(-dx, -dz) - side * 0.5;
         const tex = banner ? brBannerTexture(label, yellow) : brBoardTexture(label, yellow);
-        placeBoard(x, z, rot, tex, w, h, banner ? 1.15 : 1.2);
-        brSpots.push(i);
+        if (placeBoard(x, z, rot, tex, w, h, banner ? 1.15 : 1.2)) brSpots.push(i);
       };
       spot(50, true, 'SENNA', true, 5.4, 1.7);          // run-up to turn 1
       spot(56, true, 'AYRTON', false, 4.2, 1.35);
@@ -3263,13 +3384,41 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       const side = curvAt(i) > 0 ? 1 : -1;
       const x = p.x + nx * side * (ROAD_HALF + 3.0);
       const z = p.z + nz * side * (ROAD_HALF + 3.0);
-      lastBoard = i;
       if (nearbyRoad(x, z, ROAD_HALF + 1.2)) continue;
       const rot = Math.atan2(-tx, -tz) - side * 0.35;
-      placeBoard(x, z, rot, arrowTexture(curvAt(i) > 0 ? 1 : -1), 2.1, 2.1, 1.0);
+      if (placeBoard(x, z, rot, arrowTexture(side), 2.1, 2.1, 1.0, arrowTexture(-side))) lastBoard = i;
     }
     group.add(furniture);
   }
+
+  const markers: Placement[] = [];
+  const markerDef = defs[markerSprite];
+  const markerRadius = markerDef.worldW * 0.56;
+  const markerColliderRadius = 0.28;
+  const relocatedRoadClearance = ROAD_HALF + 0.7 + CAR_COLLISION_RADIUS + markerColliderRadius;
+  for (let i = 0; i < track.length; i += (map.props?.lampStride ?? 58)) {
+    const p = track[i], q = track[(i + 6) % track.length];
+    const dx = q.x - p.x, dz = q.z - p.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const x = p.x + dz / len * (ROAD_HALF + 1.6);
+    const z = p.z - dx / len * (ROAD_HALF + 1.6);
+    if (nearbyRoad(x, z, ROAD_HALF + 0.7) || inLake(x, z, 1.2)) continue;
+    const canPlace = (px: number, pz: number) => {
+      const prop = propBounds(markerDef, { x: px, z: pz, scale: 1 });
+      if (boards.some((board) => boardCrowdsProp(board, prop))) return false;
+      if (px === x && pz === z) return true;
+      if (nearbyRoad(px, pz, relocatedRoadClearance) || inLake(px, pz, 1.2)) return false;
+      return !colliders.some((p) => (p.x - px) ** 2 + (p.z - pz) ** 2 < (p.r + markerRadius) ** 2);
+    };
+    const clear = clearTracksidePosition(x, z, dx / len, dz / len, canPlace, 8)
+      ?? clearTracksidePosition(x, z, dz / len, -dx / len, canPlace, 8);
+    if (!clear) continue;
+    markers.push({ ...clear, rot: Math.atan2(dx, dz), scale: 1 });
+    colliders.push({ ...clear, r: markerColliderRadius });
+    shadows.push({ ...clear, rot: 0, scale: 0.6 });
+  }
+  group.add(instancedStack(markerTex, defs[markerSprite], markers, tint));
+  group.add(shadowPatch(shadowTex, shadows, 2.6));
 
   if (map.snowGear) {
     const matrix = new THREE.Matrix4();

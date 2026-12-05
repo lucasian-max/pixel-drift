@@ -19,7 +19,7 @@ import { Store } from './store.mjs';
 import { legacyFrostbiteLayout } from './frostbite-cutover.mjs';
 import { legacySakuraLayout } from './sakura-cutover.mjs';
 import { sakuraTraceLayout } from '../src/layout-cutover.mjs';
-import { layoutId, legacyLayoutId } from '../src/layout-id.mjs';
+import { browserLegacyLayoutId, layoutId, legacyLayoutId } from '../src/layout-id.mjs';
 import { localBestKey, readLocalBest } from '../src/localBest.ts';
 import { ACT_FIELDS, OBS_FIELDS, Recorder } from '../src/recorder.ts';
 import { appendTunnelBlink } from '../src/lapTrace.ts';
@@ -27,6 +27,11 @@ import { appendTunnelBlink } from '../src/lapTrace.ts';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DATA = JSON.parse(fs.readFileSync(path.join(here, 'track-data.json'), 'utf8'));
 const TRACK = DATA.coast;
+const LAYOUT_FIXTURE = {
+  id: 'fixture', name: 'Fixture Circuit', roadHalf: 4,
+  start: { x: 0, z: 0, heading: 0 },
+  points: [[0, 0], [0, 40], [40, 40], [40, 0], [0, 0]],
+};
 
 test('game and validator agree on every layout ID', async () => {
   const vite = await createServer({ configFile: false, server: { middlewareMode: true, ws: false } });
@@ -43,41 +48,42 @@ test('legacy laps stay on unchanged layouts and a slower new PB leaves history i
   const db = path.join(dir, 'db.json');
   const user = { id: 'driver', username: 'driver' };
   const trace = [{ x: 1, z: 2, t: 0 }, { x: 1, z: 2, t: 23000 }];
-  const old = { userId: user.id, username: user.username, map: 'coast', ms: 20000, trace: [[1, 2, 0], [1, 2, 20000]] };
+  const old = { userId: user.id, username: user.username, map: 'mesa', ms: 20000, trace: [[1, 2, 0], [1, 2, 20000]] };
   fs.writeFileSync(db, JSON.stringify({ times: [old], laps: [old] }));
-  const unchanged = new Store(db);
-  const changedLayout = layoutId(TRACK.roadHalf + 0.1, TRACK.start, TRACK.points);
-  const changed = new Store(db, { ...trackLayoutIds(), coast: changedLayout });
+  const unchangedLayouts = { mesa: legacyLayoutId('mesa') };
+  const unchanged = new Store(db, unchangedLayouts);
+  const changedLayout = layoutId(LAYOUT_FIXTURE.roadHalf + 0.1, LAYOUT_FIXTURE.start, LAYOUT_FIXTURE.points);
+  const changed = new Store(db, { mesa: changedLayout });
   t.after(() => {
     changed.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  assert.equal(unchanged.topTimes('coast')[0].ms, old.ms);
-  assert.equal(unchanged.bestsFor(user.id).coast, old.ms);
-  assert.deepEqual(unchanged.ghostFor('coast').trace, old.trace);
-  assert.deepEqual(changed.topTimes('coast'), []);
+  assert.equal(unchanged.topTimes('mesa')[0].ms, old.ms);
+  assert.equal(unchanged.bestsFor(user.id).mesa, old.ms);
+  assert.deepEqual(unchanged.ghostFor('mesa').trace, old.trace);
+  assert.deepEqual(changed.topTimes('mesa'), []);
   assert.deepEqual(changed.bestsFor(user.id), {});
-  assert.equal(changed.ghostFor('coast'), null);
-  assert.equal(changed.identicalLapCount(user.id, 'coast', old.ms), 0);
+  assert.equal(changed.ghostFor('mesa'), null);
+  assert.equal(changed.identicalLapCount(user.id, 'mesa', old.ms), 0);
 
-  assert.equal(changed.submitTime(user, 23000, 'coast', trace)[0].ms, 23000);
-  assert.equal(changed.bestsFor(user.id).coast, 23000);
-  assert.equal(changed.ghostFor('coast').layout, changedLayout);
+  assert.equal(changed.submitTime(user, 23000, 'mesa', trace)[0].ms, 23000);
+  assert.equal(changed.bestsFor(user.id).mesa, 23000);
+  assert.equal(changed.ghostFor('mesa').layout, changedLayout);
   assert.equal(changed.db.laps.at(-1).layout, changedLayout);
   assert.equal(changed.db.times.at(-1).layout, changedLayout);
   assert.deepEqual(changed.db.times[0], old);
   assert.deepEqual(changed.db.laps[0], old);
   const other = { id: 'other', username: 'other' };
-  changed.submitTime(other, 24000, 'coast', trace);
-  assert.deepEqual(changed.deleteTime('coast', user.username).times.map((row) => row.username), [other.username]);
+  changed.submitTime(other, 24000, 'mesa', trace);
+  assert.deepEqual(changed.deleteTime('mesa', user.username).times.map((row) => row.username), [other.username]);
   assert.deepEqual(changed.db.laps.map((lap) => lap.username), [user.username, other.username]);
-  assert.equal(changed.clearTimes('coast').removed, 1);
+  assert.equal(changed.clearTimes('mesa').removed, 1);
   assert.deepEqual(changed.db.times, [old]);
   assert.deepEqual(changed.db.laps, [old]);
   changed.flush();
-  const reloaded = new Store(db, { ...trackLayoutIds(), coast: legacyLayoutId('coast') });
-  assert.deepEqual(reloaded.ghostFor('coast').trace, old.trace);
+  const reloaded = new Store(db, unchangedLayouts);
+  assert.deepEqual(reloaded.ghostFor('mesa').trace, old.trace);
 });
 
 test('Frostbite legacy ghost traces override the timestamp fallback', () => {
@@ -214,16 +220,18 @@ test('Sakura legacy traces override dates only when one gate matches', () => {
 test('local bests use only the current layout without removing history', () => {
   const layouts = trackLayoutIds();
   const values = new Map([
-    ['sprite-drift:best:coast', '20'],
+    ['sprite-drift:best:interlagos', '20'],
     ['pixel-drift:best:alpine', '15'],
     ['pixel-drift:best:mesa', '14'],
     [localBestKey('alpine', legacyLayoutId('alpine')), '16'],
     [localBestKey('alpine', layouts.alpine), '23'],
   ]);
   const storage = { getItem: (key) => values.get(key) ?? null };
-  assert.equal(readLocalBest(storage, 'coast', layouts.coast, 4230), 20);
+  const changedLayout = layoutId(LAYOUT_FIXTURE.roadHalf + 0.1, LAYOUT_FIXTURE.start, LAYOUT_FIXTURE.points);
+  assert.equal(readLocalBest(storage, 'mesa', browserLegacyLayoutId('mesa'), 4740), 14);
+  assert.equal(readLocalBest(storage, 'interlagos', layouts.interlagos, 11650), 0);
   assert.equal(readLocalBest(storage, 'alpine', layouts.alpine, 5000), 23);
-  assert.equal(readLocalBest(storage, 'mesa', layouts.mesa, 4740), 0);
+  assert.equal(readLocalBest(storage, 'mesa', changedLayout, 4740), 0);
   assert.equal(values.size, 5);
 });
 
@@ -268,21 +276,21 @@ function mockRecorderStore(t, tracks, episodes) {
 }
 
 test('recorder saves new geometry beside old geometry and exports only current runs', async (t) => {
-  const map = { id: 'coast', name: TRACK.name, roadHalf: TRACK.roadHalf + 0.1, start: TRACK.start,
-    track: TRACK.points.map(([x, z]) => ({ x, z })) };
-  const layout = layoutId(map.roadHalf, map.start, TRACK.points);
-  const old = { id: 'coast', name: TRACK.name, roadHalf: TRACK.roadHalf, start: TRACK.start, points: TRACK.points };
-  const episode = { id: 'old-run', mapId: 'coast', createdAt: '2026-01-01', obs: [], act: [] };
+  const old = LAYOUT_FIXTURE;
+  const { id, name, roadHalf, start, points } = old;
+  const map = { id, name, roadHalf: roadHalf + 0.1, start, track: points.map(([x, z]) => ({ x, z })) };
+  const layout = layoutId(map.roadHalf, start, points);
+  const episode = { id: 'old-run', mapId: id, createdAt: '2026-01-01', obs: [], act: [] };
   const stores = mockRecorderStore(t, [old], [episode]);
   const recorder = new Recorder(map);
   recorder.beginLap({ carName: 'PEARL GT', variant: 0, power: 'PEARL DRIFT' });
   const records = (await recorder.exportJsonl()).trim().split('\n').map((line) => JSON.parse(line));
   const tracks = records.filter((row) => row.kind === 'track');
   const episodes = records.filter((row) => row.kind === 'episode');
-  assert.deepEqual(tracks.map((row) => [row.id, row.layout, row.roadHalf]), [['coast', layout, map.roadHalf]]);
-  assert.deepEqual(episodes.map((row) => [row.map, row.layout]), [['coast', layout]]);
-  assert.deepEqual(stores.tracks.get('coast'), old);
-  assert.equal(stores.tracks.get(`coast:${layout}`).layout, layout);
+  assert.deepEqual(tracks.map((row) => [row.id, row.layout, row.roadHalf]), [[id, layout, map.roadHalf]]);
+  assert.deepEqual(episodes.map((row) => [row.map, row.layout]), [[id, layout]]);
+  assert.deepEqual(stores.tracks.get(id), old);
+  assert.equal(stores.tracks.get(`${id}:${layout}`).layout, layout);
   assert.deepEqual(stores.episodes.get('old-run'), episode);
 });
 
@@ -727,6 +735,24 @@ function course(track) {
 }
 
 const ALPINE_COURSE = course(ALPINE);
+
+test('the shorter Interlagos circuit accepts a full lap', () => {
+  const track = DATA.interlagos;
+  assert.notEqual(trackLayoutIds().interlagos, legacyLayoutId('interlagos'));
+  assert.ok(track.length >= 900 && track.length <= 1000);
+  assert.equal(track.roadHalf, 3.8);
+  const { path, total } = course(track);
+  const ms = Math.round(total / 25 * 1000);
+  const trace = [];
+  let i = 0;
+  for (let t = 0; t < ms; t += SAMPLE_MS) {
+    while (i + 1 < path.length && path[i + 1].s <= t * 0.025) i++;
+    trace.push({ x: path[i].x, z: path[i].z, t });
+  }
+  trace.push({ x: path.at(-1).x, z: path.at(-1).z, t: ms });
+  const v = validateLap('interlagos', ms, trace);
+  assert.equal(v.ok, true, v.reason);
+});
 
 function alpineAt(s) {
   const p = ALPINE_COURSE.path;

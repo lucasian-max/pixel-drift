@@ -7,6 +7,7 @@ import { buildPowerFx, DUST, writeBolts } from './wormFx';
 
 const WHEELBASE = 1.75;
 const MAX_STEER = 0.64;
+export const CAR_COLLISION_RADIUS = 1.9;
 
 export interface CarControls {
   throttle: number;   // -1 … 1
@@ -488,11 +489,10 @@ export class Car {
   }
 
   private collide(world: World, ghost = false) {
-    const R = 1.9;   // the car is 4.6 long, a 1.15 circle let the nose clip through barriers
     const hit = (c: { x: number; z: number; r: number }) => {
       const dx = this.x - c.x, dz = this.z - c.z;
       const d = Math.hypot(dx, dz);
-      const min = c.r + R;
+      const min = c.r + CAR_COLLISION_RADIUS;
       if (d < min && d > 1e-4) {
         const nx = dx / d, nz = dz / d;
         this.x = c.x + nx * min;

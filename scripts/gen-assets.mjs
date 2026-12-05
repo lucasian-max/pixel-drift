@@ -387,6 +387,39 @@ function rockAtlas() {
   };
 }
 
+function mesaRockAtlas() {
+  const bands = ['#984b33', '#c06b45', '#e09564', '#b45c3b', '#db8955'].map(hex);
+  return (x, z, y) => {
+    const tier = Math.floor(y / 3);
+    const dx = x - 13 - tier * 0.8, dz = z - 14 + tier * 0.5;
+    const u = dx + dz * 0.38, v = dz - dx * 0.28;
+    const edge = Math.max(Math.abs(u) - (11 - tier * 1.9), Math.abs(v) - (6.7 - tier),
+      (Math.abs(u) + Math.abs(v) - (15 - tier * 2.8)) * 0.7);
+    if (edge > 0) return [0, 0, 0, 0];
+    const band = (y + (tier > 0 && u > 0 ? 1 : 0)) % bands.length;
+    const light = y === 0 ? 0.71 : y % 3 === 2 || y === 9 ? 1.16 : v > 2 ? 0.84 : 1;
+    return mul(bands[band], light + dith(x, z) * 0.13 - (edge > -0.8 ? 0.12 : 0));
+  };
+}
+
+function snowRockAtlas() {
+  const slate = hex('#586679'), face = hex('#8598a9');
+  const snow = hex('#f4fbff'), ice = hex('#b7d1e4');
+  return (x, z, y) => {
+    const dx = x - 14, dz = z - 14;
+    const edge = Math.max((Math.abs(dx + dz * 0.35) + 0.45 * Math.abs(dz)) / 11,
+      Math.abs(dz - dx * 0.2) / 8);
+    if (edge > 1) return [0, 0, 0, 0];
+    const top = Math.round(9.4 - edge ** 2 * 4 - dz * 0.09);
+    if (y > top) return [0, 0, 0, 0];
+    const shade = clamp(0.33 - dz * 0.04 + dith(x, z) * 0.24, 0, 1);
+    if (y >= top - 1 - (dx > 1 && dz > 1 ? 1 : 0)) {
+      return mix(ice, snow, y === top ? 0.72 + shade * 0.28 : shade);
+    }
+    return mul(mix(slate, face, shade), y < 2 ? 0.71 : 1);
+  };
+}
+
 /* ------------------------------------------------------------ building ---- */
 // 64×64, 14 layers — parapet, roof plant, framed windows with sills, and a
 // shopfront awning. Three skins: res (red residential), office (blue),
@@ -634,6 +667,65 @@ function lampAtlas() {
 }
 
 
+function toroAtlas() {
+  const dark = hex('#4a5058'), stone = hex('#889095'), light = hex('#bab7aa');
+  const amber = hex('#ffc66d'), flame = hex('#ffeaab');
+  const eaves = [8, 7.5, 6.5, 5.5, 4, 2.5];
+  return (x, z, y) => {
+    const dx = Math.abs(x - 9.5), dz = Math.abs(z - 9.5);
+    const d = Math.max(dx, dz);
+    const col = mix(stone, light, clamp(0.46 - (x + z - 19) * 0.03 + dith(x, z) * 0.28, 0, 1));
+    if (y >= 22) return Math.hypot(dx, dz) < (y === 23 ? 1.15 : 2.1) ? light : [0, 0, 0, 0];
+    if (y >= 16) {
+      const eave = eaves[y - 16];
+      return d < eave && dx + dz < eave * 1.62 ? (y === 16 ? dark : mul(col, 0.78)) : [0, 0, 0, 0];
+    }
+    if (y >= 11) {
+      if (d > 4) return [0, 0, 0, 0];
+      if (dx > 2.5 && dz > 2.5) return col;
+      return d < 2.5 ? flame : amber;
+    }
+    const radius = y < 2 ? 6 : y < 4 || y >= 9 ? 4 : 2;
+    return d < radius ? (y === 0 ? dark : col) : [0, 0, 0, 0];
+  };
+}
+
+function harborPostAtlas() {
+  const wood = hex('#80563c'), light = hex('#b78853'), dark = hex('#533725');
+  const cream = hex('#fae2b5'), iron = hex('#353b3b');
+  return (x, z, y) => {
+    const dx = x - 7.5, dz = z - 7.5;
+    if (Math.hypot(dx, dz) > (y === 0 || y === 9 ? 5 : y === 15 ? 3.8 : 4.3)) return [0, 0, 0, 0];
+    if (y === 9 || y === 10) return iron;
+    const shade = clamp(0.55 - (dx + dz) * 0.05 + dith(x, z) * 0.3, 0, 1);
+    if (y >= 13) return mul(cream, 0.86 + shade * 0.14);
+    return (x * 3 + z * 5) % 11 < 2 ? mix(wood, dark, 0.4) : mix(wood, light, shade);
+  };
+}
+
+function slalomPoleAtlas() {
+  const red = hex('#e4432d'), orange = hex('#ff9b45'), cream = hex('#fff0d6');
+  return (x, z, y) => {
+    if (Math.hypot(x - 5.5, z - 5.5) > (y < 2 ? 2.8 : 1.8)) return [0, 0, 0, 0];
+    const band = y < 2 ? red : y >= 20 ? orange : y % 7 >= 5 ? cream : red;
+    return mul(band, 1.06 - Math.max(0, x + z - 10) * 0.085);
+  };
+}
+
+function snowFenceAtlas() {
+  const wood = hex('#774b32'), cut = hex('#c89560'), rail = hex('#ab7548');
+  const red = hex('#d83b25'), orange = hex('#ff8846');
+  return (x, z, y) => {
+    if (y >= 2 && Math.abs(x - 15.5) < 2 && Math.abs(z - 2.5) < 2) {
+      return z < 3 || y === 16 ? cut : wood;
+    }
+    if (Math.abs(z - 2.5) > 0.6 || y < 4 || y > 14) return [0, 0, 0, 0];
+    if (y === 4 || y === 14) return rail;
+    if ((x + y) % 5 === 0 || (x - y) % 5 === 0 || y === 13) return z < 3 ? orange : red;
+    return [0, 0, 0, 0];
+  };
+}
+
 // tyre stack: 24×24, 12 layers — tread blocks, sidewall highlight, dark gap
 function tyreAtlas() {
   const W = 24, H = 24, L = 12, C = 12;
@@ -695,6 +787,7 @@ function shadowPng(size = 64) {
 
 /* --------------------------------------------------------------- main ----- */
 fs.mkdirSync(OUT, { recursive: true });
+fs.mkdirSync('preview', { recursive: true });
 console.log('generating sprite stacks…');
 
 stack(40, 40, 18, pineAtlas(false), 'pine.png');
@@ -702,10 +795,16 @@ stack(40, 40, 18, sakuraAtlas(), 'sakura.png');
 stack(40, 40, 18, pineAtlas(true), 'pine-snow.png');
 stack(40, 40, 18, palmAtlas(), 'palm.png');
 stack(28, 28, 10, rockAtlas(), 'rock.png');
+stack(28, 28, 10, mesaRockAtlas(), 'rock-mesa.png');
+stack(28, 28, 10, snowRockAtlas(), 'rock-snow.png');
 stack(64, 64, 14, buildingAtlas('res'), 'building-a.png');     // residential red
 stack(64, 64, 14, buildingAtlas('office'), 'building-b.png');  // office blue
 stack(64, 64, 14, buildingAtlas('shop'), 'building-c.png');    // shop ochre
 stack(16, 16, 26, lampAtlas(), 'lamp.png');
+stack(20, 20, 24, toroAtlas(), 'toro.png');
+stack(16, 16, 16, harborPostAtlas(), 'harbor-post.png');
+stack(12, 12, 23, slalomPoleAtlas(), 'slalom-pole.png');
+stack(32, 6, 17, snowFenceAtlas(), 'snow-fence.png');
 stack(24, 24, 12, tyreAtlas(), 'tyres.png');
 shadowPng();
 
