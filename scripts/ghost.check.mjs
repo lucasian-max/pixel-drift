@@ -62,11 +62,10 @@ test('a different record car replaces and disposes the ghost body and power rig'
   assert.equal(replay.model, rally);
 });
 
-test('Tunnel playback snaps at a blink even when long-trace compaction drops its neighbors', () => {
+test('legacy Tunnel playback snaps at a blink without a dedicated departure sample', () => {
   const trace = Array.from({ length: 500 }, (_, i) => ({
     x: i < 153 ? 2 : 22 + (i - 153), z: 3, h: 0, t: i * 200,
   }));
-  trace[153].t = trace[152].t;
   trace[153].e = 'blink';
   const blinkTime = trace[153].t;
   const compact = Store.prototype._shortTrace(trace);
@@ -78,4 +77,18 @@ test('Tunnel playback snaps at a blink even when long-trace compaction drops its
     assert.deepEqual(sampleGhost(line, blinkTime), { x: 22, z: 3, heading: 0 });
     assert.ok(sampleGhost(line, blinkTime + 100).x > 22);
   }
+});
+
+test('a compacted Tunnel trace interpolates up to the departure and snaps to the landing', () => {
+  const trace = Array.from({ length: 500 }, (_, i) => ({ x: i, z: 3, h: 0, t: i * 200 }));
+  const blinkTime = 30500;
+  trace[152] = { ...trace[152], x: 155, t: blinkTime };
+  trace[153] = { ...trace[153], x: 175, t: blinkTime, e: 'blink' };
+  const compact = Store.prototype._shortTrace(trace);
+  const blink = compact.findIndex((point) => point[4] === 'blink');
+  assert.ok(compact.length < trace.length);
+  assert.deepEqual(compact[blink - 1], [155, 3, blinkTime, 0]);
+  assert.deepEqual(sampleGhost(compact, blinkTime - 250), { x: 152.5, z: 3, heading: 0 });
+  assert.deepEqual(sampleGhost(compact, blinkTime - 1), { x: 154.99, z: 3, heading: 0 });
+  assert.deepEqual(sampleGhost(compact, blinkTime), { x: 175, z: 3, heading: 0 });
 });

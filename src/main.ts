@@ -1125,14 +1125,18 @@ async function boot() {
   const placeWormhole = () => {
     if (!car.aiming) return;
     const a = clampedAim();
+    const departure: LapTracePoint = {
+      x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), s: +car.slip.toFixed(2),
+      t: Math.round(lapTime * 1000),
+    };
     if (car.confirmAim(world, a.x, a.z)) {
       net.markBlink();
       sound.powerLand();   // the snap, once the placement is committed
       recorder.markPower();
       recorder.noteEvent('power');
-      lapTrace.push({
+      lapTrace.push(departure, {
         x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), s: +car.slip.toFixed(2),
-        t: Math.round(lapTime * 1000), e: 'blink',
+        t: departure.t, e: 'blink',
       });
     }
   };

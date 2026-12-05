@@ -405,9 +405,9 @@ export class Store {
       if (p.e) a.push(p.e);
       out.push(a);
     };
-    // event points ride along even when the step skips them; kept in t order
+    // Keep events and Tunnel departures even when the step skips them.
     for (let i = 0; i < trace.length; i++) {
-      if (i % step === 0 || trace[i].e) push(trace[i]);
+      if (i % step === 0 || trace[i].e || trace[i + 1]?.e === 'blink') push(trace[i]);
     }
     const last = trace[trace.length - 1];
     const prev = out[out.length - 1];
