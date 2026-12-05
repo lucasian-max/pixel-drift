@@ -62,6 +62,26 @@ test('Mirage Mesa landmarks frame the road without spilling into its runoff', ()
     'arch must span the centerline above the car');
 });
 
+test('Mirage Mesa fades the arch roof on approach and exit, not the supports', () => {
+  const arch = world.group.getObjectByName('rockArch');
+  const roof = arch.getObjectByName('rockArchRoof');
+  const crown = roof.children.flatMap((mesh) => mesh.material);
+  const supports = arch.children.filter((mesh) => mesh.isMesh).flatMap((mesh) => mesh.material);
+  assert.ok(crown.length > 0 && supports.length > 0);
+  for (const z of [-9, 0, 9]) {
+    world.update(arch.localToWorld(new Vector3(0, 0, z)));
+    assert.ok(crown.every((mat) => mat.opacity <= 0.15 && !mat.depthWrite));
+    assert.ok(supports.every((mat) => mat.opacity === 1 && mat.depthWrite));
+  }
+  world.update(arch.localToWorld(new Vector3(0, 0, 16)));
+  assert.ok(crown.every((mat) => mat.opacity > 0.15 && mat.opacity < 1));
+  world.update(arch.localToWorld(new Vector3(0, 0, 24)));
+  assert.ok(crown.every((mat) => mat.opacity === 1 && mat.depthWrite));
+  world.update(arch.position);
+  world.update();
+  assert.ok(crown.every((mat) => mat.opacity === 1 && mat.depthWrite));
+});
+
 test('Mirage Mesa completes an on-road lap with production car physics and no impacts', async () => {
   const car = await new Car().init(world);
   const n = track.length;

@@ -1791,7 +1791,7 @@ async function boot() {
       x: car.x, z: car.z, heading: car.heading, speed: car.speed, u, lap: laps,
       variant: car.variant, groundY: car.groundY,
     });
-    world.update();
+    world.update(running && !overview && !garage ? car : undefined);
 
     dustTimer -= dt;
     if (dustTimer <= 0 && Math.abs(car.speed) > 4) {

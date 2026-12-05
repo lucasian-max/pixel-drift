@@ -26,7 +26,7 @@ export interface World {
   roadHalf: number;
   /** half the playfield side: the car is kept inside it */
   half: number;
-  update(): void;
+  update(racer?: P2): void;
   colliders: Collider[];
   roadAt(x: number, z: number): boolean;
   kerbAt(x: number, z: number): boolean;
@@ -2603,6 +2603,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
   }
 
+  let updateArch: ((racer?: P2) => void) | undefined;
   if (map.rockArch) {
     const i = nearestIndex(...map.rockArch.near);
     const p = track[i];
@@ -2612,25 +2613,52 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     g.position.set(p.x, 0, p.z);
     g.rotation.y = Math.atan2(p.z - edge.z, edge.x - p.x);
     const foot = ROAD_HALF + 5.3;
-    const slab = (points: [number, number][], depth: number, face: number, sides: number) => {
+    const roof = new THREE.Group();
+    roof.name = 'rockArchRoof';
+    g.add(roof);
+    const roofMaterials: THREE.MeshBasicMaterial[] = [];
+    const slab = (parent: THREE.Group, points: [number, number][], depth: number, face: number, sides: number) => {
       const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
       const geo = new THREE.ExtrudeGeometry(shape, {
         depth, bevelSegments: 1, bevelThickness: 0.24, bevelSize: 0.24, steps: 1,
       });
       geo.translate(0, 0, -depth / 2);
-      g.add(new THREE.Mesh(geo, [basic(face), basic(sides)]));
+      const materials = [basic(face), basic(sides)];
+      if (parent === roof) {
+        for (let i = 0; i < materials.length; i++) materials[i] = materials[i].clone();
+        roofMaterials.push(...materials);
+      }
+      parent.add(new THREE.Mesh(geo, materials));
     };
-    slab([
-      [-foot - 2.3, 0], [-foot - 1.7, 3.7], [-foot - 0.6, 6.2], [-6.4, 7.9],
-      [-2.2, 8.3], [1.8, 7.8], [5.9, 8.1], [foot + 0.5, 6.7],
-      [foot + 1.6, 3.5], [foot + 2, 0], [foot - 1.8, 0], [foot - 1.5, 3.2],
-      [5.6, 5.5], [2.6, 6.1], [-2.9, 5.9], [-5.8, 5.2],
-      [-foot + 1.5, 3.1], [-foot + 1.7, 0],
+    slab(g, [
+      [-foot - 2.3, 0], [-foot - 1.64, 3.95], [-foot + 1.8, 3.35], [-foot + 1.7, 0],
     ], 3.6, 0xad5b40, 0xc37b54);
-    slab([
+    slab(g, [
+      [foot - 1.8, 0], [foot - 1.8, 3.45], [foot + 1.53, 3.75], [foot + 2, 0],
+    ], 3.6, 0xad5b40, 0xc37b54);
+    slab(roof, [
+      [-foot - 1.7, 3.7], [-foot - 0.6, 6.2], [-6.4, 7.9],
+      [-2.2, 8.3], [1.8, 7.8], [5.9, 8.1], [foot + 0.5, 6.7],
+      [foot + 1.6, 3.5], [foot - 1.5, 3.2],
+      [5.6, 5.5], [2.6, 6.1], [-2.9, 5.9], [-5.8, 5.2],
+      [-foot + 1.5, 3.1],
+    ], 3.6, 0xad5b40, 0xc37b54);
+    slab(roof, [
       [-foot - 0.15, 6.3], [-6.5, 8], [-2.25, 8.35], [1.8, 7.9],
       [5.95, 8.15], [foot + 0.3, 6.85], [6.1, 7.2], [1.75, 7.05], [-3.1, 7.4],
     ], 3.8, 0xc98158, 0xd79566);
+    updateArch = (racer) => {
+      const distance = racer ? Math.hypot(racer.x - p.x, racer.z - p.z) : Infinity;
+      const opacity = 0.12 + 0.88 * THREE.MathUtils.smoothstep(distance, 12, 20);
+      for (const material of roofMaterials) {
+        material.opacity = opacity;
+        const translucent = opacity < 1;
+        if (material.transparent === translucent) continue;
+        material.transparent = translucent;
+        material.depthWrite = !translucent;
+        material.needsUpdate = true;
+      }
+    };
     for (const side of [-1, 1]) {
       const base = edgeAt(track, i, side * foot);
       colliders.push({ ...base, r: 2.2 });
@@ -3465,7 +3493,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     track,
     groundAt,
     bridgeColliders: bridge ? bridgeColliders : undefined,
-    update() {
+    update(racer) {
+      updateArch?.(racer);
       if (skidDirty) {
         skidTex.needsUpdate = true;
         skidDirty = false;
