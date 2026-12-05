@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { validateLap, RULES, trackList } from './anticheat.mjs';
+import { appendTunnelBlink } from '../src/lapTrace.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DATA = JSON.parse(fs.readFileSync(path.join(here, 'track-data.json'), 'utf8'));
@@ -236,6 +237,29 @@ test('a tunnel-heavy lap is judged against its own skip budget', () => {
   // (this lap's marks are spaced clear of the 9 s cooldown in wall time)
   const v = validateLap('coast', lap.ms, lap.trace);
   assert.equal(v.ok, true, `reason: ${v.reason}`);
+});
+
+test('three Tunnel placements do not add stalls when the trace already has the departure', () => {
+  const lap = drive(12, { blinks: [{ at: REL(0.1006) }, { at: REL(0.4804) }, { at: REL(0.8603) }] });
+  const trace = [];
+  const withDuplicates = [];
+  for (const point of lap.trace) {
+    if (point.e !== 'blink') {
+      trace.push(point);
+      withDuplicates.push(point);
+      continue;
+    }
+    const last = trace.at(-1);
+    const departure = { ...last, t: point.t };
+    const aimSamples = [{ ...last, t: point.t - 1 }, departure];
+    trace.push(...aimSamples);
+    withDuplicates.push(...aimSamples, departure, point);
+    appendTunnelBlink(trace, departure, point);
+  }
+  assert.equal(markTimes(trace).length, 3);
+  assert.equal(validateLap('coast', lap.ms, withDuplicates).reason, 'lap trace stalls');
+  const v = validateLap('coast', lap.ms, trace);
+  assert.equal(v.ok, true, v.reason);
 });
 
 test('marked placements closer together than the cooldown fail', () => {

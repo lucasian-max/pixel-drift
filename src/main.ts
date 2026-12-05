@@ -20,6 +20,7 @@ import { account } from './account';
 import { Net, gridPoint } from './net';
 import { isRoomCode, typeRoomCode, makeRoomCode } from './roomCode';
 import type { LapTracePoint } from './account';
+import { appendTunnelBlink } from './lapTrace';
 import { GhostReplay } from './ghost';
 import { traceDriftCombo, driftBonusMs } from './drift';
 import { Recorder } from './recorder';
@@ -1182,9 +1183,9 @@ async function boot() {
       sound.powerLand();   // the snap, once the placement is committed
       recorder.markPower();
       recorder.noteEvent('power');
-      lapTrace.push(departure, {
+      appendTunnelBlink(lapTrace, departure, {
         x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), s: +car.slip.toFixed(2),
-        t: departure.t, e: 'blink',
+        t: departure.t,
       });
     }
   };

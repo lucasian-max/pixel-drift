@@ -4,12 +4,19 @@ import test from 'node:test';
 import { PointLight, Scene } from 'three';
 import { Store } from '../server/store.mjs';
 
+const accountUrl = new URL('../src/account.ts', import.meta.url).href;
+
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier.startsWith('.') && !/\.[cm]?[jt]s$/.test(specifier)) {
       try { return next(`${specifier}.ts`, context); } catch { /* fall through */ }
     }
     return next(specifier, context);
+  },
+  load(url, context, next) {
+    const loaded = next(url, context);
+    if (url !== accountUrl) return loaded;
+    return { ...loaded, source: String(loaded.source).replaceAll('import.meta.env', '({ MODE: "test" })') };
   },
 });
 
