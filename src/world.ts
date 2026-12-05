@@ -2306,7 +2306,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       dummy.position.y = 0.66;
       dummy.updateMatrix();
       caps.setMatrixAt(i, dummy.matrix);
-      if (i % 3 === 0) colliders.push({ x: p.x, z: p.z, r: 0.8 });
+      colliders.push({ x: p.x, z: p.z, r: 0.8 });
     });
     rails.instanceMatrix.needsUpdate = true;
     caps.instanceMatrix.needsUpdate = true;
