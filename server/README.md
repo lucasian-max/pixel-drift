@@ -82,7 +82,17 @@ determined reverse engineering.
 `server/track-data.json` is generated from the game's actual smoothed track
 (`game.world.track`, `start`, `roadHalf`, `name` per map). Regenerate it
 whenever a circuit layout changes, or the server will validate against the
-old line. Current lengths: Coast 358.2 m, Frostbite 424.1 m, Sakura 410.0 m.
+old line. Serialize each sample as `[+x.toFixed(2), +z.toFixed(2)]` so the
+game and validator hash identical coordinates. Current lengths: Coast
+358.2 m, Frostbite 424.1 m, Sakura 410.0 m.
+
+Leaderboard entries, personal bests and ghosts are scoped to a layout ID
+derived from the road width, start pose and sampled centreline (which also
+determines the length). Old records remain in the store. Untagged Frostbite
+records with a saved trace use the start/finish gates to identify the layout;
+without a decisive trace, they use `SPRITE_FROSTBITE_LAYOUT_CUTOVER`. Set it
+to the actual deployment time in ISO 8601 if that differs from the merge time
+(`2026-12-05T01:44:41Z`, the default).
 
 Every accepted submission is also appended to the lap history (capped at
 5000) for the data desk. The best entry keeps a downsampled trace for future

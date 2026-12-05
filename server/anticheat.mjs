@@ -28,6 +28,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { layoutId } from '../src/layout-id.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TRACK_FILE = path.join(here, 'track-data.json');
@@ -113,6 +114,7 @@ function prepare(raw) {
       roadHalf: t.roadHalf,
       start: t.start,
       points,
+      layout: layoutId(t.roadHalf, t.start, points),
       box,
       // measured from the polyline, never trusted from the data file
       length: length || t.length,
@@ -133,6 +135,10 @@ export function mapNames() {
   return out;
 }
 
+export function trackLayoutIds() {
+  return Object.fromEntries(Object.values(tracks()).map((t) => [t.id, t.layout]));
+}
+
 export function trackList() {
   return Object.values(tracks()).map((t) => ({
     id: t.id, name: t.name, roadHalf: t.roadHalf, length: t.length,
@@ -141,6 +147,7 @@ export function trackList() {
 
 /** Game-truth numbers the validator enforces; also used by the tests. */
 export const RULES = {
+  START_SLACK,
   MAX_SPEED,
   BLINK_MAX,
   WORMHOLE_COOLDOWN,

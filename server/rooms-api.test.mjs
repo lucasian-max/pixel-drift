@@ -6,6 +6,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import net from 'node:net';
 import { WebSocket } from 'ws';
+import { trackLayoutIds } from './anticheat.mjs';
+import { legacyLayoutId } from '../src/layout-id.mjs';
 
 test('HTTP and WS integrate room tickets, bearer accounts, origins and the live roster', { timeout: 15000 }, async (t) => {
   const portProbe = net.createServer();
@@ -67,6 +69,14 @@ test('HTTP and WS integrate room tickets, bearer accounts, origins and the live 
   };
   const auth = await post('/api/signup', { username: 'room_ace', password: 'sandbox-password' });
   assert.equal(auth.status, 200);
+  const layouts = trackLayoutIds();
+  const me = await fetch(base + '/api/me', { headers: { Authorization: 'Bearer ' + auth.body.token } });
+  assert.deepEqual((await me.json()).layouts, layouts);
+  assert.equal((await (await fetch(base + '/api/times?map=alpine')).json()).layout, layouts.alpine);
+  assert.deepEqual((await (await fetch(base + '/api/times?map=all')).json()).layouts, layouts);
+  const staleLap = await post('/api/times', { map: 'alpine', layout: legacyLayoutId('alpine') }, auth.body.token);
+  assert.equal(staleLap.status, 422);
+  assert.equal(staleLap.body.error, 'layout_mismatch');
   const preflight = await fetch(base + '/api/rooms', { method: 'OPTIONS',
     headers: { Origin: 'https://html.itch.zone', 'Access-Control-Request-Headers': 'authorization,content-type' } });
   assert.match(preflight.headers.get('Access-Control-Allow-Headers'), /Authorization/);

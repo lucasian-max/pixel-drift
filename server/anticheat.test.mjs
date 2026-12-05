@@ -11,13 +11,76 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
 
-import { validateLap, RULES, trackList } from './anticheat.mjs';
+import { validateLap, RULES, trackList, trackLayoutIds } from './anticheat.mjs';
+import { Store } from './store.mjs';
+import { legacyFrostbiteLayout } from './frostbite-cutover.mjs';
+import { layoutId, legacyLayoutId } from '../src/layout-id.mjs';
 import { appendTunnelBlink } from '../src/lapTrace.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DATA = JSON.parse(fs.readFileSync(path.join(here, 'track-data.json'), 'utf8'));
 const TRACK = DATA.coast;
+
+test('game and validator agree on every layout ID', async () => {
+  const vite = await createServer({ configFile: false, server: { middlewareMode: true, ws: false } });
+  try {
+    const { trackLayouts } = await vite.ssrLoadModule('/src/world.ts');
+    assert.deepEqual(trackLayouts(), trackLayoutIds());
+  } finally {
+    await vite.close();
+  }
+});
+
+test('legacy laps stay on unchanged layouts and a slower new PB leaves history intact', (t) => {
+  const dir = fs.mkdtempSync(path.join(here, '.layout-test-'));
+  const db = path.join(dir, 'db.json');
+  const user = { id: 'driver', username: 'driver' };
+  const trace = [{ x: 1, z: 2, t: 0 }, { x: 1, z: 2, t: 23000 }];
+  const old = { userId: user.id, username: user.username, map: 'coast', ms: 20000, trace: [[1, 2, 0], [1, 2, 20000]] };
+  fs.writeFileSync(db, JSON.stringify({ times: [old], laps: [old] }));
+  const unchanged = new Store(db);
+  const changedLayout = layoutId(TRACK.roadHalf + 0.1, TRACK.start, TRACK.points);
+  const changed = new Store(db, { ...trackLayoutIds(), coast: changedLayout });
+  t.after(() => {
+    changed.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  assert.equal(unchanged.topTimes('coast')[0].ms, old.ms);
+  assert.equal(unchanged.bestsFor(user.id).coast, old.ms);
+  assert.deepEqual(unchanged.ghostFor('coast').trace, old.trace);
+  assert.deepEqual(changed.topTimes('coast'), []);
+  assert.deepEqual(changed.bestsFor(user.id), {});
+  assert.equal(changed.ghostFor('coast'), null);
+  assert.equal(changed.identicalLapCount(user.id, 'coast', old.ms), 0);
+
+  assert.equal(changed.submitTime(user, 23000, 'coast', trace)[0].ms, 23000);
+  assert.equal(changed.bestsFor(user.id).coast, 23000);
+  assert.equal(changed.ghostFor('coast').layout, changedLayout);
+  assert.equal(changed.db.laps.at(-1).layout, changedLayout);
+  assert.equal(changed.db.times.at(-1).layout, changedLayout);
+  assert.deepEqual(changed.db.times[0], old);
+  assert.deepEqual(changed.db.laps[0], old);
+  assert.equal(changed.clearTimes('coast').removed, 2);
+  assert.deepEqual(changed.db.laps, []);
+});
+
+test('Frostbite legacy ghost traces override the timestamp fallback', () => {
+  const pre = '2026-12-05T01:44:40Z';
+  const post = '2026-12-05T01:44:41Z';
+  const original = legacyLayoutId('alpine');
+  const redraw = '34b42c9dda0744a6';
+  const cutoff = Date.parse(post);
+  const oldGate = [-18.5161, 36.6530, 0];
+  const newGate = [18.7949, -49.0105, 0];
+  assert.notEqual(original, redraw);
+  assert.equal(legacyFrostbiteLayout({ at: post, trace: [oldGate, oldGate] }, cutoff), original);
+  assert.equal(legacyFrostbiteLayout({ at: pre, trace: [newGate, newGate] }, cutoff), redraw);
+  assert.equal(legacyFrostbiteLayout({ at: pre }, cutoff), original);
+  assert.equal(legacyFrostbiteLayout({ at: post }, cutoff), redraw);
+});
 
 const SAMPLE_MS = 200; // the client's lap trace interval
 const STEP = 2;        // metres between synthetic path points

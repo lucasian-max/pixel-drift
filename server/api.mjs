@@ -19,6 +19,8 @@ import {
   DEFAULT_MAP,
 } from './store.mjs';
 import { validateLap, mapNames } from './anticheat.mjs';
+import { legacyLayoutId } from '../src/layout-id.mjs';
+import { frostbiteTraceLayout } from './frostbite-cutover.mjs';
 import { readProof, checkProof } from './botguard.mjs';
 import { driftDiscount } from './drift.mjs';
 import { saveRun, listRuns, RUN_UPLOAD_LIMIT } from './runs.mjs';
@@ -232,7 +234,7 @@ function readJsonBody(req) {
 }
 function boardFor(map, user, times = store.topTimes(map)) {
   const ghost = store.featureVisible('ghost', user) ? store.ghostFor(map) : null;
-  return { map, times, features: store.features(), ...(ghost ? { ghost } : {}) };
+  return { map, layout: store.layoutFor(map), times, features: store.features(), ...(ghost ? { ghost } : {}) };
 }
 
 async function handle(req, res, pathname, embed = false) {
@@ -275,7 +277,7 @@ async function handle(req, res, pathname, embed = false) {
     if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
     if (!user) return send(res, 401, { error: 'unauthorized' });
     return send(res, 200, {
-      user, features: store.features(), bests: store.bestsFor(user.id),
+      user, features: store.features(), bests: store.bestsFor(user.id), layouts: store.layouts,
     });
   }
 
@@ -286,7 +288,7 @@ async function handle(req, res, pathname, embed = false) {
       if (asked === 'all') {
         const boards = {};
         for (const id of Object.keys(mapNames())) boards[id] = store.topTimes(id, Infinity);
-        return send(res, 200, { all: boards, features: store.features() });
+        return send(res, 200, { all: boards, features: store.features(), layouts: store.layouts });
       }
       const map = asked && MAP_RE.test(asked) ? asked : DEFAULT_MAP;
       return send(res, 200, boardFor(map, user));
@@ -298,6 +300,12 @@ async function handle(req, res, pathname, embed = false) {
     if (!user) return send(res, 401, { error: 'unauthorized' });
     const body = await readJsonBody(req);
     const map = typeof body.map === 'string' ? body.map : DEFAULT_MAP;
+    const layout = store.layoutFor(map);
+    const submittedLayout = body.layout ?? (map === 'alpine' ? frostbiteTraceLayout(body.trace) : undefined)
+      ?? legacyLayoutId(map);
+    if (layout !== undefined && submittedLayout !== layout) {
+      return send(res, 422, { error: 'layout_mismatch', reason: 'track layout changed · reload the game' });
+    }
     // Validate the submitted lap against the circuit before it reaches the
     // board. Shortcuts, teleports and missing/edited traces are rejected.
     const verdict = validateLap(map, body.ms, body.trace);
@@ -349,7 +357,7 @@ async function handle(req, res, pathname, embed = false) {
     );
     // every submit answers with the player's own board-validated bests, so
     // the stats page reads anticheat data instead of local guesses
-    return send(res, 200, { ...boardFor(map, user, times), bests: store.bestsFor(user.id) });
+    return send(res, 200, { ...boardFor(map, user, times), bests: store.bestsFor(user.id), layouts: store.layouts });
   }
 
   if (pathname === '/api/runs') {
@@ -380,13 +388,13 @@ async function handle(req, res, pathname, embed = false) {
     if (!store.isAdmin(user)) return send(res, 403, { error: 'forbidden' });
     const body = await readJsonBody(req);
     if (pathname === '/api/admin/delete-time') {
-      return send(res, 200, store.deleteTime(body.map, body.username));
+      return send(res, 200, { ...store.deleteTime(body.map, body.username), layout: store.layoutFor(body.map) });
     }
     if (pathname === '/api/admin/feature') {
       return send(res, 200, { features: store.setFeature(body.feature, body.enabled) });
     }
     // /api/admin/clear-map
-    return send(res, 200, store.clearTimes(body.map));
+    return send(res, 200, { ...store.clearTimes(body.map), layout: store.layoutFor(body.map) });
   }
 
   if (pathname === '/api/logout') {
