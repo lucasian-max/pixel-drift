@@ -1130,7 +1130,7 @@ export class PixelUI {
 
     pxRect(c, dx, dy, dw, dh, '#292e36');
     pxBorder(c, dx, dy, dw, dh, accent + '66');
-    c.clearRect(dx + 1, dy + 1, dw - 2, dh - 2);
+    if (!state.powerInfo) c.clearRect(dx + 1, dy + 1, dw - 2, dh - 2);
 
     // ratings under the rule: ten hard segments per axis so 6 and 7 read apart
     if (ratings) {
