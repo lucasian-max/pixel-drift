@@ -61,6 +61,55 @@ function hasReplayTrace(record) {
   return Array.isArray(record.trace) && record.trace.length >= 2;
 }
 
+function readJsonl(filePath) {
+  let raw;
+  try {
+    raw = fs.readFileSync(filePath, 'utf8');
+  } catch (err) {
+    if (err?.code === 'ENOENT') return null;
+    throw err;
+  }
+  const records = [];
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      records.push(JSON.parse(line));
+    } catch (err) {
+      console.error(`[store] skipped corrupt JSONL line in ${filePath}: ${err.message}`);
+    }
+  }
+  return records;
+}
+
+function writeJsonlAtomic(filePath, records) {
+  const body = records.length ? `${records.map((r) => JSON.stringify(r)).join('\n')}\n` : '';
+  const tmp = `${filePath}.tmp`;
+  fs.writeFileSync(tmp, body);
+  fs.renameSync(tmp, filePath);
+}
+
+function appendJsonl(filePath, record) {
+  fs.appendFileSync(filePath, `${JSON.stringify(record)}\n`);
+}
+
+function percentile(sorted, p) {
+  if (sorted.length === 0) return null;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * p) - 1));
+  return sorted[idx];
+}
+
+function clampInt(value, fallback, min, max) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.trunc(n)));
+}
+
+function isoDay(iso) {
+  if (typeof iso !== 'string' || iso.length < 10) return null;
+  const day = iso.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+}
+
 export class StoreError extends Error {
   constructor(status, code, message) {
     super(message ?? code);
@@ -108,20 +157,32 @@ export function emptyDb() {
 export class Store {
   constructor(dataPath, layouts = trackLayoutIds()) {
     this.dataPath = dataPath;
+    this.lapsPath = path.join(path.dirname(dataPath), 'laps.jsonl');
+    this.rejectionsPath = path.join(path.dirname(dataPath), 'rejections.jsonl');
     this.layouts = layouts;
     this.admins = loadAdminNames(dataPath);
     this.db = emptyDb();
+    this.rejections = [];
     this.sessions = new Map(); // token -> { userId, expires }
     this._timer = null;
     this._dirty = false;
+    this._lapsFileReady = false;
+    this._lapsRewrite = false;
     this._load();
     fs.mkdirSync(path.dirname(this.dataPath), { recursive: true });
   }
   _load() {
+    const storedRejections = readJsonl(this.rejectionsPath);
+    if (storedRejections !== null) this.rejections = storedRejections;
+
+    const storedLaps = readJsonl(this.lapsPath);
+    if (storedLaps !== null) this._lapsFileReady = true;
+
     let raw;
     try {
       raw = fs.readFileSync(this.dataPath, 'utf8');
     } catch {
+      if (storedLaps !== null) this.db.laps = storedLaps;
       return; // no file yet — fresh start
     }
     let parsed;
@@ -137,23 +198,31 @@ export class Store {
       console.error(
         `[store] could not parse ${this.dataPath} (${err.message}); started fresh, old file kept as .corrupt`,
       );
+      if (storedLaps !== null) this.db.laps = storedLaps;
       return;
     }
+    const legacyLaps = Array.isArray(parsed.laps) ? parsed.laps : null;
     this.db = {
       users: Array.isArray(parsed.users) ? parsed.users : [],
       sessions: {},
       times: Array.isArray(parsed.times) ? parsed.times : [],
-      laps: Array.isArray(parsed.laps) ? parsed.laps : [],
+      laps: storedLaps !== null ? storedLaps : (legacyLaps ?? []),
       features: readFeatures(parsed.features),
     };
-    // seed the lap history once from pre-history best times
-    if (!Array.isArray(parsed.laps) && this.db.times.length > 0) {
-      this.db.laps = this.db.times.map((t) => ({
-        userId: t.userId, username: t.username, ms: t.ms, at: t.at, map: t.map,
-        layout: this.recordLayout(t),
-        summary: null, migrated: true,
-      }));
-      this._scheduleSave();
+    if (storedLaps === null) {
+      // seed the lap history once from pre-history best times
+      if (!legacyLaps && this.db.times.length > 0) {
+        this.db.laps = this.db.times.map((t) => ({
+          userId: t.userId, username: t.username, ms: t.ms, at: t.at, map: t.map,
+          layout: this.recordLayout(t),
+          summary: null, migrated: true,
+        }));
+        this._lapsRewrite = true;
+        this._scheduleSave();
+      } else if (this.db.laps.length > 0) {
+        // Legacy db.json holds laps; migrate to laps.jsonl on first write or flush.
+        this._lapsRewrite = true;
+      }
     }
     this._recoverCutoverBests();
     this._syncRoles();
@@ -172,7 +241,7 @@ export class Store {
     if (this._timer !== null) return;
     this._timer = setTimeout(() => {
       this._timer = null;
-      if (!this._dirty) return;
+      if (!this._dirty && !this._lapsRewrite) return;
       try {
         this.flush();
       } catch (err) {
@@ -180,6 +249,22 @@ export class Store {
         this._dirty = true; // retry on next change
       }
     }, SAVE_DEBOUNCE_MS);
+    this._timer.unref?.();
+  }
+
+  _rewriteLaps() {
+    fs.mkdirSync(path.dirname(this.lapsPath), { recursive: true });
+    writeJsonlAtomic(this.lapsPath, this.db.laps);
+    this._lapsFileReady = true;
+    this._lapsRewrite = false;
+  }
+
+  _persistNewLap(lap) {
+    if (this._lapsRewrite || !this._lapsFileReady) {
+      this._rewriteLaps();
+    } else {
+      appendJsonl(this.lapsPath, lap);
+    }
   }
 
   _recoverCutoverBests() {
@@ -235,10 +320,20 @@ export class Store {
   }
 
   // Atomic write: dump to a tmp file, then rename it over the real one.
+  // Laps live in append-only laps.jsonl so db.json stays small.
   flush() {
+    if (this._lapsRewrite) {
+      this._rewriteLaps();
+      this._dirty = true;
+    }
     if (!this._dirty) return;
     this._dirty = false;
-    const snapshot = { ...this.db, sessions: Object.fromEntries(this.sessions) };
+    const { laps: _laps, ...rest } = this.db;
+    const snapshot = {
+      ...rest,
+      ...(this._lapsFileReady ? {} : { laps: this.db.laps }),
+      sessions: Object.fromEntries(this.sessions),
+    };
     const json = JSON.stringify(snapshot, null, 2);
     const tmp = `${this.dataPath}.tmp`;
     fs.writeFileSync(tmp, json);
@@ -341,13 +436,16 @@ export class Store {
       throw new StoreError(409, 'username_taken', 'username already taken');
     }
     const salt = crypto.randomBytes(16).toString('hex');
+    const now = new Date().toISOString();
     const user = {
       id: crypto.randomUUID(),
       username,
       salt,
       hash: hashPassword(password, salt),
       role: this._roleFor(username),
-      createdAt: new Date().toISOString(),
+      createdAt: now,
+      lastLoginAt: now,
+      loginCount: 1,
     };
     this.db.users.push(user);
     this._scheduleSave();
@@ -364,6 +462,9 @@ export class Store {
       return null;
     }
     if (!verifyPassword(password, user.salt, user.hash)) return null;
+    user.lastLoginAt = new Date().toISOString();
+    user.loginCount = (user.loginCount ?? 0) + 1;
+    this._scheduleSave();
     return this._publicUser(user);
   }
   createSession(userId) {
@@ -424,12 +525,13 @@ export class Store {
     const layout = this.layoutFor(map);
     const rawMs = drift ? drift.rawMs : ms;
     const bonusMs = drift ? drift.bonusMs : 0;
-    this.db.laps.push({
+    const lap = {
       userId: user.id, username: user.username, ms, at, map, layout,
       rawMs, bonusMs,
       summary: summary ?? null, car, variant,
-    });
-    if (this.db.laps.length > 5000) this.db.laps.splice(0, this.db.laps.length - 5000);
+    };
+    this.db.laps.push(lap);
+    this._persistNewLap(lap);
 
     const shortTrace = this._shortTrace(trace);
     const best = this.db.times
@@ -487,18 +589,268 @@ export class Store {
     return out;
   }
 
+  /** Record a rejected lap, botguard shadow flag, or Turnstile signup block. */
+  recordRejection({
+    kind,
+    enforced = true,
+    user = null,
+    username = null,
+    map = null,
+    layout = null,
+    submittedLayout = null,
+    ms = null,
+    car = null,
+    variant = null,
+    reason = '',
+    samples = null,
+    proof = null,
+    at = new Date().toISOString(),
+  } = {}) {
+    const record = {
+      at,
+      kind: String(kind ?? 'unknown'),
+      enforced: Boolean(enforced),
+      userId: user?.id ?? null,
+      username: user?.username ?? (typeof username === 'string' && username ? username : null),
+      map: typeof map === 'string' && map ? map : null,
+      layout: layout ?? null,
+      ...(submittedLayout != null ? { submittedLayout } : {}),
+      ms: Number.isFinite(ms) ? Math.round(ms) : null,
+      car: typeof car === 'string' && car ? car : null,
+      variant: Number.isInteger(variant) ? variant : null,
+      reason: String(reason ?? ''),
+      ...(Number.isInteger(samples) ? { samples } : {}),
+      ...(proof ? { proof } : {}),
+    };
+    this.rejections.push(record);
+    fs.mkdirSync(path.dirname(this.rejectionsPath), { recursive: true });
+    appendJsonl(this.rejectionsPath, record);
+    return record;
+  }
+
+  _activeSessionUserIds() {
+    const now = Date.now();
+    const active = new Set();
+    for (const s of this.sessions.values()) {
+      if (s && typeof s.expires === 'number' && s.expires > now) active.add(s.userId);
+    }
+    return active;
+  }
+
+  _activeSessionCount() {
+    const now = Date.now();
+    let count = 0;
+    for (const s of this.sessions.values()) {
+      if (s && typeof s.expires === 'number' && s.expires > now) count++;
+    }
+    return count;
+  }
+
+  _rejectionSummary(list) {
+    const byKind = {};
+    const reasons = new Map();
+    let enforced = 0;
+    let shadow = 0;
+    for (const r of list) {
+      if (r.enforced) enforced++;
+      else shadow++;
+      byKind[r.kind] = (byKind[r.kind] ?? 0) + 1;
+      const key = `${r.kind}\0${r.reason}`;
+      const cur = reasons.get(key);
+      if (cur) cur.count++;
+      else reasons.set(key, { kind: r.kind, reason: r.reason, count: 1 });
+    }
+    const topReasons = [...reasons.values()]
+      .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason))
+      .slice(0, 20);
+    return { total: list.length, enforced, shadow, byKind, topReasons };
+  }
+
+  /** Filter and paginate the uncapped lap history for the admin panel. */
+  queryLaps({
+    map = null,
+    username = null,
+    car = null,
+    layout = null,
+    from = null,
+    to = null,
+    limit = 200,
+    offset = 0,
+    order = 'desc',
+  } = {}) {
+    const cappedLimit = clampInt(limit, 200, 1, 5000);
+    const safeOffset = clampInt(offset, 0, 0, Number.MAX_SAFE_INTEGER);
+    const filtered = [];
+    for (const l of this.db.laps) {
+      if (map && l.map !== map) continue;
+      if (username && l.username !== username) continue;
+      if (car && l.car !== car) continue;
+      if (layout === 'current' && !this.isCurrentLayout(l)) continue;
+      if (layout && layout !== 'current' && this.recordLayout(l) !== layout) continue;
+      if (from && (!l.at || String(l.at) < from)) continue;
+      if (to && (!l.at || String(l.at) > to)) continue;
+      filtered.push(l);
+    }
+    filtered.sort((a, b) => (order === 'asc'
+      ? String(a.at ?? '').localeCompare(String(b.at ?? ''))
+      : String(b.at ?? '').localeCompare(String(a.at ?? ''))));
+    const laps = filtered.slice(safeOffset, safeOffset + cappedLimit).map((l) => ({
+      userId: l.userId,
+      username: l.username,
+      ms: l.ms,
+      rawMs: l.rawMs ?? l.ms,
+      bonusMs: l.bonusMs ?? 0,
+      at: l.at ?? null,
+      map: l.map,
+      layout: this.recordLayout(l),
+      currentLayout: this.isCurrentLayout(l),
+      car: l.car ?? null,
+      variant: l.variant ?? null,
+      summary: l.summary ?? null,
+      migrated: !!l.migrated,
+    }));
+    return { total: filtered.length, offset: safeOffset, limit: cappedLimit, laps };
+  }
+
+  /** Filter and paginate recorded rejections and botguard shadow flags. */
+  queryRejections({
+    kind = null,
+    enforced = null,
+    map = null,
+    username = null,
+    from = null,
+    to = null,
+    limit = 200,
+    offset = 0,
+    order = 'desc',
+  } = {}) {
+    const cappedLimit = clampInt(limit, 200, 1, 5000);
+    const safeOffset = clampInt(offset, 0, 0, Number.MAX_SAFE_INTEGER);
+    const filtered = [];
+    for (const r of this.rejections) {
+      if (kind && r.kind !== kind) continue;
+      if (enforced !== null && r.enforced !== enforced) continue;
+      if (map && r.map !== map) continue;
+      if (username && r.username !== username) continue;
+      if (from && (!r.at || String(r.at) < from)) continue;
+      if (to && (!r.at || String(r.at) > to)) continue;
+      filtered.push(r);
+    }
+    filtered.sort((a, b) => (order === 'asc'
+      ? String(a.at ?? '').localeCompare(String(b.at ?? ''))
+      : String(b.at ?? '').localeCompare(String(a.at ?? ''))));
+    return {
+      total: filtered.length,
+      offset: safeOffset,
+      limit: cappedLimit,
+      summary: this._rejectionSummary(filtered),
+      rejections: filtered.slice(safeOffset, safeOffset + cappedLimit),
+    };
+  }
+
+  /** Sanitized account directory with activity totals for the admin panel. */
+  listUsers() {
+    const lapStats = new Map();
+    for (const lap of this.db.laps) {
+      let s = lapStats.get(lap.username);
+      if (!s) {
+        s = { laps: 0, bestMs: null, bestMap: null, lastLapAt: null };
+        lapStats.set(lap.username, s);
+      }
+      s.laps++;
+      if (s.bestMs === null || lap.ms < s.bestMs) {
+        s.bestMs = lap.ms;
+        s.bestMap = lap.map;
+      }
+      if (lap.at && (!s.lastLapAt || lap.at > s.lastLapAt)) s.lastLapAt = lap.at;
+    }
+    const rejCounts = new Map();
+    for (const r of this.rejections) {
+      if (r.username) rejCounts.set(r.username, (rejCounts.get(r.username) ?? 0) + 1);
+    }
+    const activeUserIds = this._activeSessionUserIds();
+    const users = this.db.users.map((u) => {
+      const s = lapStats.get(u.username);
+      return {
+        id: u.id,
+        username: u.username,
+        role: this._roleFor(u.username),
+        createdAt: u.createdAt ?? null,
+        lastLoginAt: u.lastLoginAt ?? null,
+        loginCount: u.loginCount ?? 0,
+        laps: s?.laps ?? 0,
+        bestMs: s?.bestMs ?? null,
+        bestMap: s?.bestMap ?? null,
+        lastLapAt: s?.lastLapAt ?? null,
+        rejections: rejCounts.get(u.username) ?? 0,
+        activeSession: activeUserIds.has(u.id),
+      };
+    }).sort((a, b) => String(b.lastLapAt ?? b.lastLoginAt ?? b.createdAt ?? '')
+      .localeCompare(String(a.lastLapAt ?? a.lastLoginAt ?? a.createdAt ?? '')));
+    return {
+      total: users.length,
+      activeSessions: this._activeSessionCount(),
+      users,
+    };
+  }
+
   /** Admin dashboard aggregates. mapNames maps ids to display names. */
-  stats(mapNames = {}) {
+  stats(mapNames = {}, extras = {}) {
     const players = new Map();
     const maps = new Map();
     const cars = new Map();
+    const days = new Map();
+    const userByName = new Map(this.db.users.map((u) => [u.username, u]));
+    const ensureDay = (day) => {
+      let bucket = days.get(day);
+      if (!bucket) {
+        bucket = { day, laps: 0, players: new Set(), signups: 0, rejections: 0, shadowBotguard: 0 };
+        days.set(day, bucket);
+      }
+      return bucket;
+    };
+
+    for (const u of this.db.users) {
+      const day = isoDay(u.createdAt);
+      if (day) ensureDay(day).signups++;
+    }
+
+    const mapRejections = new Map();
+    const playerRejections = new Map();
+    for (const r of this.rejections) {
+      if (r.map) mapRejections.set(r.map, (mapRejections.get(r.map) ?? 0) + 1);
+      if (r.username) playerRejections.set(r.username, (playerRejections.get(r.username) ?? 0) + 1);
+      const day = isoDay(r.at);
+      if (day) {
+        const bucket = ensureDay(day);
+        if (r.enforced) bucket.rejections++;
+        else if (r.kind === 'botguard') bucket.shadowBotguard++;
+      }
+    }
+
     for (const lap of this.db.laps) {
+      const day = isoDay(lap.at);
+      if (day) {
+        const bucket = ensureDay(day);
+        bucket.laps++;
+        bucket.players.add(lap.username);
+      }
       let p = players.get(lap.username);
       if (!p) {
-        p = { username: lap.username, laps: 0, bestMs: null, bestMap: null };
+        const u = userByName.get(lap.username);
+        p = {
+          username: lap.username, laps: 0, bestMs: null, bestMap: null,
+          firstAt: null, lastAt: null, mapSet: new Set(),
+          createdAt: u?.createdAt ?? null, lastLoginAt: u?.lastLoginAt ?? null,
+        };
         players.set(lap.username, p);
       }
       p.laps++;
+      p.mapSet.add(lap.map);
+      if (lap.at) {
+        if (!p.firstAt || lap.at < p.firstAt) p.firstAt = lap.at;
+        if (!p.lastAt || lap.at > p.lastAt) p.lastAt = lap.at;
+      }
       if (p.bestMs === null || lap.ms < p.bestMs) {
         p.bestMs = lap.ms;
         p.bestMap = lap.map;
@@ -506,19 +858,21 @@ export class Store {
       let m = maps.get(lap.map);
       if (!m) {
         m = {
-          id: lap.map, name: mapNames[lap.map] ?? lap.map, laps: 0, msSum: 0,
-          bestMs: null, bestUser: null, lastAt: null, players: new Set(),
+          id: lap.map, name: mapNames[lap.map] ?? lap.map, laps: 0, currentLayoutLaps: 0,
+          msSum: 0, msList: [], bestMs: null, bestUser: null, lastAt: null, players: new Set(),
         };
         maps.set(lap.map, m);
       }
       m.laps++;
+      if (this.isCurrentLayout(lap)) m.currentLayoutLaps++;
       m.msSum += lap.ms;
+      m.msList.push(lap.ms);
       m.players.add(lap.username);
       if (m.bestMs === null || lap.ms < m.bestMs) {
         m.bestMs = lap.ms;
         m.bestUser = lap.username;
       }
-      if (!m.lastAt || lap.at > m.lastAt) m.lastAt = lap.at;
+      if (lap.at && (!m.lastAt || lap.at > m.lastAt)) m.lastAt = lap.at;
 
       if (lap.car) {
         let c = cars.get(lap.car);
@@ -537,11 +891,16 @@ export class Store {
     }
 
     const mapRows = [...maps.values()]
-      .map((m) => ({
-        id: m.id, name: m.name, laps: m.laps, players: m.players.size,
-        avgMs: Math.round(m.msSum / m.laps), bestMs: m.bestMs,
-        bestUser: m.bestUser, lastAt: m.lastAt,
-      }))
+      .map((m) => {
+        m.msList.sort((a, b) => a - b);
+        return {
+          id: m.id, name: m.name, laps: m.laps, currentLayoutLaps: m.currentLayoutLaps,
+          players: m.players.size, avgMs: Math.round(m.msSum / m.laps),
+          medianMs: percentile(m.msList, 0.5), p90Ms: percentile(m.msList, 0.9),
+          bestMs: m.bestMs, bestUser: m.bestUser, lastAt: m.lastAt,
+          rejections: mapRejections.get(m.id) ?? 0,
+        };
+      })
       .sort((a, b) => b.laps - a.laps);
 
     const recent = [...this.db.laps]
@@ -559,7 +918,26 @@ export class Store {
       }))
       .sort((a, b) => b.laps - a.laps || a.bestMs - b.bestMs);
 
-    const playerRows = [...players.values()].sort((a, b) => a.bestMs - b.bestMs);
+    const playerRows = [...players.values()]
+      .map((p) => ({
+        username: p.username, laps: p.laps, bestMs: p.bestMs, bestMap: p.bestMap,
+        firstAt: p.firstAt, lastAt: p.lastAt, maps: p.mapSet.size,
+        rejections: playerRejections.get(p.username) ?? 0,
+        createdAt: p.createdAt, lastLoginAt: p.lastLoginAt,
+      }))
+      .sort((a, b) => a.bestMs - b.bestMs);
+
+    const timeseries = [...days.values()]
+      .sort((a, b) => a.day.localeCompare(b.day))
+      .map((d) => ({
+        day: d.day,
+        laps: d.laps,
+        players: d.players.size,
+        signups: d.signups,
+        rejections: d.rejections,
+        shadowBotguard: d.shadowBotguard,
+      }));
+
     let bestLap = null;
     for (const lap of this.db.laps) if (!bestLap || lap.ms < bestLap.ms) bestLap = lap;
 
@@ -567,14 +945,21 @@ export class Store {
       generatedAt: new Date().toISOString(),
       totalLaps: this.db.laps.length,
       totalPlayers: players.size,
+      totalUsers: this.db.users.length,
+      activeSessions: this._activeSessionCount(),
       totalMaps: maps.size,
+      features: this.features(),
+      layouts: { ...this.layouts },
       bestLap: bestLap ? {
         username: bestLap.username, map: bestLap.map, ms: bestLap.ms, at: bestLap.at,
       } : null,
+      rejections: this._rejectionSummary(this.rejections),
+      timeseries,
       players: playerRows,
       maps: mapRows,
       cars: carRows,
       recent,
+      ...(extras.liveRooms ? { liveRooms: extras.liveRooms } : {}),
     };
   }
 
@@ -603,6 +988,7 @@ export class Store {
     const laps = this.db.laps.filter(keep);
     const removed = this._currentBests(map).filter(matches).length;
     if (times.length !== this.db.times.length || laps.length !== this.db.laps.length) {
+      if (laps.length !== this.db.laps.length) this._lapsRewrite = true;
       this.db.times = times;
       this.db.laps = laps;
       this._scheduleSave();
