@@ -1,0 +1,18 @@
+Pixel Drift — GitHub Game Off 2026 entry
+Theme: SHIFT
+
+version:  0.1.0
+commit:   fcc56c5869a272df1e9bd8fd91983cfba086cfbb
+branch:   master
+commits:  506
+built:    2026-12-06T04:20:21.313Z
+viewport: 1280x720 (the game scales to fill the iframe)
+contents: 56 files, 31.2 MB
+
+This is the itch.io build: plain static files, no server. It runs signed out,
+the leaderboards say so, and laps are timed and counted in the browser.
+Accounts, leaderboards, ghosts and the anticheat run at:
+  https://drift.lucasian.tech
+Source: https://github.com/lucasian-max/pixel-drift
+
+Built by tools/itch-package.mjs from the tree above; re-run it to rebuild.

@@ -1,0 +1,16 @@
+{
+  "name": "Pixel Drift",
+  "game": "github-game-off-2026",
+  "theme": "SHIFT",
+  "version": "0.1.0",
+  "commit": "fcc56c5869a272df1e9bd8fd91983cfba086cfbb",
+  "branch": "master",
+  "commits": "506",
+  "built": "2026-12-06T04:20:21.313Z",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "files": 56,
+  "bytes": 32714265
+}
