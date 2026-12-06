@@ -279,3 +279,70 @@ test('HTTP admin endpoints expose uncapped laps, rejections, users, and enriched
   assert.equal(statsRes.body.liveRooms.count, 0);
   assert.ok(Array.isArray(statsRes.body.timeseries) && statsRes.body.timeseries.length >= 1);
 });
+
+test('review hardening: bounded rejections, userId attribution, torn tails, write rollback, moderation order, and tz filters', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pixel-drift-harden-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dataPath = path.join(dir, 'db.json');
+
+  const store = new Store(dataPath, { coast: 'c1' });
+  const user = store.signup('lucasian', 'password123');
+  store.submitTime(user, 22_000, 'coast');
+  store.close();
+
+  // 1) Torn JSONL tail without trailing newline must not corrupt the next appended lap.
+  fs.appendFileSync(path.join(dir, 'laps.jsonl'), '{"broken_tail":123');
+  const afterCrash = new Store(dataPath, { coast: 'c1' });
+  afterCrash.submitTime(user, 21_500, 'coast');
+  afterCrash.close();
+  const afterRecover = new Store(dataPath, { coast: 'c1' });
+  assert.equal(afterRecover.db.laps.length, 2);
+
+  // 2) Oversized submittedLayout is bounded; unauthenticated turnstile block is not credited to existing user.
+  const oversized = 'x'.repeat(20_000);
+  const rec = afterRecover.recordRejection({
+    kind: 'layout_mismatch', user, map: 'coast', layout: 'c1', submittedLayout: oversized, reason: 'r'.repeat(500),
+  });
+  assert.equal(rec.submittedLayout.length, 64);
+  assert.equal(rec.reason.length, 256);
+
+  afterRecover.recordRejection({
+    kind: 'turnstile', user: null, username: 'lucasian', reason: 'missing-input-response',
+    at: '2026-12-06T00:30:00.000Z',
+  });
+  const uRow = afterRecover.listUsers().users.find((u) => u.username === 'lucasian');
+  assert.equal(uRow.rejections, 1, 'unauthenticated turnstile rejection must not spoof account count');
+  const pRow = afterRecover.stats().players.find((p) => p.username === 'lucasian');
+  assert.equal(pRow.rejections, 1);
+
+  // 3) Timezone offset filtering in queryLaps and queryRejections.
+  afterRecover.db.laps[0].at = '2026-12-05T23:30:00.000Z';
+  afterRecover.db.laps[1].at = '2026-12-06T00:30:00.000Z';
+  const tzLaps = afterRecover.queryLaps({ from: '2026-12-06T02:00:00+02:00' }); // = 2026-12-06T00:00:00Z
+  assert.equal(tzLaps.total, 1);
+  assert.equal(tzLaps.laps[0].ms, 21_500);
+  const tzRej = afterRecover.queryRejections({
+    kind: 'turnstile',
+    from: '2026-12-06T02:00:00+02:00',
+    to: '2026-12-06T03:00:00+02:00',
+  });
+  assert.equal(tzRej.total, 1);
+
+  // 4) Failed journal write rolls back in-memory lap so identicalLapCount stays 0.
+  const origPersist = afterRecover._persistNewLap.bind(afterRecover);
+  afterRecover._persistNewLap = () => { throw new Error('ENOSPC'); };
+  assert.throws(() => afterRecover.submitTime(user, 19_999, 'coast'), /ENOSPC/);
+  assert.equal(afterRecover.identicalLapCount(user.id, 'coast', 19_999), 0);
+  afterRecover._persistNewLap = origPersist;
+
+  // 5) Moderation flushes db.json before rewriting laps.jsonl so a crash does not keep deleted times ranked.
+  afterRecover.deleteTime('coast', 'lucasian');
+  const origRewrite = afterRecover._rewriteLaps.bind(afterRecover);
+  afterRecover._rewriteLaps = () => { throw new Error('disk_fail'); };
+  assert.throws(() => afterRecover.flush(), /disk_fail/);
+  afterRecover._rewriteLaps = origRewrite;
+  const reloaded = new Store(dataPath, { coast: 'c1' });
+  assert.equal(reloaded.topTimes('coast').length, 0);
+  reloaded.close();
+  afterRecover.close();
+});
