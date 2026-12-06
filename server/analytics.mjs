@@ -32,6 +32,7 @@ function emptyDay() {
     devices: {},
     maps: {},
     hourly: Array(24).fill(0),
+    hourlyVisitors: Array.from({ length: 24 }, () => []),
   };
 }
 
@@ -86,10 +87,16 @@ export class AnalyticsStore {
           if (Array.isArray(d.hourly) && d.hourly.length === 24) {
             clean.hourly = d.hourly.map((n) => Number(n) || 0);
           }
+          if (Array.isArray(d.hourlyVisitors) && d.hourlyVisitors.length === 24) {
+            clean.hourlyVisitors = d.hourlyVisitors.map((a) => (
+              Array.isArray(a) ? a.filter((v) => typeof v === 'string') : []
+            ));
+          }
           this.days[day] = clean;
           this._daySets.set(day, {
             visitors: new Set(clean.visitors),
             raceVisitors: new Set(clean.raceVisitors),
+            hourlyVisitors: clean.hourlyVisitors.map((a) => new Set(a)),
           });
         }
       }
@@ -149,7 +156,11 @@ export class AnalyticsStore {
   _day(day) {
     if (!this.days[day]) {
       this.days[day] = emptyDay();
-      this._daySets.set(day, { visitors: new Set(), raceVisitors: new Set() });
+      this._daySets.set(day, {
+        visitors: new Set(),
+        raceVisitors: new Set(),
+        hourlyVisitors: Array.from({ length: 24 }, () => new Set()),
+      });
     }
     return { bucket: this.days[day], sets: this._daySets.get(day) };
   }
@@ -186,6 +197,10 @@ export class AnalyticsStore {
     if (!sets.visitors.has(vid) && sets.visitors.size < MAX_VISITORS_PER_DAY) {
       sets.visitors.add(vid);
       bucket.visitors.push(vid);
+    }
+    if (!sets.hourlyVisitors[hour].has(vid) && sets.hourlyVisitors[hour].size < MAX_VISITORS_PER_DAY) {
+      sets.hourlyVisitors[hour].add(vid);
+      bucket.hourlyVisitors[hour].push(vid);
     }
 
     if (type === 'visit') {
@@ -229,6 +244,7 @@ export class AnalyticsStore {
     const devices = {};
     const maps = {};
     const hourly = Array(24).fill(0);
+    const byHour = {};
     const daily = [];
 
     for (const day of Object.keys(this.days).sort()) {
@@ -242,7 +258,14 @@ export class AnalyticsStore {
       for (const [k, v] of Object.entries(d.channels)) channels[k] = (channels[k] || 0) + v;
       for (const [k, v] of Object.entries(d.devices)) devices[k] = (devices[k] || 0) + v;
       for (const [k, v] of Object.entries(d.maps)) maps[k] = (maps[k] || 0) + v;
-      for (let h = 0; h < 24; h++) hourly[h] += d.hourly[h] || 0;
+      for (let h = 0; h < 24; h++) {
+        const pv = d.hourly[h] || 0;
+        const vis = d.hourlyVisitors?.[h]?.length || 0;
+        hourly[h] += pv;
+        if (pv > 0 || vis > 0) {
+          byHour[`${day}T${String(h).padStart(2, '0')}`] = { pageviews: pv, visitors: vis };
+        }
+      }
       daily.push({
         day,
         pageviews: d.pageviews,
@@ -276,6 +299,7 @@ export class AnalyticsStore {
       devices,
       maps,
       hourly,
+      byHour,
       daily,
     };
   }

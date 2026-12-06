@@ -184,13 +184,13 @@ export function buildAdminAnalytics({
         if (b) b.signups++;
       }
     }
-    if (curTraffic) {
-      // Distribute today's hourly counts into matching UTC hour slots
+    if (curTraffic?.byHour) {
       for (const b of seriesMap.values()) {
-        const h = Number(b.key.slice(11, 13));
-        const visits = curTraffic.hourly[h] || 0;
-        b.pageviews = visits;
-        b.visitors = visits;
+        const hData = curTraffic.byHour[b.key];
+        if (hData) {
+          b.pageviews = hData.pageviews;
+          b.visitors = hData.visitors;
+        }
       }
     }
   } else {
