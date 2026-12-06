@@ -775,7 +775,7 @@ export class Store {
     }
     const rejCounts = new Map();
     for (const r of this.rejections) {
-      if (r.username) rejCounts.set(r.username, (rejCounts.get(r.username) ?? 0) + 1);
+      if (r.userId) rejCounts.set(r.userId, (rejCounts.get(r.userId) ?? 0) + 1);
     }
     const activeUserIds = this._activeSessionUserIds();
     const users = this.db.users.map((u) => {
@@ -791,7 +791,7 @@ export class Store {
         bestMs: s?.bestMs ?? null,
         bestMap: s?.bestMap ?? null,
         lastLapAt: s?.lastLapAt ?? null,
-        rejections: rejCounts.get(u.username) ?? 0,
+        rejections: rejCounts.get(u.id) ?? 0,
         activeSession: activeUserIds.has(u.id),
       };
     }).sort((a, b) => String(b.lastLapAt ?? b.lastLoginAt ?? b.createdAt ?? '')
@@ -828,7 +828,7 @@ export class Store {
     const playerRejections = new Map();
     for (const r of this.rejections) {
       if (r.map) mapRejections.set(r.map, (mapRejections.get(r.map) ?? 0) + 1);
-      if (r.username) playerRejections.set(r.username, (playerRejections.get(r.username) ?? 0) + 1);
+      if (r.userId) playerRejections.set(r.userId, (playerRejections.get(r.userId) ?? 0) + 1);
       const day = isoDay(r.at);
       if (day) {
         const bucket = ensureDay(day);
@@ -848,6 +848,7 @@ export class Store {
       if (!p) {
         const u = userByName.get(lap.username);
         p = {
+          userId: lap.userId ?? u?.id ?? null,
           username: lap.username, laps: 0, bestMs: null, bestMap: null,
           firstAt: null, lastAt: null, mapSet: new Set(),
           createdAt: u?.createdAt ?? null, lastLoginAt: u?.lastLoginAt ?? null,
@@ -931,7 +932,7 @@ export class Store {
       .map((p) => ({
         username: p.username, laps: p.laps, bestMs: p.bestMs, bestMap: p.bestMap,
         firstAt: p.firstAt, lastAt: p.lastAt, maps: p.mapSet.size,
-        rejections: playerRejections.get(p.username) ?? 0,
+        rejections: p.userId ? (playerRejections.get(p.userId) ?? 0) : 0,
         createdAt: p.createdAt, lastLoginAt: p.lastLoginAt,
       }))
       .sort((a, b) => a.bestMs - b.bestMs);
