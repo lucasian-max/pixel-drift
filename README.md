@@ -4,8 +4,9 @@ A 2D pixel sprite art racer with powers.
 
 Play it live at **[drift.lucasian.tech](https://drift.lucasian.tech)**
 
-<img width="3183" height="1845" alt="image" src="https://github.com/user-attachments/assets/fe420314-a03b-4d9b-aa2b-67863f6c7495" />
+![Pixel Drift cover art: Pearl GT drifting around a coastal hairpin](public/branding/pixel-drift-cover.png)
 
+[Download the cover and icon](public/branding/README.md). Promotional artwork; gameplay screenshots below.
 
 | | |
 | --- | --- |
@@ -117,3 +118,6 @@ The game runs without the API however you just can't save lap times, see the boa
 
 AI was used to help implement the server, the accounts and
 leaderboard. The design of the game was entirely mine.
+
+The cover and icon are AI-generated promotional illustrations based on the
+game's Pearl GT and visual palette, not gameplay screenshots.
