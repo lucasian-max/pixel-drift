@@ -78,6 +78,13 @@ function readJsonl(filePath) {
       console.error(`[store] skipped corrupt JSONL line in ${filePath}: ${err.message}`);
     }
   }
+  if (raw.length > 0 && !raw.endsWith('\n')) {
+    try {
+      fs.appendFileSync(filePath, '\n');
+    } catch (err) {
+      console.error(`[store] could not terminate torn JSONL tail in ${filePath}: ${err.message}`);
+    }
+  }
   return records;
 }
 
