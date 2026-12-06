@@ -1,0 +1,19 @@
+# Caddy site block for self-hosting the Pixel Drift Admin Data Panel on node1.
+# Route DNS for admin-drift.lucasian.tech (Cloudflare -> node1) to this block,
+# or point a Cloudflare Tunnel hostname at http://127.0.0.1:5181 with
+# deploy/sprite-drift-admin.service.
+
+admin-drift.lucasian.tech {
+  encode zstd gzip
+
+  handle /api/* {
+    reverse_proxy 127.0.0.1:8790
+  }
+
+  handle {
+    root * /srv/pixel-drift/dist
+    header Cache-Control "no-store"
+    try_files {path} /dashboard.html
+    file_server
+  }
+}
