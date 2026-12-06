@@ -110,6 +110,13 @@ function isoDay(iso) {
   return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
 }
 
+function boundedText(value, maxLen) {
+  if (value == null) return null;
+  if (typeof value === 'string') return value.length > maxLen ? value.slice(0, maxLen) : value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value).slice(0, maxLen);
+  return `[${typeof value}]`;
+}
+
 export class StoreError extends Error {
   constructor(status, code, message) {
     super(message ?? code);
@@ -606,19 +613,21 @@ export class Store {
     proof = null,
     at = new Date().toISOString(),
   } = {}) {
+    const boundedSubmittedLayout = submittedLayout != null ? boundedText(submittedLayout, 64) : null;
+    const boundedUsername = user?.username ?? boundedText(typeof username === 'string' && username ? username : null, 64);
     const record = {
       at,
-      kind: String(kind ?? 'unknown'),
+      kind: boundedText(kind ?? 'unknown', 32) ?? 'unknown',
       enforced: Boolean(enforced),
       userId: user?.id ?? null,
-      username: user?.username ?? (typeof username === 'string' && username ? username : null),
-      map: typeof map === 'string' && map ? map : null,
-      layout: layout ?? null,
-      ...(submittedLayout != null ? { submittedLayout } : {}),
+      username: boundedUsername,
+      map: typeof map === 'string' && map ? boundedText(map, 64) : null,
+      layout: layout != null ? boundedText(layout, 64) : null,
+      ...(boundedSubmittedLayout !== null ? { submittedLayout: boundedSubmittedLayout } : {}),
       ms: Number.isFinite(ms) ? Math.round(ms) : null,
-      car: typeof car === 'string' && car ? car : null,
+      car: typeof car === 'string' && car ? boundedText(car, 64) : null,
       variant: Number.isInteger(variant) ? variant : null,
-      reason: String(reason ?? ''),
+      reason: boundedText(reason ?? '', 256) ?? '',
       ...(Number.isInteger(samples) ? { samples } : {}),
       ...(proof ? { proof } : {}),
     };
