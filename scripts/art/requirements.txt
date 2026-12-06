@@ -1,0 +1,6 @@
+fonttools==4.65.0
+numpy==2.2.6
+Pillow==12.3.0
+scipy==1.15.3
+skia-python==144.0.post2
+uharfbuzz==0.54.1
