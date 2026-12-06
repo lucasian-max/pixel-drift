@@ -124,6 +124,23 @@ function boundedText(value, maxLen) {
   return `[${typeof value}]`;
 }
 
+function parseTimeMs(value, endOfDay = false) {
+  if (typeof value !== 'string' || !value) return NaN;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return Date.parse(`${value}${endOfDay ? 'T23:59:59.999Z' : 'T00:00:00.000Z'}`);
+  }
+  return Date.parse(value);
+}
+
+function compareIsoTime(a, b, order) {
+  const ta = Date.parse(String(a ?? ''));
+  const tb = Date.parse(String(b ?? ''));
+  const diff = Number.isFinite(ta) && Number.isFinite(tb)
+    ? ta - tb
+    : String(a ?? '').localeCompare(String(b ?? ''));
+  return order === 'asc' ? diff : -diff;
+}
+
 export class StoreError extends Error {
   constructor(status, code, message) {
     super(message ?? code);
@@ -705,6 +722,8 @@ export class Store {
   } = {}) {
     const cappedLimit = clampInt(limit, 200, 1, 5000);
     const safeOffset = clampInt(offset, 0, 0, Number.MAX_SAFE_INTEGER);
+    const fromMs = from ? parseTimeMs(from, false) : NaN;
+    const toMs = to ? parseTimeMs(to, true) : NaN;
     const filtered = [];
     for (const l of this.db.laps) {
       if (map && l.map !== map) continue;
@@ -712,13 +731,15 @@ export class Store {
       if (car && l.car !== car) continue;
       if (layout === 'current' && !this.isCurrentLayout(l)) continue;
       if (layout && layout !== 'current' && this.recordLayout(l) !== layout) continue;
-      if (from && (!l.at || String(l.at) < from)) continue;
-      if (to && (!l.at || String(l.at) > to)) continue;
+      if (from || to) {
+        if (!l.at) continue;
+        const atMs = Date.parse(String(l.at));
+        if (from && (Number.isFinite(fromMs) && Number.isFinite(atMs) ? atMs < fromMs : String(l.at) < from)) continue;
+        if (to && (Number.isFinite(toMs) && Number.isFinite(atMs) ? atMs > toMs : String(l.at) > to)) continue;
+      }
       filtered.push(l);
     }
-    filtered.sort((a, b) => (order === 'asc'
-      ? String(a.at ?? '').localeCompare(String(b.at ?? ''))
-      : String(b.at ?? '').localeCompare(String(a.at ?? ''))));
+    filtered.sort((a, b) => compareIsoTime(a.at, b.at, order));
     const laps = filtered.slice(safeOffset, safeOffset + cappedLimit).map((l) => ({
       userId: l.userId,
       username: l.username,
@@ -751,19 +772,23 @@ export class Store {
   } = {}) {
     const cappedLimit = clampInt(limit, 200, 1, 5000);
     const safeOffset = clampInt(offset, 0, 0, Number.MAX_SAFE_INTEGER);
+    const fromMs = from ? parseTimeMs(from, false) : NaN;
+    const toMs = to ? parseTimeMs(to, true) : NaN;
     const filtered = [];
     for (const r of this.rejections) {
       if (kind && r.kind !== kind) continue;
       if (enforced !== null && r.enforced !== enforced) continue;
       if (map && r.map !== map) continue;
       if (username && r.username !== username) continue;
-      if (from && (!r.at || String(r.at) < from)) continue;
-      if (to && (!r.at || String(r.at) > to)) continue;
+      if (from || to) {
+        if (!r.at) continue;
+        const atMs = Date.parse(String(r.at));
+        if (from && (Number.isFinite(fromMs) && Number.isFinite(atMs) ? atMs < fromMs : String(r.at) < from)) continue;
+        if (to && (Number.isFinite(toMs) && Number.isFinite(atMs) ? atMs > toMs : String(r.at) > to)) continue;
+      }
       filtered.push(r);
     }
-    filtered.sort((a, b) => (order === 'asc'
-      ? String(a.at ?? '').localeCompare(String(b.at ?? ''))
-      : String(b.at ?? '').localeCompare(String(a.at ?? ''))));
+    filtered.sort((a, b) => compareIsoTime(a.at, b.at, order));
     return {
       total: filtered.length,
       offset: safeOffset,
