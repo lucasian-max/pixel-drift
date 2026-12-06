@@ -54,7 +54,10 @@ With this in place, pages on `https://drift.lucasian.tech` can call
 | POST   | `/api/admin/clear-map` | admin | `{map}` | `200 {removed, times}`, `403`, `401` |
 
 Both admin actions remove records only from the map's current layout.
-| GET    | `/api/admin/stats` | admin | — | `200` aggregate laps/players/maps/recent, `403`, `401` |
+| GET    | `/api/admin/stats` | admin | — | `200` aggregate laps/players/users/maps/cars/rejections/timeseries/liveRooms/recent, `403`, `401` |
+| GET    | `/api/admin/laps` | admin | query: `map`, `username`, `car`, `layout`, `from`, `to`, `limit`, `offset`, `order` | `200 {total, offset, limit, laps}` from uncapped `laps.jsonl`, `403`, `401` |
+| GET    | `/api/admin/rejections` | admin | query: `kind`, `enforced`, `map`, `username`, `from`, `to`, `limit`, `offset`, `order` | `200 {total, offset, limit, summary, rejections}` from `rejections.jsonl`, `403`, `401` |
+| GET    | `/api/admin/users` | admin | — | `200 {total, activeSessions, users}` sanitized accounts + activity, `403`, `401` |
 | POST   | `/api/runs` | cookie | gzip or plain JSONL recorder export (≤8 MB) | `200 {ok, episodes, bytes}`, `401`, `400`, `413` |
 | GET    | `/api/admin/runs` | admin | — | `200` upload totals/users/recent, `403`, `401` |
 
@@ -119,9 +122,12 @@ untagged recordings require this evidence for upload; a recording timestamp
 is not enough because a stale tab can still run the older layout. Successfully
 uploaded untagged recordings keep their local copy and are not retried.
 
-Every accepted submission is also appended to the lap history (capped at
-5000) for the data desk. The best entry keeps a downsampled trace for future
-replays.
+Every accepted submission is appended to the uncapped lap history
+(`server/data/laps.jsonl`, auto-migrated from legacy `db.json.laps`) for the
+admin panel and data desk. Rejected submissions (`anticheat`, `layout_mismatch`,
+enforced `botguard`, `turnstile`) and `botguard` shadow `would-reject` flags are
+appended to `server/data/rejections.jsonl`. The best entry keeps a downsampled
+trace for future replays.
 
 ### Input proof (`botguard`)
 

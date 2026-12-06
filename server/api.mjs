@@ -79,6 +79,9 @@ const KNOWN_PATHS = new Set([
   '/api/admin/clear-map',
   '/api/admin/feature',
   '/api/admin/stats',
+  '/api/admin/laps',
+  '/api/admin/rejections',
+  '/api/admin/users',
   '/api/admin/analytics',
   '/api/telemetry',
   '/api/runs',
@@ -306,18 +309,34 @@ async function handle(req, res, pathname, embed = false) {
     if (!user) return send(res, 401, { error: 'unauthorized' });
     const body = await readJsonBody(req, LAP_BODY_LIMIT_BYTES);
     const map = typeof body.map === 'string' ? body.map : DEFAULT_MAP;
+    const car = typeof body.car === 'string' && body.car.trim()
+      ? body.car.trim().slice(0, 32)
+      : null;
+    const variant = Number.isInteger(body.variant) && body.variant >= 0 && body.variant <= 9
+      ? body.variant
+      : null;
+    const samples = Array.isArray(body.trace) ? body.trace.length : null;
     const layout = store.layoutFor(map);
     const tracedLegacyLayout = map === 'alpine' ? frostbiteTraceLayout
       : map === 'sakura' ? sakuraTraceLayout
       : map === 'mesa' ? formerMesaTraceLayout : undefined;
     const submittedLayout = body.layout ?? tracedLegacyLayout?.(body.trace) ?? legacyLayoutId(map);
     if (layout !== undefined && submittedLayout !== layout) {
-      return send(res, 422, { error: 'layout_mismatch', reason: 'track layout changed · reload the game' });
+      const reason = 'track layout changed · reload the game';
+      store.recordRejection({
+        kind: 'layout_mismatch', enforced: true, user, map, layout,
+        submittedLayout, ms: body.ms, car, variant, reason, samples,
+      });
+      return send(res, 422, { error: 'layout_mismatch', reason });
     }
     // Validate the submitted lap against the circuit before it reaches the
     // board. Shortcuts, teleports and missing/edited traces are rejected.
     const verdict = validateLap(map, body.ms, body.trace);
     if (!verdict.ok) {
+      store.recordRejection({
+        kind: 'anticheat', enforced: true, user, map, layout,
+        ms: body.ms, car, variant, reason: verdict.reason, samples,
+      });
       console.log(`[anticheat] reject ${user.username} ${map} ${body.ms}ms: ${verdict.reason}`);
       return send(res, 422, { error: 'invalid_trace', reason: verdict.reason });
     }
@@ -337,18 +356,16 @@ async function handle(req, res, pathname, embed = false) {
     else if (!proof) botReason = 'input proof missing';
     else if (store.identicalLapCount(user.id, map, body.ms) >= 2) botReason = 'repeated lap time';
     if (botReason) {
+      store.recordRejection({
+        kind: 'botguard', enforced: guardOn, user, map, layout,
+        ms: body.ms, car, variant, reason: botReason, samples, proof,
+      });
       if (guardOn) {
         console.log(`[botguard] reject ${user.username} ${map} ${body.ms}ms: ${botReason}`);
         return send(res, 422, { error: 'suspected_bot', reason: botReason });
       }
       console.log(`[botguard] would-reject ${user.username} ${map} ${body.ms}ms: ${botReason}`);
     }
-    const car = typeof body.car === 'string' && body.car.trim()
-      ? body.car.trim().slice(0, 32)
-      : null;
-    const variant = Number.isInteger(body.variant) && body.variant >= 0 && body.variant <= 9
-      ? body.variant
-      : null;
     // the slide buys time off the lap clock: the server replays the drift
     // combo from the trace's slip samples and discounts it itself — a bonus
     // the client merely claims is worth nothing, the samples are the claim
@@ -423,7 +440,58 @@ async function handle(req, res, pathname, embed = false) {
     if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
     if (!user) return send(res, 401, { error: 'unauthorized' });
     if (!store.isAdmin(user)) return send(res, 403, { error: 'forbidden' });
-    return send(res, 200, store.stats(mapNames()));
+    const liveRoomList = [...rooms.rooms.values()].map((r) => rooms.summary(r));
+    const liveRooms = {
+      count: liveRoomList.length,
+      racers: liveRoomList.reduce((sum, r) => sum + r.racers.length, 0),
+      rooms: liveRoomList,
+    };
+    return send(res, 200, store.stats(mapNames(), { liveRooms }));
+  }
+
+  if (pathname === '/api/admin/laps') {
+    if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
+    if (!user) return send(res, 401, { error: 'unauthorized' });
+    if (!store.isAdmin(user)) return send(res, 403, { error: 'forbidden' });
+    const params = new URL(req.url, 'http://localhost').searchParams;
+    return send(res, 200, store.queryLaps({
+      map: params.get('map') || null,
+      username: params.get('username') || null,
+      car: params.get('car') || null,
+      layout: params.get('layout') || null,
+      from: params.get('from') || null,
+      to: params.get('to') || null,
+      limit: params.get('limit') ?? undefined,
+      offset: params.get('offset') ?? undefined,
+      order: params.get('order') === 'asc' ? 'asc' : 'desc',
+    }));
+  }
+
+  if (pathname === '/api/admin/rejections') {
+    if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
+    if (!user) return send(res, 401, { error: 'unauthorized' });
+    if (!store.isAdmin(user)) return send(res, 403, { error: 'forbidden' });
+    const params = new URL(req.url, 'http://localhost').searchParams;
+    const rawEnforced = params.get('enforced');
+    const enforced = rawEnforced === 'true' ? true : rawEnforced === 'false' ? false : null;
+    return send(res, 200, store.queryRejections({
+      kind: params.get('kind') || null,
+      enforced,
+      map: params.get('map') || null,
+      username: params.get('username') || null,
+      from: params.get('from') || null,
+      to: params.get('to') || null,
+      limit: params.get('limit') ?? undefined,
+      offset: params.get('offset') ?? undefined,
+      order: params.get('order') === 'asc' ? 'asc' : 'desc',
+    }));
+  }
+
+  if (pathname === '/api/admin/users') {
+    if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
+    if (!user) return send(res, 401, { error: 'unauthorized' });
+    if (!store.isAdmin(user)) return send(res, 403, { error: 'forbidden' });
+    return send(res, 200, store.listUsers());
   }
 
   if (pathname.startsWith('/api/admin/')) {
@@ -460,7 +528,11 @@ async function handle(req, res, pathname, embed = false) {
     if (turnstileSecret) {
       const human = await verifyTurnstile(body.turnstileToken);
       if (!human) {
-        console.log(`[turnstile] reject signup for ${body.username}: ${body.turnstileToken ? 'token failed' : 'no token'}`);
+        const reason = body.turnstileToken ? 'token failed' : 'no token';
+        store.recordRejection({
+          kind: 'turnstile', enforced: true, username: body.username, reason,
+        });
+        console.log(`[turnstile] reject signup for ${body.username}: ${reason}`);
         return send(res, 403, { error: 'human_check_failed' });
       }
     }

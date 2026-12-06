@@ -624,13 +624,15 @@ export function buildAdminAnalytics({
   }
 
   // Anti-cheat & integrity (reads PR #25's store.rejections or optional db fields)
-  const rawRejected = Array.isArray(store.rejections)
+  const rawRejected = Array.isArray(store.rejections) && store.rejections.length > 0
     ? store.rejections
-    : Array.isArray(store.db?.rejectedLaps)
+    : Array.isArray(store.db?.rejectedLaps) && store.db.rejectedLaps.length > 0
       ? store.db.rejectedLaps
-      : Array.isArray(store.db?.rejections)
+      : Array.isArray(store.db?.rejections) && store.db.rejections.length > 0
         ? store.db.rejections
-        : null;
+        : Array.isArray(store.rejections)
+          ? store.rejections
+          : null;
   const rejectedInRange = rawRejected
     ? rawRejected.filter((r) => sinceMs === 0 || parseIso(r.at) >= sinceMs)
     : [];
