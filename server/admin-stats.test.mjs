@@ -85,6 +85,17 @@ test('buildAdminAnalytics aggregates KPIs, trends, funnel, circuits, cars, playe
   assert.equal(out.integrity.rejectedInRange, 1);
   assert.equal(out.integrity.highOffTrackLaps.length, 1);
 
+  const out24h = buildAdminAnalytics({
+    store,
+    analytics,
+    mapNames: { coast: 'Saltmarsh Coast', alpine: 'Frostbite Pass' },
+    range: '24h',
+    layoutScope: 'current',
+    now: () => nowMs,
+  });
+  assert.equal(out24h.series.length, 24);
+  assert.equal(out24h.series.reduce((sum, b) => sum + b.visitors, 0), 2);
+
   store.close();
   analytics.close();
   delete process.env.SPRITE_ADMINS;

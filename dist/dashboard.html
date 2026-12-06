@@ -768,8 +768,11 @@ function renderTrendChart(series, metric) {
     ? `${coords[0].x.toFixed(1)},${padT + innerH} ${linePts} ${coords[coords.length - 1].x.toFixed(1)},${padT + innerH}`
     : '';
 
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => {
-    const val = Math.round(max * t);
+  const yTickVals = max <= 4
+    ? Array.from({ length: max + 1 }, (_, i) => i)
+    : [...new Set([0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(max * t)))];
+  const yTicks = yTickVals.map((val) => {
+    const t = max > 0 ? val / max : 0;
     const y = padT + innerH - t * innerH;
     return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(242,238,225,0.08)" />
       <text x="${padL - 8}" y="${y + 3}" text-anchor="end" fill="#6c7586" font-size="10" font-family="ui-monospace,monospace">${val}</text>`;

@@ -188,7 +188,9 @@ export function buildAdminAnalytics({
       // Distribute today's hourly counts into matching UTC hour slots
       for (const b of seriesMap.values()) {
         const h = Number(b.key.slice(11, 13));
-        b.pageviews = curTraffic.hourly[h] || 0;
+        const visits = curTraffic.hourly[h] || 0;
+        b.pageviews = visits;
+        b.visitors = visits;
       }
     }
   } else {
