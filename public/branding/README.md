@@ -1,8 +1,9 @@
 # Pixel Drift artwork
 
-Matching cover and icon featuring the cream Pearl GT, teal/magenta stripes,
-mint drift smoke, and the game's cream/coral pixel lettering. The car has no
-headlight assemblies, matching its current in-game design.
+Matching cover and icon featuring the cream Pearl GT's low wedge silhouette,
+gold wheels, black rear wing, teal/magenta stripes and side livery, mint drift
+smoke, and the game's cream/coral pixel lettering. The car has no headlight
+assemblies; the illustrations also omit amber front markers for a clean nose.
 
 | File | Size | Use |
 | --- | --- | --- |
@@ -21,8 +22,9 @@ them into the production build; the cover is not loaded during gameplay.
 ## Artwork provenance
 
 AI-generated promotional illustrations, created using this repository's title
-and Pearl GT screenshots as visual references, then revised to remove the
-headlights. These are not screenshots and do not introduce new game assets,
+and current Pearl GT screenshots as visual references, then refined for a
+more faithful car silhouette and a lamp-free nose. These are not screenshots
+and do not introduce new game assets,
 tracks, or vehicle geometry. The source PNGs above are the full-resolution
 artwork; the other sizes are derived exports. Future vehicle-design changes
 should also be reflected in this artwork.
