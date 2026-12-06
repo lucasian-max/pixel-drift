@@ -194,13 +194,16 @@ export class AnalyticsStore {
     });
 
     const { bucket, sets } = this._day(day);
+    let mutated = false;
     if (!sets.visitors.has(vid) && sets.visitors.size < MAX_VISITORS_PER_DAY) {
       sets.visitors.add(vid);
       bucket.visitors.push(vid);
+      mutated = true;
     }
     if (!sets.hourlyVisitors[hour].has(vid) && sets.hourlyVisitors[hour].size < MAX_VISITORS_PER_DAY) {
       sets.hourlyVisitors[hour].add(vid);
       bucket.hourlyVisitors[hour].push(vid);
+      mutated = true;
     }
 
     if (type === 'visit') {
@@ -219,6 +222,8 @@ export class AnalyticsStore {
       this._scheduleSave();
     } else if (type === 'room_join') {
       bucket.roomJoins++;
+      this._scheduleSave();
+    } else if (mutated) {
       this._scheduleSave();
     }
     return true;
@@ -260,7 +265,8 @@ export class AnalyticsStore {
       for (const [k, v] of Object.entries(d.maps)) maps[k] = (maps[k] || 0) + v;
       for (let h = 0; h < 24; h++) {
         const pv = d.hourly[h] || 0;
-        const vis = d.hourlyVisitors?.[h]?.length || 0;
+        const trackedVis = d.hourlyVisitors?.[h]?.length || 0;
+        const vis = trackedVis > 0 ? trackedVis : (pv > 0 ? Math.min(pv, d.visitors.length || pv) : 0);
         hourly[h] += pv;
         if (pv > 0 || vis > 0) {
           byHour[`${day}T${String(h).padStart(2, '0')}`] = { pageviews: pv, visitors: vis };
