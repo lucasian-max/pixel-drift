@@ -336,22 +336,26 @@ export class Store {
   // Atomic write: dump to a tmp file, then rename it over the real one.
   // Laps live in append-only laps.jsonl so db.json stays small.
   flush() {
-    if (this._lapsRewrite) {
+    if (this._lapsRewrite && !this._lapsFileReady) {
       this._rewriteLaps();
       this._dirty = true;
     }
-    if (!this._dirty) return;
-    this._dirty = false;
-    const { laps: _laps, ...rest } = this.db;
-    const snapshot = {
-      ...rest,
-      ...(this._lapsFileReady ? {} : { laps: this.db.laps }),
-      sessions: Object.fromEntries(this.sessions),
-    };
-    const json = JSON.stringify(snapshot, null, 2);
-    const tmp = `${this.dataPath}.tmp`;
-    fs.writeFileSync(tmp, json);
-    fs.renameSync(tmp, this.dataPath);
+    if (this._dirty) {
+      const { laps: _laps, ...rest } = this.db;
+      const snapshot = {
+        ...rest,
+        ...(this._lapsFileReady ? {} : { laps: this.db.laps }),
+        sessions: Object.fromEntries(this.sessions),
+      };
+      const json = JSON.stringify(snapshot, null, 2);
+      const tmp = `${this.dataPath}.tmp`;
+      fs.writeFileSync(tmp, json);
+      fs.renameSync(tmp, this.dataPath);
+      this._dirty = false;
+    }
+    if (this._lapsRewrite) {
+      this._rewriteLaps();
+    }
   }
 
   close() {
