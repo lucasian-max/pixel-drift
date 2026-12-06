@@ -549,7 +549,12 @@ export class Store {
       summary: summary ?? null, car, variant,
     };
     this.db.laps.push(lap);
-    this._persistNewLap(lap);
+    try {
+      this._persistNewLap(lap);
+    } catch (err) {
+      this.db.laps.pop();
+      throw err;
+    }
 
     const shortTrace = this._shortTrace(trace);
     const best = this.db.times
@@ -642,9 +647,9 @@ export class Store {
       ...(Number.isInteger(samples) ? { samples } : {}),
       ...(proof ? { proof } : {}),
     };
-    this.rejections.push(record);
     fs.mkdirSync(path.dirname(this.rejectionsPath), { recursive: true });
     appendJsonl(this.rejectionsPath, record);
+    this.rejections.push(record);
     return record;
   }
 
