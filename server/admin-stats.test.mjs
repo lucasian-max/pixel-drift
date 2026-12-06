@@ -85,6 +85,30 @@ test('buildAdminAnalytics aggregates KPIs, trends, funnel, circuits, cars, playe
   assert.equal(out.integrity.rejectedInRange, 1);
   assert.equal(out.integrity.highOffTrackLaps.length, 1);
 
+  // Reload in the same hour must not inflate hourly unique visitors, and
+  // a visit from 26h ago (yesterday, outside the 24h window) must not bleed in.
+  let clock = nowMs;
+  const analytics24 = new AnalyticsStore(path.join(dir, 'analytics24.json'), () => clock);
+  clock = nowMs - 26 * 3600_000;
+  analytics24.record({ type: 'visit', sid: 'old-vis-001' }, { ip: '1.1.1.9', ua: 'Mozilla/5.0' });
+  clock = nowMs;
+  analytics24.record({ type: 'visit', sid: 'same-vis-001' }, { ip: '1.1.1.1', ua: 'Mozilla/5.0' });
+  analytics24.record({ type: 'visit', sid: 'same-vis-001' }, { ip: '1.1.1.1', ua: 'Mozilla/5.0' });
+  analytics24.record({ type: 'visit', sid: 'other-vis-002' }, { ip: '1.1.1.2', ua: 'Mozilla/5.0' });
+
+  const out24h = buildAdminAnalytics({
+    store,
+    analytics: analytics24,
+    mapNames: { coast: 'Saltmarsh Coast', alpine: 'Frostbite Pass' },
+    range: '24h',
+    layoutScope: 'current',
+    now: () => nowMs,
+  });
+  assert.equal(out24h.series.length, 24);
+  assert.equal(out24h.series.reduce((sum, b) => sum + b.visitors, 0), 2);
+  assert.equal(out24h.series.reduce((sum, b) => sum + b.pageviews, 0), 3);
+  analytics24.close();
+
   store.close();
   analytics.close();
   delete process.env.SPRITE_ADMINS;
