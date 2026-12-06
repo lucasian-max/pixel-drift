@@ -24,6 +24,8 @@ import { formerMesaTraceLayout, frostbiteTraceLayout, sakuraTraceLayout } from '
 import { readProof, checkProof } from './botguard.mjs';
 import { driftDiscount } from './drift.mjs';
 import { saveRun, listRuns, RUN_UPLOAD_LIMIT } from './runs.mjs';
+import { AnalyticsStore } from './analytics.mjs';
+import { buildAdminAnalytics } from './admin-stats.mjs';
 
 const HOST = '127.0.0.1';
 /* The production service is 127.0.0.1:8790 with server/data; the env vars
@@ -77,12 +79,15 @@ const KNOWN_PATHS = new Set([
   '/api/admin/clear-map',
   '/api/admin/feature',
   '/api/admin/stats',
+  '/api/admin/analytics',
+  '/api/telemetry',
   '/api/runs',
   '/api/admin/runs',
 ]);
 
 const rooms = new Rooms();
 const store = new Store(path.join(dataDir, 'db.json'));
+const analytics = new AnalyticsStore(path.join(dataDir, 'analytics.json'));
 function send(res, status, body) {
   res.statusCode = status;
   res.setHeader('Cache-Control', 'no-store');
@@ -101,7 +106,7 @@ function send(res, status, body) {
  * same as the static mirror. The allowlist is env-extendable (CORS_ORIGINS,
  * comma-separated) so a new host is one restart away. */
 const CORS_ORIGINS = (process.env.CORS_ORIGINS
-  ?? 'https://html-classic.itch.zone,https://html.itch.zone,https://v6p9d9t4.ssl.hwcdn.net')
+  ?? 'https://html-classic.itch.zone,https://html.itch.zone,https://v6p9d9t4.ssl.hwcdn.net,https://admin-drift.lucasian.tech')
   .split(',').map((s) => s.trim()).filter(Boolean);
 const GAMEPIX_ORIGINS = (process.env.GAMEPIX_ORIGINS ?? '')
   .split(',').map((s) => s.trim()).filter((s) => /^https?:\/\/[^/]+$/.test(s));
@@ -378,6 +383,42 @@ async function handle(req, res, pathname, embed = false) {
     return send(res, 200, listRuns());
   }
 
+  if (pathname === '/api/telemetry') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
+    const ip = clientIp(req);
+    if (analytics.rateLimited(ip)) return send(res, 204);
+    try {
+      const body = await readJsonBody(req, 2048);
+      analytics.record(body, {
+        ip,
+        ua: req.headers['user-agent'] || '',
+        origin: req.headers.origin || '',
+        host: req.headers.host || '',
+      });
+    } catch {
+      /* ignore malformed telemetry */
+    }
+    return send(res, 204);
+  }
+
+  if (pathname === '/api/admin/analytics') {
+    if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
+    if (!user) return send(res, 401, { error: 'unauthorized' });
+    if (!store.isAdmin(user)) return send(res, 403, { error: 'forbidden' });
+    const url = new URL(req.url, 'http://localhost');
+    const range = url.searchParams.get('range') || '7d';
+    const layoutScope = url.searchParams.get('layout') || 'current';
+    return send(res, 200, buildAdminAnalytics({
+      store,
+      rooms,
+      analytics,
+      mapNames: mapNames(),
+      runs: listRuns(),
+      range,
+      layoutScope,
+    }));
+  }
+
   if (pathname === '/api/admin/stats') {
     if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
     if (!user) return send(res, 401, { error: 'unauthorized' });
@@ -488,7 +529,7 @@ server.on('upgrade', (req, socket, head) => {
   if (origin) {
     let host;
     try { host = new URL(origin).hostname; } catch { socket.destroy(); return; }
-    const local = ['localhost', '127.0.0.1', 'drift.lucasian.tech',
+    const local = ['localhost', '127.0.0.1', 'drift.lucasian.tech', 'admin-drift.lucasian.tech',
       'devdrift.lucasian.tech', 'drift.iammridul.me', 'iammridul.me'].includes(host);
     if (!local && !allowedEmbed(origin)) { socket.destroy(); return; }
   }
@@ -524,6 +565,7 @@ server.listen(PORT, HOST, () => {
 function shutdown() {
   console.log('[api] shutting down');
   store.close();
+  analytics.close();
   clearInterval(roomTick);
   clearInterval(heartbeat);
   for (const ws of wss.clients) ws.close(1001, 'server shutting down');
@@ -533,4 +575,4 @@ function shutdown() {
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
-process.on('exit', () => store.close());
+process.on('exit', () => { store.close(); analytics.close(); });
