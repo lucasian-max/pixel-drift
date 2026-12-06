@@ -30,6 +30,7 @@ import { installDevKit } from './devkit';
 import { assetPath } from './assets';
 import { createGamePixBridge, inviteRoomCode, type GamePixSdk } from './gamepix';
 import { chaseZoomOut } from './chaseCamera';
+import { startTelemetry, trackEvent } from './telemetry';
 
 const gamePixBuild = import.meta.env.MODE === 'gamepix';
 const sdk = gamePixBuild ? (window as Window & { GamePix?: GamePixSdk }).GamePix : undefined;
@@ -550,6 +551,7 @@ async function boot() {
   /* every map brings its own music — the vibe of the place it is — and the
      menu's house track covers a map that names none */
   const mapTrack = trackForMap(mapId)?.id ?? 'chibi-ninja';
+  startTelemetry(() => mapId);
   const wakeAudio = () => {
     sound.wake();
     /* the music only lives inside a race: leaving the map is silence, so the
@@ -581,6 +583,7 @@ async function boot() {
     car.steerAngle = 0;
     acc = 0;
     running = true;
+    trackEvent('race_start', mapId);
     gamePix?.start();
     /* the default view rides behind the car: start the lock already behind it, otherwise
        a look left over from the title or the studio angle swings in over the first second */
@@ -601,6 +604,7 @@ async function boot() {
   const joinRoom = (code: string, { map = mapId, invite = false, hostCar }: {
     map?: string; invite?: boolean; hostCar?: number;
   } = {}) => {
+    trackEvent('room_join', map);
     const url = new URL(location.href);
     url.searchParams.set('room', code.toUpperCase());
     url.searchParams.set('map', map);

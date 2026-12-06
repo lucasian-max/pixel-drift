@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 5180);
 const DIST = path.resolve(ROOT, process.env.DIST || 'dist');
+const INDEX = process.env.INDEX || 'index.html';
 const API = new URL(process.env.API || 'http://127.0.0.1:8790');
 
 const MIME = {
@@ -36,11 +37,12 @@ function serve(req, res, url) {
   if (!file.startsWith(DIST)) { res.writeHead(403); return res.end(); }
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     // unknown extensionless paths get the app shell; everything else is a real 404
-    if (path.extname(file) !== '' || !fs.existsSync(path.join(DIST, 'index.html'))) {
+    const fallback = path.join(DIST, INDEX);
+    if (path.extname(file) !== '' || !fs.existsSync(fallback)) {
       res.writeHead(404, { 'content-type': 'text/plain' });
       return res.end('not found');
     }
-    file = path.join(DIST, 'index.html');
+    file = fallback;
   }
   const ext = path.extname(file).toLowerCase();
   const headers = { 'content-type': MIME[ext] || 'application/octet-stream' };

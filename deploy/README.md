@@ -37,3 +37,26 @@ npx vite build --outDir /home/lucasian/tmp/pd-build --emptyOutDir
 PORT=5412 DIST=/home/lucasian/tmp/pd-build node deploy/serve.mjs
 # then headless-check all 5 maps on http://127.0.0.1:5412/
 ```
+
+## Self-hosting the Admin Data Panel (`admin-drift.lucasian.tech`)
+
+The Admin Data Panel (`public/dashboard.html`, copied to `dist/dashboard.html` on build)
+is served from the same `dist/` bundle and talks to the same `sprite-drift-api` on
+`127.0.0.1:8790`. Admin access is linked to the `lucasian` account via
+`SPRITE_ADMINS=lucasian` in `deploy/sprite-drift-api.service` (or `server/data/admins.json`).
+
+Two hosting options (pick whichever matches your ingress):
+
+1. **Caddy on `node1`** (recommended for the Cloudflare → `node1` setup):
+   add the site block in `deploy/admin-caddy.snippet`, point DNS for
+   `admin-drift.lucasian.tech` to `node1`, and reload Caddy.
+2. **Systemd + Cloudflare Tunnel** (`deploy/sprite-drift-admin.service`):
+   ```sh
+   cp deploy/sprite-drift-admin.service ~/.config/systemd/user/
+   cp deploy/sprite-drift-api.service ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now sprite-drift-admin.service
+   systemctl --user restart sprite-drift-api.service
+   ```
+   Then add a Cloudflare Tunnel public hostname `admin-drift.lucasian.tech` -> `http://127.0.0.1:5181`.
+
