@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { RULES } from './anticheat.mjs';
+import { LAP_GATE_RADIUS } from '../src/layout-cutover.mjs';
 import { circuitArc, DUNE_RUNNER_VARIANT, signedCircuitArc, TUNNEL_ARC_LIMIT, TUNNEL_RADIUS } from '../src/tunnel-limits.mjs';
 
 const TRACKS = JSON.parse(fs.readFileSync(new URL('./track-data.json', import.meta.url), 'utf8'));
@@ -111,7 +112,7 @@ export class Rooms {
   resetClient(room, c, clearBest = false) {
     Object.assign(c, grid(TRACKS[room.map], c.slot), {
       speed: 0, y: 0, u: 0, lap: 0, progress: 0, lastU: null, index: null,
-      dirty: false, offMs: 0, lastStateAt: null, lastBlinkAt: -Infinity,
+      dirty: false, offMs: 0, lastStateAt: null, lastBlinkAt: -Infinity, tunnelFinish: false,
       lapAt: Math.max(this.now(), room.startAt),
     });
     if (clearBest) c.bestLapMs = 0;
@@ -209,12 +210,15 @@ export class Rooms {
         c.offMs += Math.min(200, elapsed);
         if (p.distance > track.roadHalf + 12) c.dirty = true;
       }
+      c.tunnelFinish = false;
       if (c.lastU !== null) {
         let d = u - c.lastU;
         if (d < -0.5) d++; else if (d > 0.5) d--;
         // Signed progress prevents forward/backward jitter from building a lap.
         if (Math.abs(d) < 0.08 || tunnelProgress) c.progress += d;
         else c.dirty = true;
+        c.tunnelFinish = tunnelProgress && d > 0 && c.lastU > 0.8 && u < 0.2 &&
+          Math.hypot(x - track.start.x, z - track.start.z) <= LAP_GATE_RADIUS;
       }
       c.y = Number.isFinite(msg.y) ? Math.max(0, Math.min(50, msg.y)) : 0;
       Object.assign(c, { x, z, h, speed: Math.max(-80, Math.min(80, sp)),
@@ -227,13 +231,13 @@ export class Rooms {
     if (!room.startAt || now < room.startAt) reason = 'not_racing';
     else if (!Number.isFinite(ms) || ms < MIN_LAP_MS || ms > MAX_LAP_MS || ms > now - c.lapAt + 2000) reason = 'invalid_time';
     else if (c.offMs > 600 || c.dirty) reason = 'off_track';
-    else if (c.progress < 0.85 || c.progress > 1.6 || (c.u > 0.08 && c.u < 0.92)) reason = 'invalid_progress';
+    else if (c.progress < 0.85 || c.progress > 1.6 || (!c.tunnelFinish && c.u > 0.08 && c.u < 0.92)) reason = 'invalid_progress';
     if (!reason) {
       c.lap++;
       if (!c.bestLapMs || ms < c.bestLapMs) c.bestLapMs = ms;
       if (!room.best || ms < room.best.ms) room.best = { name: c.name, ms };
     }
-    c.progress = 0; c.dirty = false; c.offMs = 0; c.lapAt = Math.max(now, room.startAt);
+    c.progress = 0; c.dirty = false; c.offMs = 0; c.tunnelFinish = false; c.lapAt = Math.max(now, room.startAt);
     this.broadcast(room, { t: 'lap', id: c.id, name: c.name, ms,
       valid: !reason, reason, lap: c.lap, best: room.best, bestLap: c.bestLapMs });
     if (c.lap === LAPS && !reason) {

@@ -29,8 +29,9 @@ function lap(s, ms = 20000, t = DATA[s.room.map] ?? track, placement = null) {
   const pts = t.points.slice(0, -1);
   const at = pts.reduce((a, p, i) => Math.hypot(p[0] - t.start.x, p[1] - t.start.z) <
     Math.hypot(pts[a][0] - t.start.x, pts[a][1] - t.start.z) ? i : a, 0);
-  const samples = pts.length + 1 - (placement ? placement.to - placement.from - 1 : 0);
-  for (let i = 0; i <= pts.length; i++) {
+  const end = Math.max(pts.length, placement?.to ?? 0);
+  const samples = end + 1 - (placement ? placement.to - placement.from - 1 : 0);
+  for (let i = 0; i <= end; i++) {
     if (placement && i > placement.from && i < placement.to) continue;
     s.advance(ms / samples);
     const p = pts[(at + i) % pts.length];
@@ -288,6 +289,15 @@ test('only a marked Dune Runner Tunnel can skip the alpine switchback in a room'
     lap(s, 30000, DATA.alpine, { from: 97, to: 336, variant, event });
     assert.equal(s.c.lap, expectedLaps, JSON.stringify(s.ws.frames.at(-1)));
   }
+});
+
+test('a Tunnel finishing inside the gate can land beyond the normal room finish window', () => {
+  const s = setup('alpine');
+  start(s);
+  // A 39.9 m Tunnel lands 34.4 m from the finish, at 12.3% into the new lap.
+  lap(s, 30000, DATA.alpine, { from: 892, to: 1011, variant: 2, event: 'blink' });
+  assert.ok(s.c.u > 0.08 && s.c.u < 0.2, s.c.u);
+  assert.equal(s.ws.frames.at(-1).valid, true, JSON.stringify(s.ws.frames.at(-1)));
 });
 
 test('sustained corridor departure is rejected without needing a teleport', () => {
