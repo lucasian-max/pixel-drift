@@ -311,10 +311,12 @@ export const account = {
       const error = r.status === 403 ? 'admin only' : 'request failed';
       return { ok: false, error };
     }
-    this.times = matchesLayout(body.map, r.body?.layout) ? r.body?.times ?? [] : [];
-    // the board moved and this answer carries no line: a ghost from the row
-    // that just went away must not keep racing until the next refresh
-    this.ghost = null;
+    if (body.map === this.map) {
+      this.times = matchesLayout(body.map, r.body?.layout) ? r.body?.times ?? [] : [];
+      // the board moved and this answer carries no line: a ghost from the row
+      // that just went away must not keep racing until the next refresh
+      this.ghost = null;
+    }
     return { ok: true, removed: r.body?.removed };
   },
 

@@ -39,6 +39,51 @@ test('a saved lap immediately updates the active map ghost from the POST respons
   assert.equal(fetch.mock.callCount(), 1);
 });
 
+test('an admin mutation response only updates the board and ghost for its circuit', async (t) => {
+  globalThis.location = { hostname: 'localhost' };
+  t.after(() => { delete globalThis.location; });
+  const { account, clientLayouts } = await import('../src/account.ts');
+  const original = { ...account };
+  t.after(() => {
+    const { loading, ...state } = original;
+    Object.assign(account, state);
+  });
+  const alpineTimes = [{ rank: 1, username: 'alpine_driver', ms: 12000 }];
+  const alpineGhost = { username: 'alpine_driver', ms: 12000, trace: [[0, 0, 0], [0, 1, 200]] };
+  let finishDelete;
+  const deleted = new Promise((resolve) => { finishDelete = resolve; });
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    switch (path) {
+      case '/api/admin/delete-time':
+        assert.deepEqual(JSON.parse(options.body), { map: 'coast', username: 'driver' });
+        return deleted;
+      case '/api/me':
+        return Response.json({ user: { username: 'admin', role: 'admin' } });
+      case '/api/times?map=alpine':
+        return Response.json({ layout: clientLayouts.alpine, times: alpineTimes, ghost: alpineGhost });
+      case '/api/admin/clear-map':
+        assert.deepEqual(JSON.parse(options.body), { map: 'alpine' });
+        return Response.json({ layout: clientLayouts.alpine, times: [], removed: 1 });
+      default:
+        assert.fail(`unexpected request: ${path}`);
+    }
+  });
+  account.map = 'coast';
+  const pending = account.adminDeleteTime('coast', 'driver');
+  await account.refresh('alpine');
+  finishDelete(Response.json({
+    layout: clientLayouts.coast, times: [{ rank: 1, username: 'coast_driver', ms: 13000 }], removed: 1,
+  }));
+  assert.deepEqual(await pending, { ok: true, removed: 1 });
+  assert.equal(account.map, 'alpine');
+  assert.deepEqual(account.times, alpineTimes);
+  assert.deepEqual(account.ghost, alpineGhost);
+
+  assert.deepEqual(await account.adminClearMap('alpine'), { ok: true, removed: 1 });
+  assert.deepEqual(account.times, []);
+  assert.equal(account.ghost, null);
+});
+
 test('a different record car replaces and disposes the ghost body and power rig', (t) => {
   globalThis.document = { createElement: () => ({
     getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} }),
