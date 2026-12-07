@@ -39,7 +39,7 @@ function dustTexture(size = 32): THREE.CanvasTexture {
 
 export interface WormAimRing {
   group: THREE.Group;
-  /** radius of the placement disc, metres (14 by design) */
+  /** radius of the placement disc, metres */
   readonly radius: number;
   /** move the disc under the car; heading only steers the forward chevrons */
   place(x: number, z: number, heading: number): void;
@@ -54,7 +54,7 @@ export interface WormAimRing {
  * `mesh.material.opacity` never animates on its own: main owns the in/out fade, so the
  * ring is perfectly steady (no flicker) while the mouse moves.
  */
-export function createWormAimRing(radius = 22): WormAimRing {
+export function createWormAimRing(radius: number): WormAimRing {
   const group = new THREE.Group();
   group.name = 'wormAim';
   group.visible = false;
@@ -317,4 +317,3 @@ export function buildPowerFx(parent: THREE.Object3D, color: number): PowerFxRig 
 
   return { ring, ringMat, arrival, arrivalMat, light, boltMat, bolts, boltSegs, orbMat, orbs, orbMeshes };
 }
-

@@ -4,6 +4,7 @@ import { CAR_POWERS, type CarPower } from './powers';
 import { CAR_OFFROAD, CAR_STATS } from './carStats';
 import type { World } from './world';
 import { buildPowerFx, DUST, writeBolts } from './wormFx';
+import { TUNNEL_RADIUS } from './tunnel-limits.mjs';
 
 const WHEELBASE = 1.75;
 const MAX_STEER = 0.64;
@@ -134,7 +135,7 @@ export class Car {
     const p = this.power;
     let dx = x - this.x, dz = z - this.z;
     const d = Math.hypot(dx, dz);
-    const r = p.blink ?? 22;
+    const r = p.blink ?? TUNNEL_RADIUS;
     if (d > r) { dx *= r / d; dz *= r / d; }
     const ox = this.x, oz = this.z;
     this.aiming = false;

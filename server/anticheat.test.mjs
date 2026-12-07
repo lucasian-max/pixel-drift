@@ -905,6 +905,38 @@ test('an alpine switchback cut taken with a placement fails', () => {
   assert.equal(v.reason, 'incomplete circuit');
 });
 
+test('Dune Runner can tunnel across a long alpine switchback', () => {
+  const lap = alpineLap({ from: 45, to: 122, by: 'mark' });
+  const blink = lap.trace.findIndex((p) => p.e === 'blink');
+  const a = lap.trace[blink - 1];
+  const b = lap.trace[blink];
+  const jump = Math.hypot(b.x - a.x, b.z - a.z);
+  assert.ok(jump > 23, `expected a placement beyond the old radius, got ${jump} m`);
+  const v = validateLap('alpine', lap.ms, lap.trace, 2);
+  assert.equal(v.ok, true, v.reason);
+  assert.equal(v.summary.blinks, 1);
+});
+
+test('the same Dune Runner skip needs an instantaneous mark and the right car', () => {
+  const lap = alpineLap({ from: 45, to: 122, by: 'mark' });
+  const blink = lap.trace.findIndex((p) => p.e === 'blink');
+  assert.equal(validateLap('alpine', lap.ms, lap.trace, 1).reason, 'blink jump too far');
+  lap.trace[blink].t += SAMPLE_MS / 2;
+  assert.equal(validateLap('alpine', lap.ms, lap.trace, 2).reason, 'blink jump too far');
+  lap.trace[blink].t -= SAMPLE_MS / 2;
+  delete lap.trace[blink].e;
+  const v = validateLap('alpine', lap.ms, lap.trace, 2);
+  assert.equal(v.ok, false);
+  assert.equal(v.reason, 'impossible speed');
+});
+
+test('a Tunnel trace stamps an exact departure when the car has not moved since the last sample', () => {
+  const trace = [{ x: 0, z: 0, t: 200 }];
+  appendTunnelBlink(trace, { x: 0, z: 0, t: 300 }, { x: 40, z: 0, t: 300 });
+  assert.deepEqual(trace, [{ x: 0, z: 0, t: 200 }, { x: 0, z: 0, t: 300 },
+    { x: 40, z: 0, t: 300, e: 'blink' }]);
+});
+
 /* Submissions captured from real validator runs, replayed byte-for-byte. These
    fixtures carry no RULES constants, so a rule change that flips a verdict fails
    here instead of quietly agreeing with itself. */

@@ -2,8 +2,12 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { RULES } from './anticheat.mjs';
+import { circuitArc, DUNE_RUNNER_VARIANT, signedCircuitArc, TUNNEL_ARC_LIMIT, TUNNEL_RADIUS } from '../src/tunnel-limits.mjs';
 
 const TRACKS = JSON.parse(fs.readFileSync(new URL('./track-data.json', import.meta.url), 'utf8'));
+const TRACK_ARCS = Object.fromEntries(Object.entries(TRACKS).map(([id, { points }]) => [
+  id, circuitArc(points.length - 1, (i, j) => Math.hypot(points[j][0] - points[i][0], points[j][1] - points[i][1])),
+]));
 export const ROOM_CODE_RE = /^[A-HJ-NP-Z2-9]{4}$/;
 export const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 // two seats: a room is a head-to-head, and the grid puts those two side by side
@@ -184,13 +188,19 @@ export class Rooms {
       if (!room.startAt || now < room.startAt || room.finished) return;
       const elapsed = c.lastStateAt === null ? TICK_MS : Math.max(1, now - c.lastStateAt);
       const jump = Math.hypot(x - c.x, z - c.z);
+      let tunnel = false;
       if (msg.e === 'blink') {
+        const radius = c.variant === DUNE_RUNNER_VARIANT ? TUNNEL_RADIUS : RULES.BLINK_MAX;
         if (now - c.lastBlinkAt < RULES.WORMHOLE_COOLDOWN * 1000 ||
-            jump > RULES.BLINK_MAX + RULES.PUSH_SLACK + RULES.ROLL_LIMIT) c.dirty = true;
+            jump > radius + RULES.PUSH_SLACK + RULES.ROLL_LIMIT) c.dirty = true;
+        else tunnel = c.variant === DUNE_RUNNER_VARIANT;
         c.lastBlinkAt = now;
       } else if (c.lastStateAt !== null && jump > 12 && jump / (elapsed / 1000) > RULES.MAX_SPEED * 3) c.dirty = true;
       const track = TRACKS[room.map];
-      const p = nearest(track, x, z, c.index);
+      const landing = tunnel ? nearest(track, x, z) : null;
+      const tunnelProgress = landing && c.index !== null &&
+        Math.abs(signedCircuitArc(TRACK_ARCS[room.map], c.index, landing.i)) <= TUNNEL_ARC_LIMIT;
+      const p = tunnelProgress ? landing : nearest(track, x, z, c.index);
       c.index = p.i;
       const n = track.points.length - 1;
       const start = nearest(track, track.start.x, track.start.z).i;
@@ -203,7 +213,7 @@ export class Rooms {
         let d = u - c.lastU;
         if (d < -0.5) d++; else if (d > 0.5) d--;
         // Signed progress prevents forward/backward jitter from building a lap.
-        if (Math.abs(d) < 0.08) c.progress += d;
+        if (Math.abs(d) < 0.08 || tunnelProgress) c.progress += d;
         else c.dirty = true;
       }
       c.y = Number.isFinite(msg.y) ? Math.max(0, Math.min(50, msg.y)) : 0;

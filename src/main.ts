@@ -23,6 +23,8 @@ import { isRoomCode, makeRoomCode, readRoomInvite, roomInviteUrl } from './roomC
 import type { LapTracePoint } from './account';
 import { appendLapTracePoint, appendTunnelBlink, recordLapSample } from './lapTrace';
 import { MAX_LAP_TIME_MS } from './lap-limits.mjs';
+import { LAP_GATE_RADIUS } from './layout-cutover.mjs';
+import { circuitArc, signedCircuitArc, TUNNEL_ARC_LIMIT, TUNNEL_RADIUS } from './tunnel-limits.mjs';
 import { GhostReplay } from './ghost';
 import { traceDriftCombo, driftBonusMs } from './drift';
 import { Recorder } from './recorder';
@@ -391,7 +393,7 @@ async function boot() {
   const entryCar = Number(hostCar ?? params.get('car') ?? defaultCar);
   car.setVariant(Number.isFinite(entryCar) ? entryCar : 0);
   scene.add(car.group);
-  const aimUI = createWormAimRing(CAR_POWERS.find((p) => p.blink)?.blink ?? 22);
+  const aimUI = createWormAimRing(TUNNEL_RADIUS);
   scene.add(aimUI.group);
   const aimRay = new THREE.Raycaster();
   const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -406,7 +408,7 @@ async function boot() {
   };
   /** the aimed point, clamped to the power's blink radius around the car */
   const clampedAim = () => {
-    const r = car.power.blink ?? 22;
+    const r = car.power.blink ?? TUNNEL_RADIUS;
     const dx = aimPoint.x - car.x, dz = aimPoint.z - car.z;
     const d = Math.hypot(dx, dz);
     if (d <= r || d === 0) return { x: aimPoint.x, z: aimPoint.z };
@@ -1142,6 +1144,7 @@ async function boot() {
     }
   });
 
+  let tunnelLanded = false;
   /** confirm an aimed TUNNEL placement and stamp the lap trace */
   const placeWormhole = () => {
     if (!car.aiming) return;
@@ -1151,6 +1154,7 @@ async function boot() {
       t: Math.round(lapTime * 1000),
     };
     if (car.confirmAim(world, a.x, a.z)) {
+      tunnelLanded = true;
       net.markBlink();
       sound.powerLand();   // the snap, once the placement is committed
       recorder.markPower();
@@ -1220,6 +1224,8 @@ async function boot() {
     m.opacity = 0.6;
   };
   const track = world.track;
+  const trackArc = circuitArc(track.length, (i, j) =>
+    Math.hypot(track[j].x - track[i].x, track[j].z - track[i].z));
   let nearest = 0, progress = 0, lapTime = 0, started = false;
   let prevU = 0;
   const bestKey = localBestKey(mapId, clientLayouts[mapId]);
@@ -1284,6 +1290,7 @@ async function boot() {
 
   const resetRaceLocal = () => {
     car.reset(world);
+    tunnelLanded = false;
     if (roomParam) {
       const p = gridPoint(world.start, mySlot);
       car.place(p.x, p.z, world.start.heading);
@@ -1605,7 +1612,11 @@ async function boot() {
     }
 
     if (!account.user || account.user.role !== 'admin') adminPanel = false;
-    const idx = nearestIndexNear(car.x, car.z, nearest);
+    const landed = tunnelLanded;
+    tunnelLanded = false;
+    const landingIdx = landed ? nearestIndex(car.x, car.z) : nearest;
+    const tunnelProgress = landed && Math.abs(signedCircuitArc(trackArc, nearest, landingIdx)) <= TUNNEL_ARC_LIMIT;
+    const idx = tunnelProgress ? landingIdx : nearestIndexNear(car.x, car.z, nearest);
     const np = track[idx];
     const trackDist = Math.hypot(car.x - np.x, car.z - np.z);
     car.onKerb = car.onRoad && trackDist > world.roadHalf - 1.0;
@@ -1616,17 +1627,15 @@ async function boot() {
     let dIdx = idx - nearest;
     if (dIdx > track.length / 2) dIdx -= track.length;
     if (dIdx < -(track.length / 2)) dIdx += track.length;
-    // an index jump whose shortest way round exceeds the search window
-    // (nearestIndexNear's +-60) is a discontinuity: the wrap would only guess
-    // its sign, and a backwards cut across the circuit would book as forward
-    // travel. Continuous motion keeps the signed bookkeeping; a discontinuity
-    // books nothing and can never complete a lap on its own frame
-    const continuous = Math.abs(dIdx) <= 60;
+    // Only a bounded Tunnel placement can book progress beyond the rolling
+    // search window. The signed delta still subtracts backwards placements.
+    const continuous = Math.abs(dIdx) <= 60 || tunnelProgress;
     if (continuous) progress += dIdx / track.length;
     // a lap is one full forward circuit: the server always rejected a
     // backwards-placement "lap", and now the client does not hand it a PB,
     // the lap bar or the lifetime stats either
-    const crossed = continuous && started && prevU > 0.8 && u < 0.2 && progress > 0.85;
+    const crossed = continuous && started && prevU > 0.8 && u < 0.2 && progress > 0.85 &&
+      (!landed || Math.hypot(car.x - world.start.x, car.z - world.start.z) <= LAP_GATE_RADIUS);
     prevU = u;
     nearest = idx;
     car.trackIndex = idx;
@@ -1645,6 +1654,10 @@ async function boot() {
       recordLapSample(lapTrace, Math.round(lapTime * 1000), car.x, car.z, car.heading, car.slip);
     }
 
+    net.update(dt, {
+      x: car.x, z: car.z, heading: car.heading, speed: car.speed, u, lap: laps,
+      variant: car.variant, groundY: car.groundY,
+    });
     if (crossed && !finished && countdown <= 0 && running) {
       const ms = Math.round(lapTime * 1000);
       appendLapTracePoint(lapTrace, { x: car.x, z: car.z, t: ms, h: car.heading, s: +car.slip.toFixed(2) });
@@ -1698,10 +1711,6 @@ async function boot() {
       try { localStorage.setItem(STATS_KEY, JSON.stringify({ laps: statsLaps, ms: statsMs, cars: carLaps })); }
       catch { /* private mode */ }
     }
-    net.update(dt, {
-      x: car.x, z: car.z, heading: car.heading, speed: car.speed, u, lap: laps,
-      variant: car.variant, groundY: car.groundY,
-    });
     world.update(running && !overview && !garage ? car : undefined);
 
     dustTimer -= dt;

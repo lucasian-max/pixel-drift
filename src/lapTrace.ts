@@ -32,6 +32,8 @@ export function appendTunnelBlink(trace: LapTracePoint[], departure: LapTracePoi
   if (departure.t > MAX_LAP_TIME_MS) return;
   const last = trace[trace.length - 1];
   const blink = { ...landing, e: 'blink' } as const;
-  if (!last || last.x !== departure.x || last.z !== departure.z) appendTracePoints(trace, departure, blink);
+  if (!last || last.x !== departure.x || last.z !== departure.z || last.t !== departure.t) {
+    appendTracePoints(trace, departure, blink);
+  }
   else appendTracePoints(trace, blink);
 }

@@ -483,7 +483,10 @@ export class Net {
     try { this.ws.send(JSON.stringify({ t: 'start' })); } catch { /* dropped */ }
   }
 
-  markBlink() { this.blink = true; }
+  markBlink() {
+    this.blink = true;
+    this.sendIn = 0;
+  }
 
   sendLap(ms: number, lap: number, clean: boolean) {
     if (!this.connected || !this.ws) return;

@@ -316,7 +316,10 @@ async function handle(req, res, pathname, embed = false) {
     }
     // Validate the submitted lap against the circuit before it reaches the
     // board. Shortcuts, teleports and missing/edited traces are rejected.
-    const verdict = validateLap(map, body.ms, body.trace);
+    const variant = Number.isInteger(body.variant) && body.variant >= 0 && body.variant <= 9
+      ? body.variant
+      : null;
+    const verdict = validateLap(map, body.ms, body.trace, variant);
     if (!verdict.ok) {
       console.log(`[anticheat] reject ${user.username} ${map} ${body.ms}ms: ${verdict.reason}`);
       return send(res, 422, { error: 'invalid_trace', reason: verdict.reason });
@@ -345,9 +348,6 @@ async function handle(req, res, pathname, embed = false) {
     }
     const car = typeof body.car === 'string' && body.car.trim()
       ? body.car.trim().slice(0, 32)
-      : null;
-    const variant = Number.isInteger(body.variant) && body.variant >= 0 && body.variant <= 9
-      ? body.variant
       : null;
     // the slide buys time off the lap clock: the server replays the drift
     // combo from the trace's slip samples and discounts it itself — a bonus

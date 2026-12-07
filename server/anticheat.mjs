@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { layoutId } from '../src/layout-id.mjs';
 import { MAX_LAP_TRACE_POINTS } from '../src/lap-limits.mjs';
 import { LAP_GATE_RADIUS } from '../src/layout-cutover.mjs';
+import { circuitArc, DUNE_RUNNER_VARIANT, signedCircuitArc, TUNNEL_ARC_LIMIT, TUNNEL_RADIUS } from '../src/tunnel-limits.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TRACK_FILE = path.join(here, 'track-data.json');
@@ -46,13 +47,13 @@ const SPEED_HEADROOM = 1.5;  // slip, shoves and sampling jitter
 // per-segment cap: fastest legitimate rolling speed with any margin
 const MAX_SPEED = HARD_TOP * POWER_TOP_MULT * SPEED_HEADROOM; // 72 units/s
 
-const BLINK_MAX = 22;        // metres, TUNNEL placement radius (powers.ts)
+const BLINK_MAX = 22;        // legacy limit for traces without Dune Runner
 // the fastest legal cadence is DUNE RUNNER's 8 s cooldown x the 0.90 power
 // stat (powers.ts x carStats.ts) = 7.2 s between placements; the floor sits
 // just under it because the check reads the sample *before* each mark, up to
 // one sampling period earlier than the placement itself
 const WORMHOLE_COOLDOWN = 7;
-// the client clamps a placement to BLINK_MAX and then lets collide() nudge the
+// the client clamps a placement to its radius and then lets collide() nudge the
 // car out of any barrier it landed against; a push-out may cross the promise
 // by a hair before the client walks it back onto the circle — one metre of
 // documented slack absorbs that without rent-a-gap behaviour for forgers
@@ -89,16 +90,17 @@ function bbox(points) {
   return { minX, maxX, minZ, maxZ, w: maxX - minX, h: maxZ - minZ };
 }
 
-/** distance from (x,z) to the nearest centreline point */
-function nearestDist(track, x, z) {
+function nearestPoint(track, x, z) {
   let best = Infinity;
-  for (const p of track.points) {
+  let index = 0;
+  for (let i = 0; i < track.points.length - 1; i++) {
+    const p = track.points[i];
     const dx = p[0] - x, dz = p[1] - z;
     const d = dx * dx + dz * dz;
-    if (d < best) best = d;
+    if (d < best) { best = d; index = i; }
     if (best === 0) break;
   }
-  return Math.sqrt(best);
+  return { index, distance: Math.sqrt(best) };
 }
 
 function prepare(raw) {
@@ -106,6 +108,8 @@ function prepare(raw) {
   for (const [id, t] of Object.entries(raw)) {
     const points = t.points;
     const box = bbox(points);
+    const arc = circuitArc(points.length - 1, (i, j) =>
+      Math.hypot(points[j][0] - points[i][0], points[j][1] - points[i][1]));
     let length = 0;
     for (let i = 1; i < points.length; i++) {
       length += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
@@ -116,6 +120,7 @@ function prepare(raw) {
       roadHalf: t.roadHalf,
       start: t.start,
       points,
+      arc,
       layout: layoutId(t.roadHalf, t.start, points),
       box,
       // measured from the polyline, never trusted from the data file
@@ -165,7 +170,7 @@ function fail(reason) {
   return { ok: false, reason };
 }
 
-export function validateLap(mapId, ms, trace) {
+export function validateLap(mapId, ms, trace, variant) {
   const track = tracks()[mapId];
   if (!track) return fail('unknown circuit');
   if (!Array.isArray(trace)) return fail('missing lap trace');
@@ -175,6 +180,7 @@ export function validateLap(mapId, ms, trace) {
   // enough samples to describe a lap (short synthetic laps get some slack)
   const minSamples = ms < 5000 ? 5 : ms < 15000 ? 10 : 16;
   if (trace.length < minSamples) return fail('lap trace too short');
+  const duneRunner = variant === DUNE_RUNNER_VARIANT;
   let prev = null;
   let marks = 0;
   for (const p of trace) {
@@ -203,7 +209,7 @@ export function validateLap(mapId, ms, trace) {
     return fail('lap does not start and finish at the line');
   }
   // A mark is WORMHOLE's aimed placement frame: the car lands anywhere in
-  // BLINK_MAX of the previous sample, any direction, then keeps rolling. The
+  // its allowed radius of the previous sample, any direction, then keeps rolling. The
   // frame is the whole event, so its displacement is the jump and the radius
   // is the only length it may carry; the segment that leaves the mark is
   // rolling again.
@@ -214,6 +220,9 @@ export function validateLap(mapId, ms, trace) {
   let covered = 0;     // trace clock the samples span
   let still = 0;       // consecutive samples within SAME_POINT of the last
   let lastBlinkAt = -Infinity;
+  let tunnelSkip = 0;
+  const tunnelPassed = new Set();
+  const corridor = track.roadHalf + PASSED_SLACK;
   // "barely moves" is measured against what a lap of *this* circuit has to
   // advance per 200 ms sample: a tight technical circuit crawls through its
   // corners at a couple of metres per sample, and an absolute threshold would
@@ -223,11 +232,14 @@ export function validateLap(mapId, ms, trace) {
   const expectedStep = track.length / Math.max(1, ms / 200);
   const stuckStep = Math.min(SAME_POINT, expectedStep * 0.2);
   const route = [];
+  let lastNearest;
   for (let i = 0; i < trace.length; i++) {
     const p = trace[i];
     route.push(p);
-    const off = nearestDist(track, p.x, p.z);
-    if (off > maxOff) maxOff = off;
+    const before = lastNearest;
+    const landing = nearestPoint(track, p.x, p.z);
+    lastNearest = landing;
+    if (landing.distance > maxOff) maxOff = landing.distance;
     if (i === 0) continue;
 
     const a = trace[i - 1];
@@ -246,10 +258,26 @@ export function validateLap(mapId, ms, trace) {
       if (a.e === 'blink') return fail('blink marks doubled');
       if (a.t - lastBlinkAt < WORMHOLE_COOLDOWN * 1000) return fail('blink marks too frequent');
       lastBlinkAt = a.t;
-      if (d > BLINK_MAX + PUSH_SLACK) return fail('blink jump too far');
+      const aimed = duneRunner && p.t === a.t;
+      if (d > (aimed ? TUNNEL_RADIUS : BLINK_MAX) + PUSH_SLACK) return fail('blink jump too far');
+      if (aimed) {
+        const arc = signedCircuitArc(track.arc, before.index, landing.index);
+        // A Tunnel can skip a bend, but only the bounded forward stretch
+        // between the two on-course endpoints gets coverage credit.
+        if (arc > 0 && arc <= TUNNEL_ARC_LIMIT && before.distance <= corridor && landing.distance <= corridor) {
+          const n = track.points.length - 1;
+          for (let j = before.index; j !== landing.index; j = (j + 1) % n) tunnelPassed.add(j);
+          tunnelSkip += arc;
+        } else {
+          tunnelSkip += d;
+        }
+      } else if (duneRunner) {
+        tunnelSkip += BLINK_MAX;
+      }
       continue;
     }
     if (a.e === 'blink') {
+      if (duneRunner && d > Math.max(ROLL_LIMIT, dt * MAX_SPEED + PUSH_SLACK)) return fail('impossible speed');
       // the car landed somewhere inside the disc and kept rolling, so the span
       // from the landing point to this sample is real travel and counts: the
       // placement only ever removes the jump itself. It credits at most one
@@ -259,6 +287,9 @@ export function validateLap(mapId, ms, trace) {
     }
 
     length += d;
+    if (duneRunner && dt <= 0.02 && d > PUSH_SLACK + MAX_SPEED * Math.max(0, dt)) {
+      return fail('impossible speed');
+    }
     if (dt > 0.02) {
       const v = d / dt;
       if (v > maxSpeed) maxSpeed = v;
@@ -289,11 +320,9 @@ export function validateLap(mapId, ms, trace) {
   }
   if (stalls > MAX_STALLS) return fail('lap trace stalls');
 
-  // a placement removes its own length from the rolled route by design, so the
-  // ratio is applied to what the car could still have rolled: each mark may
-  // legally skip up to the radius, and the cooldown check above already caps
-  // how many marks a lap can carry
-  const skip = marks * BLINK_MAX;
+  // Apply the length floor to what the car could still have rolled after the
+  // placements. The cooldown caps how many a lap can carry.
+  const skip = duneRunner ? tunnelSkip : marks * BLINK_MAX;
   if (length < track.length * MIN_LENGTH_RATIO - skip) return fail('route too short');
   if (length > track.length * MAX_LENGTH_RATIO) return fail('route too long');
 
@@ -313,15 +342,15 @@ export function validateLap(mapId, ms, trace) {
   // can be cut between two of its branches while every sample still sits near
   // some part of the road, so distance-to-track never sees the cut and only the
   // route-length floor notices it. Counting the centreline points the lap never
-  // came near sees the cut for what it is, whichever way it was crossed: driven
-  // across the grass or placed across with a mark.
-  const corridor = track.roadHalf + PASSED_SLACK;
+  // came near sees the cut for what it is. Only the forward stretch credited
+  // to a Dune Runner Tunnel is exempt.
   const reach = corridor * corridor;
   let passed = 0;
   let counted = 0;
   for (let i = 0; i < track.points.length; i += 2) {
     const c = track.points[i];
     counted++;
+    if (tunnelPassed.has(i)) { passed++; continue; }
     for (const p of route) {
       const dx = p.x - c[0], dz = p.z - c[1];
       if (dx * dx + dz * dz <= reach) { passed++; break; }

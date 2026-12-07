@@ -25,14 +25,17 @@ function start(s) {
   s.rooms.message(s.room, s.c, { t: 'start' });
   s.advance(3600);
 }
-function lap(s, ms = 20000, t = DATA[s.room.map] ?? track) {
+function lap(s, ms = 20000, t = DATA[s.room.map] ?? track, placement = null) {
   const pts = t.points.slice(0, -1);
   const at = pts.reduce((a, p, i) => Math.hypot(p[0] - t.start.x, p[1] - t.start.z) <
     Math.hypot(pts[a][0] - t.start.x, pts[a][1] - t.start.z) ? i : a, 0);
+  const samples = pts.length + 1 - (placement ? placement.to - placement.from - 1 : 0);
   for (let i = 0; i <= pts.length; i++) {
-    s.advance(ms / (pts.length + 1));
+    if (placement && i > placement.from && i < placement.to) continue;
+    s.advance(ms / samples);
     const p = pts[(at + i) % pts.length];
-    s.rooms.message(s.room, s.c, { t: 'state', x: p[0], z: p[1], h: 0, sp: 25, u: 900, lap: 999 });
+    s.rooms.message(s.room, s.c, { t: 'state', x: p[0], z: p[1], h: 0, sp: 25, u: 900, lap: 999,
+      variant: placement?.variant, e: i === placement?.to ? placement.event : undefined });
   }
   s.rooms.message(s.room, s.c, { t: 'lap', ms, lap: 999 });
 }
@@ -275,6 +278,16 @@ test('wormhole-sized placement is allowed once; repeated placements dirty the la
   s.advance(50);
   s.rooms.message(s.room, s.c, { ...state, e: 'blink' });
   assert.equal(s.c.dirty, true);
+});
+
+test('only a marked Dune Runner Tunnel can skip the alpine switchback in a room', () => {
+  for (const [variant, event, expectedLaps] of [[2, 'blink', 1], [2, undefined, 0], [1, 'blink', 0]]) {
+    const s = setup('alpine');
+    start(s);
+    // About 77 m of road between these points, but under 40 m across the bend.
+    lap(s, 30000, DATA.alpine, { from: 97, to: 336, variant, event });
+    assert.equal(s.c.lap, expectedLaps, JSON.stringify(s.ws.frames.at(-1)));
+  }
 });
 
 test('sustained corridor departure is rejected without needing a teleport', () => {

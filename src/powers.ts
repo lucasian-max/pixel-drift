@@ -1,3 +1,5 @@
+import { TUNNEL_RADIUS } from './tunnel-limits.mjs';
+
 /** One superpower per car. Activated with F, on a cooldown. */
 export interface CarPower {
   name: string;
@@ -58,14 +60,14 @@ export const CAR_POWERS: CarPower[] = [
   },
   {
     name: 'TUNNEL',
-    blurb: 'Takes you somewhere else: time stops, aim within 22 m, and emerge with an exit surge.',
-    effect: 'PLACE ≤ 22 m · 1.5 s SURGE',
-    tagline: 'TELEPORT WITHIN 22 M WITH AN EXIT SURGE',
+    blurb: `Takes you somewhere else: time stops, aim within ${TUNNEL_RADIUS} m, and emerge with an exit surge.`,
+    effect: `PLACE ≤ ${TUNNEL_RADIUS} m · 1.5 s SURGE`,
+    tagline: `TELEPORT WITHIN ${TUNNEL_RADIUS} M WITH AN EXIT SURGE`,
     // earthy amber, not violet: the card fill and the HUD charge bar share this hex, the
     // FX pick their own lighter sand tones (DUST in src/wormFx.ts)
     rating: 9, duration: 1.5, cooldown: 8, color: 0xe8a33d,
     speed: 1.15, accel: 1.25, grip: 1.0, steer: 1.0,
-    blink: 22, aim: true, ghost: true,
+    blink: TUNNEL_RADIUS, aim: true, ghost: true,
   },
 ];
 
