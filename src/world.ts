@@ -723,6 +723,56 @@ function dotted(ctx: CanvasRenderingContext2D, pts: P2[], color: string, width: 
   ctx.restore();
 }
 
+/** Soft Voronoi sand: nearby jittered sites share a colour at their borders,
+ *  rather than stamping rectangles or outlining a cracked-mud cell network.
+ *  Baked once into the existing ground canvas; no extra draw calls per frame. */
+function paintMesaSand(g: CanvasRenderingContext2D) {
+  // Separate seed keeps road grain, ripples and prop placement unchanged.
+  const rnd = mulberry(0x4d455341);
+  const field = (metres: number) => {
+    const spacing = metres * PPU;
+    const count = Math.ceil(PX / spacing) + 5;
+    const sites: { x: number; y: number; tone: number }[] = [];
+    for (let y = -2; y < count - 2; y++) {
+      for (let x = -2; x < count - 2; x++) {
+        sites.push({ x: x + 0.1 + rnd() * 0.8, y: y + 0.1 + rnd() * 0.8, tone: rnd() });
+      }
+    }
+    return (px: number, py: number) => {
+      const x = px / spacing, y = py / spacing;
+      const cx = Math.floor(x), cy = Math.floor(y);
+      let total = 0, weights = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const site = sites[(cy + dy + 2) * count + cx + dx + 2];
+          // Soft nearest-site weights round off the Voronoi boundaries.
+          const d2 = (x - site.x) ** 2 + (y - site.y) ** 2;
+          const weight = Math.exp(-5 * d2);
+          total += site.tone * weight;
+          weights += weight;
+        }
+      }
+      return total / weights;
+    };
+  };
+  const broad = field(15), fine = field(5.5);
+  const colours = Array.from({ length: 32 }, (_, i) => {
+    const t = i / 31;
+    // Warm ochre hollows through pale buff sand, within Mesa's dry palette.
+    return `rgb(${Math.round(164 + 63 * t)},${Math.round(126 + 73 * t)},${Math.round(77 + 69 * t)})`;
+  });
+  // Three texture pixels retain the game's crisp art scale, not blurred tiles.
+  for (let y = 0; y < PX; y += 3) {
+    for (let x = 0; x < PX; x += 3) {
+      const wx = x + Math.sin(y / (PPU * 9)) * PPU * 1.8;
+      const wy = y + Math.sin(x / (PPU * 13)) * PPU * 1.8;
+      const tone = broad(wx, wy) * 0.62 + fine(wx, wy) * 0.38;
+      g.fillStyle = colours[Math.round(tone * (colours.length - 1))];
+      g.fillRect(x, y, 3, 3);
+    }
+  }
+}
+
 function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean): HTMLCanvasElement {
   const cv = document.createElement('canvas');
   cv.width = cv.height = PX;
@@ -735,12 +785,14 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
 
   g.fillStyle = map.palette.grass;
   g.fillRect(0, 0, PX, PX);
+  const mesaSand = map.id === 'mesa';
+  if (mesaSand) paintMesaSand(g);
 
   const tones = map.palette.tones;
   for (let i = 0; i < 42000; i++) {
     const x = (rnd() * PX) | 0, y = (rnd() * PX) | 0;
     g.fillStyle = tones[(rnd() * tones.length) | 0];
-    g.globalAlpha = 0.55 + rnd() * 0.45;
+    g.globalAlpha = mesaSand ? 0.18 + rnd() * 0.25 : 0.55 + rnd() * 0.45;
     g.fillRect(x, y, 2, 2);
   }
   g.globalAlpha = 1;
@@ -748,7 +800,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
   for (let i = 0; i < 3000; i++) {
     const x = (rnd() * PX) | 0, y = (rnd() * PX) | 0;
     g.fillStyle = rnd() > 0.6 ? map.palette.bladeA : map.palette.bladeB;
-    g.globalAlpha = 0.6 + rnd() * 0.4;
+    g.globalAlpha = mesaSand ? 0.25 + rnd() * 0.25 : 0.6 + rnd() * 0.4;
     g.fillRect(x, y, 1, 2);
   }
   g.globalAlpha = 1;
