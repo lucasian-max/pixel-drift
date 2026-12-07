@@ -22,7 +22,7 @@ import { sakuraTraceLayout } from '../src/layout-cutover.mjs';
 import { browserLegacyLayoutId, layoutId, legacyLayoutId } from '../src/layout-id.mjs';
 import { localBestKey, readLocalBest } from '../src/localBest.ts';
 import { ACT_FIELDS, OBS_FIELDS, Recorder } from '../src/recorder.ts';
-import { appendLapTracePoint, appendTunnelBlink, recordLapSample } from '../src/lapTrace.ts';
+import { appendLapTracePoint, appendTunnelBlink, recordLapSample, startLapTrace } from '../src/lapTrace.ts';
 import { tunnelAim } from '../src/tunnel-aim.ts';
 import { LAP_TRACE_SAMPLE_MS, MAX_LAP_TIME_MS, MAX_LAP_TRACE_POINTS } from '../src/lap-limits.mjs';
 
@@ -955,6 +955,28 @@ test('a Tunnel crossing the finish cannot aim beyond the trace gate', () => {
   assert.ok(Math.hypot(landing.x - gate.x, landing.z - gate.z) <= 35,
     `landing is ${Math.hypot(landing.x - gate.x, landing.z - gate.z)} m from the gate`);
   assert.ok(Math.hypot(landing.x - pointer.x, landing.z - pointer.z) < 5);
+});
+
+test('the next lap trace starts at the previous Tunnel finish, even after leaving the gate', () => {
+  const track = DATA.sakura;
+  const { path, total } = course(track);
+  const gateDistance = (p) => Math.hypot(p.x - track.start.x, p.z - track.start.z);
+  const i = path.findIndex((p) => gateDistance(p) > 35);
+  const boundary = path[i - 1];
+  const trace = startLapTrace({ x: boundary.x, z: boundary.z });
+  assert.ok(gateDistance(boundary) <= 35);
+  recordLapSample(trace, 17, path[i].x, path[i].z, 0, 0);
+  let k = i;
+  const speed = 25 / 1000;
+  const ms = Math.round((total - boundary.s) / speed);
+  for (let t = SAMPLE_MS; t < ms; t += SAMPLE_MS) {
+    while (k + 1 < path.length && path[k + 1].s <= boundary.s + t * speed) k++;
+    recordLapSample(trace, t, path[k].x, path[k].z, 0, 0);
+  }
+  appendLapTracePoint(trace, { x: track.start.x, z: track.start.z, t: ms });
+  const v = validateLap('sakura', ms, trace, 2);
+  assert.equal(v.ok, true, v.reason);
+  assert.deepEqual(trace[0], { x: boundary.x, z: boundary.z, t: 0 });
 });
 
 /* Submissions captured from real validator runs, replayed byte-for-byte. These

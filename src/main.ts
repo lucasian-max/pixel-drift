@@ -21,7 +21,7 @@ import { localBestKey, localBestKeys, readLocalBest } from './localBest';
 import { Net, gridPoint } from './net';
 import { isRoomCode, makeRoomCode, readRoomInvite, roomInviteUrl } from './roomCode';
 import type { LapTracePoint } from './account';
-import { appendLapTracePoint, appendTunnelBlink, recordLapSample } from './lapTrace';
+import { appendLapTracePoint, appendTunnelBlink, recordLapSample, startLapTrace } from './lapTrace';
 import { MAX_LAP_TIME_MS } from './lap-limits.mjs';
 import { LAP_GATE_RADIUS } from './layout-cutover.mjs';
 import { tunnelAim } from './tunnel-aim';
@@ -1668,7 +1668,8 @@ async function boot() {
     });
     if (crossed && !finished && countdown <= 0 && running) {
       const ms = Math.round(lapTime * 1000);
-      appendLapTracePoint(lapTrace, { x: car.x, z: car.z, t: ms, h: car.heading, s: +car.slip.toFixed(2) });
+      const finish = { x: car.x, z: car.z, h: car.heading, s: +car.slip.toFixed(2) };
+      appendLapTracePoint(lapTrace, { ...finish, t: ms });
       lastTrace = lapTrace.slice();
       /* the drift combo at the line, replayed from the same samples the server
          checks: the slide buys time off the lap clock, and the lap bar, the
@@ -1709,7 +1710,7 @@ async function boot() {
       console.log(`lap ${laps} ${(ms / 1000).toFixed(2)}s`);
       lapTime = 0;
       progress -= 1;
-      resetTrace();
+      lapTrace = startLapTrace(finish);
       recorder.endLap(ms, true);
       recorder.beginLap(lapInfo());
       // lifetime stats: one lap, its clock, one tick for the car that drove it

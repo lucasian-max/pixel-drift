@@ -3,6 +3,10 @@ import { LAP_TRACE_SAMPLE_MS, MAX_LAP_TIME_MS, MAX_LAP_TRACE_POINTS } from './la
 
 const sampleIntervals = new WeakMap<LapTracePoint[], number>();
 
+export function startLapTrace(start: Omit<LapTracePoint, 't' | 'e'>): LapTracePoint[] {
+  return [{ ...start, t: 0 }];
+}
+
 function appendTracePoints(trace: LapTracePoint[], ...points: LapTracePoint[]): void {
   if (trace.length + points.length > MAX_LAP_TRACE_POINTS) {
     let kept = 0;
