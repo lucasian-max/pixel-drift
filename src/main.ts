@@ -24,8 +24,8 @@ import type { LapTracePoint } from './account';
 import { appendLapTracePoint, appendTunnelBlink, recordLapSample, startLapTrace } from './lapTrace';
 import { MAX_LAP_TIME_MS } from './lap-limits.mjs';
 import { LAP_GATE_RADIUS } from './layout-cutover.mjs';
-import { tunnelAim } from './tunnel-aim';
-import { circuitArc, signedCircuitArc, TUNNEL_ARC_LIMIT, TUNNEL_RADIUS } from './tunnel-limits.mjs';
+import { tunnelAim, tunnelViewHeight } from './tunnel-aim';
+import { circuitArc, signedTunnelProgress, TUNNEL_RADIUS } from './tunnel-limits.mjs';
 import { GhostReplay } from './ghost';
 import { traceDriftCombo, driftBonusMs } from './drift';
 import { Recorder } from './recorder';
@@ -408,11 +408,11 @@ async function boot() {
     aimRay.ray.intersectPlane(aimPlane, aimPoint);
   };
   const crossesTunnelFinish = (x: number, z: number) => {
-    if (!started || prevU <= 0.8) return false;
+    if (!started) return false;
     const idx = nearestIndex(x, z);
     const u = ((idx - startIdx + track.length) % track.length) / track.length;
-    const arc = signedCircuitArc(trackArc, nearest, idx);
-    return u < 0.2 && arc > 0 && arc <= TUNNEL_ARC_LIMIT && progress + 1 + u - prevU > 0.85;
+    const gain = signedTunnelProgress(trackArc, nearest, idx);
+    return u < prevU && gain > 0 && progress + gain > 0.85;
   };
 
   const clampedAim = () => {
@@ -486,7 +486,7 @@ async function boot() {
   let inStudio = false;
   function layout() {
     const aspect = uiCanvas.width / Math.max(1, uiCanvas.height);
-    const h = viewHeight * speedZoom;
+    const h = car.aiming ? tunnelViewHeight(aspect, PITCH) : viewHeight * speedZoom;
     /* shifting top and bottom together slides the frame down by that much in
        camera space, so the drop is negative to lift the car clear of the band */
     const drop = inStudio && garageBandTop > 0
@@ -1553,12 +1553,7 @@ async function boot() {
       } else if (car.aiming) {
         /* the wrap is open: the sim freezes while the aim disc tracks the pointer */
         input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyV', 'KeyX', 'KeyR');
-        aimUI.place(car.x, car.z, car.heading);
-        const aim = clampedAim();
-        aimUI.marker(aim.x, aim.z);
-        aimUI.show(true);
       } else {
-        aimUI.show(false);
         if (!tunnelLanded) acc += dt;
         let steps = 0;
         const stepCap = devFrozen ? devPending : 6;
@@ -1582,6 +1577,7 @@ async function boot() {
         if ((input.consumeKey('ShiftLeft') || input.consumeKey('ShiftRight') || input.consumeKey('KeyF')) && running) {
           const fired = car.activatePower(world);
           if (fired) sound.power(car.power.name);   // every power has a voice
+          if (car.aiming) aimNdc.set(0, 0);
           if (fired && !car.power.aim) {
             recorder.markPower();
             recorder.noteEvent('power');
@@ -1622,9 +1618,7 @@ async function boot() {
     if (!account.user || account.user.role !== 'admin') adminPanel = false;
     const landed = tunnelLanded;
     tunnelLanded = false;
-    const landingIdx = landed ? nearestIndex(car.x, car.z) : nearest;
-    const tunnelProgress = landed && Math.abs(signedCircuitArc(trackArc, nearest, landingIdx)) <= TUNNEL_ARC_LIMIT;
-    const idx = tunnelProgress ? landingIdx : nearestIndexNear(car.x, car.z, nearest);
+    const idx = landed ? nearestIndex(car.x, car.z) : nearestIndexNear(car.x, car.z, nearest);
     const np = track[idx];
     const trackDist = Math.hypot(car.x - np.x, car.z - np.z);
     car.onKerb = car.onRoad && trackDist > world.roadHalf - 1.0;
@@ -1635,15 +1629,18 @@ async function boot() {
     let dIdx = idx - nearest;
     if (dIdx > track.length / 2) dIdx -= track.length;
     if (dIdx < -(track.length / 2)) dIdx += track.length;
-    // Only a bounded Tunnel placement can book progress beyond the rolling
-    // search window. The signed delta still subtracts backwards placements.
-    const continuous = Math.abs(dIdx) <= 60 || tunnelProgress;
-    if (continuous) progress += dIdx / track.length;
+    // Only a Tunnel placement can book progress beyond the rolling search
+    // window. Backwards placements still subtract progress.
+    const continuous = Math.abs(dIdx) <= 60;
+    const tunnelProgress = landed ? signedTunnelProgress(trackArc, nearest, idx) : 0;
+    if (landed) progress += tunnelProgress;
+    else if (continuous) progress += dIdx / track.length;
     // a lap is one full forward circuit: the server always rejected a
     // backwards-placement "lap", and now the client does not hand it a PB,
     // the lap bar or the lifetime stats either
-    const crossed = continuous && started && prevU > 0.8 && u < 0.2 && progress > 0.85 &&
-      (!landed || Math.hypot(car.x - world.start.x, car.z - world.start.z) <= LAP_GATE_RADIUS);
+    const crossed = started && progress > 0.85 && (landed
+      ? tunnelProgress > 0 && u < prevU && Math.hypot(car.x - world.start.x, car.z - world.start.z) <= LAP_GATE_RADIUS
+      : continuous && prevU > 0.8 && u < 0.2);
     prevU = u;
     nearest = idx;
     car.trackIndex = idx;
@@ -1710,7 +1707,7 @@ async function boot() {
       console.log(`lap ${laps} ${(ms / 1000).toFixed(2)}s`);
       lapTime = 0;
       progress -= 1;
-      lapTrace = startLapTrace(finish);
+      lapTrace = startLapTrace(finish, landed ? world.start : undefined);
       recorder.endLap(ms, true);
       recorder.beginLap(lapInfo());
       // lifetime stats: one lap, its clock, one tick for the car that drove it
@@ -1753,11 +1750,21 @@ async function boot() {
       overview ? 0 : car.groundY * 0.7,
       overview ? 0 : car.z + car.vz * 0.3,
     );
-    focus.lerp(desired, 1 - Math.exp(-dt * 7));
+    if (car.aiming) focus.set(car.x, 0, car.z);
+    else focus.lerp(desired, 1 - Math.exp(-dt * 7));
     const cx = Math.sin(camYaw) * Math.cos(PITCH) * CAM_DIST;
     const cz = Math.cos(camYaw) * Math.cos(PITCH) * CAM_DIST;
     camera.position.set(focus.x + cx, Math.sin(PITCH) * CAM_DIST, focus.z + cz);
     camera.lookAt(focus.x, focus.y, focus.z);
+    aimUI.show(car.aiming && !input.paused);
+    if (car.aiming) {
+      camera.updateMatrixWorld();
+      aimRay.setFromCamera(aimNdc, camera);
+      aimRay.ray.intersectPlane(aimPlane, aimPoint);
+      aimUI.place(car.x, car.z, car.heading);
+      const aim = clampedAim();
+      aimUI.marker(aim.x, aim.z);
+    }
 
     shadowDummy.position.set(car.x + 0.22, car.groundY + 0.016, car.z + 0.26);
     shadowDummy.rotation.set(0, car.heading, 0);

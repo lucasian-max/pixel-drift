@@ -3,8 +3,16 @@ import { LAP_TRACE_SAMPLE_MS, MAX_LAP_TIME_MS, MAX_LAP_TRACE_POINTS } from './la
 
 const sampleIntervals = new WeakMap<LapTracePoint[], number>();
 
-export function startLapTrace(start: Omit<LapTracePoint, 't' | 'e'>): LapTracePoint[] {
-  return [{ ...start, t: 0 }];
+export function startLapTrace(
+  start: Omit<LapTracePoint, 't' | 'e'>,
+  tunnelGate?: Pick<LapTracePoint, 'x' | 'z'>,
+): LapTracePoint[] {
+  const trace: LapTracePoint[] = [];
+  const landing = { ...start, t: 0 };
+  // A finishing Tunnel already placed the car partway into the next lap.
+  if (tunnelGate) appendTunnelBlink(trace, { x: tunnelGate.x, z: tunnelGate.z, t: 0 }, landing);
+  else trace.push(landing);
+  return trace;
 }
 
 function appendTracePoints(trace: LapTracePoint[], ...points: LapTracePoint[]): void {

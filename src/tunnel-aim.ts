@@ -3,6 +3,10 @@ import { LAP_GATE_RADIUS } from './layout-cutover.mjs';
 
 type Position = { x: number; z: number };
 
+export function tunnelViewHeight(aspect: number, pitch: number): number {
+  return TUNNEL_RADIUS * 2.1 * Math.max(1 / aspect, Math.sin(pitch));
+}
+
 export function tunnelAim(origin: Position, pointer: Position, gate?: Position): Position {
   const dx = pointer.x - origin.x, dz = pointer.z - origin.z;
   const d = Math.hypot(dx, dz);

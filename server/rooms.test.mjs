@@ -25,13 +25,13 @@ function start(s) {
   s.rooms.message(s.room, s.c, { t: 'start' });
   s.advance(3600);
 }
-function lap(s, ms = 20000, t = DATA[s.room.map] ?? track, placement = null) {
+function lap(s, ms = 20000, t = DATA[s.room.map] ?? track, placement = null, from = 0) {
   const pts = t.points.slice(0, -1);
   const at = pts.reduce((a, p, i) => Math.hypot(p[0] - t.start.x, p[1] - t.start.z) <
     Math.hypot(pts[a][0] - t.start.x, pts[a][1] - t.start.z) ? i : a, 0);
   const end = Math.max(pts.length, placement?.to ?? 0);
-  const samples = end + 1 - (placement ? placement.to - placement.from - 1 : 0);
-  for (let i = 0; i <= end; i++) {
+  const samples = end - from + 1 - (placement ? placement.to - placement.from - 1 : 0);
+  for (let i = from; i <= end; i++) {
     if (placement && i > placement.from && i < placement.to) continue;
     s.advance(ms / samples);
     const p = pts[(at + i) % pts.length];
@@ -271,7 +271,7 @@ test('poses retain finite elevation and variant; reverse jitter cannot earn a la
 
 test('wormhole-sized placement is allowed once; repeated placements dirty the lap', () => {
   const s = setup(); start(s);
-  const state = { t: 'state', x: track.start.x, z: track.start.z, h: 0, sp: 4 };
+  const state = { t: 'state', x: track.start.x, z: track.start.z, h: 0, sp: 4, variant: 2 };
   s.rooms.message(s.room, s.c, state);
   s.advance(50);
   s.rooms.message(s.room, s.c, { ...state, e: 'blink' });
@@ -298,6 +298,23 @@ test('a Tunnel finishing inside the gate can land beyond the normal room finish 
   lap(s, 30000, DATA.alpine, { from: 892, to: 1011, variant: 2, event: 'blink' });
   assert.ok(s.c.u > 0.08 && s.c.u < 0.2, s.c.u);
   assert.equal(s.ws.frames.at(-1).valid, true, JSON.stringify(s.ws.frames.at(-1)));
+});
+
+test('a Tunnel finish carries the first 18% of the next room lap', () => {
+  const s = setup('alpine');
+  start(s);
+  lap(s, 30000, DATA.alpine, { from: 899, to: 1070, variant: 2, event: 'blink' });
+  assert.ok(s.c.u > 0.18 && s.c.u < 0.2, s.c.u);
+  assert.equal(s.ws.frames.at(-1).valid, true, JSON.stringify(s.ws.frames.at(-1)));
+  lap(s, 25000, DATA.alpine, null, 170);
+  assert.equal(s.c.lap, 2, JSON.stringify(s.ws.frames.at(-1)));
+});
+
+test('a room lap counts a Tunnel across nearly half of Frostbite Pass', () => {
+  const s = setup('alpine');
+  start(s);
+  lap(s, 25000, DATA.alpine, { from: 354, to: 787, variant: 2, event: 'blink' });
+  assert.equal(s.c.lap, 1, JSON.stringify(s.ws.frames.at(-1)));
 });
 
 test('sustained corridor departure is rejected without needing a teleport', () => {

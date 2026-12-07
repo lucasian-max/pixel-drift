@@ -1,9 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chaseZoomOut } from '../src/chaseCamera.ts';
+import { tunnelViewHeight } from '../src/tunnel-aim.ts';
 
 const point = (x, z = 0) => ({ x, z });
 const straight = [point(0), point(10), point(24)];
+
+test('the entire 80 m Tunnel aim disc fits in landscape and portrait', () => {
+  const pitch = 50 * Math.PI / 180;
+  for (const aspect of [16 / 9, 9 / 16]) {
+    const h = tunnelViewHeight(aspect, pitch);
+    assert.ok(h * aspect > 160);
+    assert.ok(h > 160 * Math.sin(pitch));
+  }
+});
 
 test('the chase view is wider at rest and opens gently as forward speed builds', () => {
   const parked = chaseZoomOut(straight, 0, 0);

@@ -31,7 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { layoutId } from '../src/layout-id.mjs';
 import { MAX_LAP_TRACE_POINTS } from '../src/lap-limits.mjs';
 import { LAP_GATE_RADIUS } from '../src/layout-cutover.mjs';
-import { circuitArc, DUNE_RUNNER_VARIANT, signedCircuitArc, TUNNEL_ARC_LIMIT, TUNNEL_RADIUS } from '../src/tunnel-limits.mjs';
+import { circuitArc, DUNE_RUNNER_VARIANT, signedCircuitArc, TUNNEL_RADIUS } from '../src/tunnel-limits.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TRACK_FILE = path.join(here, 'track-data.json');
@@ -191,7 +191,10 @@ export function validateLap(mapId, ms, trace, variant) {
       // 'blink' is a WORMHOLE placement with its own geometry rules; 'power'
       // only says a power fired here and never loosens any check
       if (p.e !== 'blink' && p.e !== 'power') return fail('unknown trace event');
-      if (p.e === 'blink') marks++;
+      if (p.e === 'blink') {
+        if (variant != null && !duneRunner) return fail('Tunnel requires Dune Runner');
+        marks++;
+      }
     }
     if (p.h !== undefined && !Number.isFinite(p.h)) return fail('malformed lap trace');
     if (p.t < 0 || p.t > ms + 5000) return fail('malformed lap trace');
@@ -262,12 +265,15 @@ export function validateLap(mapId, ms, trace, variant) {
       if (d > (aimed ? TUNNEL_RADIUS : BLINK_MAX) + PUSH_SLACK) return fail('blink jump too far');
       if (aimed) {
         const arc = signedCircuitArc(track.arc, before.index, landing.index);
-        // A Tunnel can skip a bend, but only the bounded forward stretch
-        // between the two on-course endpoints gets coverage credit.
-        if (arc > 0 && arc <= TUNNEL_ARC_LIMIT && before.distance <= corridor && landing.distance <= corridor) {
+        // Credit the forward stretch between the legal Tunnel's endpoints,
+        // not an unrelated part of the circuit.
+        if (arc > 0) {
           const n = track.points.length - 1;
-          for (let j = before.index; j !== landing.index; j = (j + 1) % n) tunnelPassed.add(j);
-          tunnelSkip += arc;
+          for (let j = before.index; j !== landing.index; j = (j + 1) % n) {
+            if (tunnelPassed.has(j)) continue;
+            tunnelPassed.add(j);
+            tunnelSkip += track.arc[j + 1] - track.arc[j];
+          }
         } else {
           tunnelSkip += d;
         }
@@ -333,7 +339,7 @@ export function validateLap(mapId, ms, trace, variant) {
   if (avgSpeed > MAX_SPEED * 1.5) return fail('impossible speed');
 
   // a real lap covers most of the circuit, not just one corner
-  const rb = bbox(route.map((p) => [p.x, p.z]));
+  const rb = bbox([...route.map((p) => [p.x, p.z]), ...Array.from(tunnelPassed, (i) => track.points[i])]);
   const coversW = rb.w > track.box.w * 0.55;
   const coversH = rb.h > track.box.h * 0.55;
   if (!coversW || !coversH) return fail('incomplete circuit');

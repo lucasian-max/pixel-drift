@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { RULES } from './anticheat.mjs';
 import { LAP_GATE_RADIUS } from '../src/layout-cutover.mjs';
-import { circuitArc, DUNE_RUNNER_VARIANT, signedCircuitArc, TUNNEL_ARC_LIMIT, TUNNEL_RADIUS } from '../src/tunnel-limits.mjs';
+import { circuitArc, DUNE_RUNNER_VARIANT, signedTunnelProgress, TUNNEL_RADIUS } from '../src/tunnel-limits.mjs';
 
 const TRACKS = JSON.parse(fs.readFileSync(new URL('./track-data.json', import.meta.url), 'utf8'));
 const TRACK_ARCS = Object.fromEntries(Object.entries(TRACKS).map(([id, { points }]) => [
@@ -191,17 +191,15 @@ export class Rooms {
       const jump = Math.hypot(x - c.x, z - c.z);
       let tunnel = false;
       if (msg.e === 'blink') {
-        const radius = c.variant === DUNE_RUNNER_VARIANT ? TUNNEL_RADIUS : RULES.BLINK_MAX;
-        if (now - c.lastBlinkAt < RULES.WORMHOLE_COOLDOWN * 1000 ||
-            jump > radius + RULES.PUSH_SLACK + RULES.ROLL_LIMIT) c.dirty = true;
-        else tunnel = c.variant === DUNE_RUNNER_VARIANT;
+        tunnel = c.variant === DUNE_RUNNER_VARIANT &&
+          now - c.lastBlinkAt >= RULES.WORMHOLE_COOLDOWN * 1000 &&
+          jump <= TUNNEL_RADIUS + RULES.PUSH_SLACK + RULES.ROLL_LIMIT;
+        if (!tunnel) c.dirty = true;
         c.lastBlinkAt = now;
       } else if (c.lastStateAt !== null && jump > 12 && jump / (elapsed / 1000) > RULES.MAX_SPEED * 3) c.dirty = true;
       const track = TRACKS[room.map];
-      const landing = tunnel ? nearest(track, x, z) : null;
-      const tunnelProgress = landing && c.index !== null &&
-        Math.abs(signedCircuitArc(TRACK_ARCS[room.map], c.index, landing.i)) <= TUNNEL_ARC_LIMIT;
-      const p = tunnelProgress ? landing : nearest(track, x, z, c.index);
+      const previousIndex = c.index;
+      const p = nearest(track, x, z, tunnel ? null : previousIndex);
       c.index = p.i;
       const n = track.points.length - 1;
       const start = nearest(track, track.start.x, track.start.z).i;
@@ -215,9 +213,12 @@ export class Rooms {
         let d = u - c.lastU;
         if (d < -0.5) d++; else if (d > 0.5) d--;
         // Signed progress prevents forward/backward jitter from building a lap.
-        if (Math.abs(d) < 0.08 || tunnelProgress) c.progress += d;
+        if (tunnel) {
+          d = signedTunnelProgress(TRACK_ARCS[room.map], previousIndex, p.i);
+          c.progress += d;
+        } else if (Math.abs(d) < 0.08) c.progress += d;
         else c.dirty = true;
-        c.tunnelFinish = tunnelProgress && d > 0 && c.lastU > 0.8 && u < 0.2 &&
+        c.tunnelFinish = tunnel && d > 0 && u < c.lastU &&
           Math.hypot(x - track.start.x, z - track.start.z) <= LAP_GATE_RADIUS;
       }
       c.y = Number.isFinite(msg.y) ? Math.max(0, Math.min(50, msg.y)) : 0;
@@ -237,7 +238,8 @@ export class Rooms {
       if (!c.bestLapMs || ms < c.bestLapMs) c.bestLapMs = ms;
       if (!room.best || ms < room.best.ms) room.best = { name: c.name, ms };
     }
-    c.progress = 0; c.dirty = false; c.offMs = 0; c.tunnelFinish = false; c.lapAt = Math.max(now, room.startAt);
+    c.progress = !reason && c.tunnelFinish ? c.u : 0;
+    c.dirty = false; c.offMs = 0; c.tunnelFinish = false; c.lapAt = Math.max(now, room.startAt);
     this.broadcast(room, { t: 'lap', id: c.id, name: c.name, ms,
       valid: !reason, reason, lap: c.lap, best: room.best, bestLap: c.bestLapMs });
     if (c.lap === LAPS && !reason) {

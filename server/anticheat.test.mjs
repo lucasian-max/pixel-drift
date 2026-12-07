@@ -918,10 +918,25 @@ test('Dune Runner can tunnel across a long alpine switchback', () => {
   assert.equal(v.summary.blinks, 1);
 });
 
+test('Dune Runner can Tunnel past nearly half of Frostbite Pass', () => {
+  const lap = alpineLap({ from: 129, to: 332, by: 'mark' });
+  const i = lap.trace.findIndex((p) => p.e === 'blink');
+  const a = lap.trace[i - 1];
+  const b = lap.trace[i];
+  const jump = Math.hypot(b.x - a.x, b.z - a.z);
+  assert.ok(jump > 41 && jump < 80, jump);
+  const v = validateLap('alpine', lap.ms, lap.trace, 2);
+  assert.equal(v.ok, true, `${v.reason}; ${jump.toFixed(1)} m placement`);
+  assert.ok(v.summary.pathLength < ALPINE.length * 0.6, v.summary);
+  assert.equal(validateLap('alpine', lap.ms, lap.trace, 1).reason, 'Tunnel requires Dune Runner');
+  delete b.e;
+  assert.equal(validateLap('alpine', lap.ms, lap.trace, 2).reason, 'impossible speed');
+});
+
 test('the same Dune Runner skip needs an instantaneous mark and the right car', () => {
   const lap = alpineLap({ from: 45, to: 122, by: 'mark' });
   const blink = lap.trace.findIndex((p) => p.e === 'blink');
-  assert.equal(validateLap('alpine', lap.ms, lap.trace, 1).reason, 'blink jump too far');
+  assert.equal(validateLap('alpine', lap.ms, lap.trace, 1).reason, 'Tunnel requires Dune Runner');
   lap.trace[blink].t += SAMPLE_MS / 2;
   assert.equal(validateLap('alpine', lap.ms, lap.trace, 2).reason, 'blink jump too far');
   lap.trace[blink].t -= SAMPLE_MS / 2;
@@ -977,6 +992,26 @@ test('the next lap trace starts at the previous Tunnel finish, even after leavin
   const v = validateLap('sakura', ms, trace, 2);
   assert.equal(v.ok, true, v.reason);
   assert.deepEqual(trace[0], { x: boundary.x, z: boundary.z, t: 0 });
+});
+
+test('a solo lap keeps the start-to-landing portion of a finishing Tunnel', () => {
+  const track = DATA.mesa;
+  const { path, total } = course(track);
+  const gateDistance = (p) => Math.hypot(p.x - track.start.x, p.z - track.start.z);
+  const boundary = path.find((p) => p.s >= 65 && gateDistance(p) < 35);
+  assert.ok(Math.hypot(boundary.x - track.start.x, boundary.z - track.start.z) < 35);
+  const trace = startLapTrace({ x: boundary.x, z: boundary.z }, track.start);
+  const speed = 25 / 1000;
+  const ms = Math.round((total - boundary.s) / speed);
+  let k = path.indexOf(boundary);
+  for (let t = SAMPLE_MS; t < ms; t += SAMPLE_MS) {
+    while (k + 1 < path.length && path[k + 1].s <= boundary.s + t * speed) k++;
+    recordLapSample(trace, t, path[k].x, path[k].z, 0, 0);
+  }
+  appendLapTracePoint(trace, { x: track.start.x, z: track.start.z, t: ms });
+  assert.equal(validateLap('mesa', ms, trace.slice(1).map(({ e, ...p }) => p), 2).reason, 'route too short');
+  const v = validateLap('mesa', ms, trace, 2);
+  assert.equal(v.ok, true, v.reason);
 });
 
 /* Submissions captured from real validator runs, replayed byte-for-byte. These
