@@ -233,24 +233,36 @@ export class Recorder {
     layouts?: Record<string, string>;
   } = {}) {
     this.map = map;
-    this.track = withTrackLayout({
-      id: map.id, name: map.name, roadHalf: map.roadHalf, start: map.start,
-      points: map.track.map(({ x, z }) => [+x.toFixed(2), +z.toFixed(2)]),
-    });
+    this.track = this.describeTrack(map);
     this.layouts = { ...opts.layouts, [map.id]: this.track.layout };
     this.fps = opts.fps === 120 ? 120 : RUN_FPS;
     this.uploadFetch = opts.fetch ?? ((path, init) => fetch(path, init));
-    this.ready = this.initStore();
+    this.ready = this.initStore(this.track);
+  }
+
+  private describeTrack(map: RunMap) {
+    return withTrackLayout({
+      id: map.id, name: map.name, roadHalf: map.roadHalf, start: map.start,
+      points: map.track.map(({ x, z }) => [+x.toFixed(2), +z.toFixed(2)]),
+    });
+  }
+
+  setMap(map: RunMap) {
+    this.endLap(null, false);
+    this.map = map;
+    const track = this.track = this.describeTrack(map);
+    this.layouts[map.id] = track.layout;
+    this.ready = this.ready.then(() => put(this.db, STORE_TRACKS, track));
   }
 
   private get maxSamples() {
     return MAX_MINUTES * 60 * this.fps;
   }
 
-  private async initStore(): Promise<void> {
+  private async initStore(track: Recorder['track']): Promise<void> {
     this.db = await openDb();
     await this.migrateLegacy();
-    await put(this.db, STORE_TRACKS, this.track);
+    await put(this.db, STORE_TRACKS, track);
   }
 
   /** Move runs recorded under the old Sprite Drift database name once. */

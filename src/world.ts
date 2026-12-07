@@ -1,27 +1,14 @@
 import * as THREE from 'three';
 import { CAR_COLLISION_RADIUS } from './car';
-import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
-import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
+import { instancedStack, loadSheet, shadowPatch, SLICE_GEO, type Placement, type StackDef } from './stack';
+import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, indexTrackPoints, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
-
-/* All five are set from the active map in buildWorld. A map may widen its
-   playfield (Interlagos needs 250 units across); maps
-   that declare nothing keep the 172 x 172 world, the 180 unit painted ground
-   and the 2048 px texture they always had. */
-export let WORLD = 172;
-let ROAD_HALF = 4.4;
-let PX = 2048;
-// The painted ground is wider than the playable area, so props and the camera
-// never see the texture edge.
-let GX = 180;
-let HALF_G = GX / 2;
-let PPU = PX / GX;
-let HALF = WORLD / 2;
 
 export interface Collider { x: number; z: number; r: number }
 
 export interface World {
   group: THREE.Group;
+  dispose(): void;
   sky: string;
   roadHalf: number;
   /** half the playfield side: the car is kept inside it */
@@ -691,7 +678,7 @@ function edgeAt(track: P2[], i: number, dist: number): P2 {
   return { x: track[i].x + (dz / len) * dist, z: track[i].z - (dx / len) * dist };
 }
 
-function strokePath(ctx: CanvasRenderingContext2D, pts: P2[], color: string, width: number,
+function strokeGroundPath(HALF_G: number, PPU: number, ctx: CanvasRenderingContext2D, pts: P2[], color: string, width: number,
   close = true) {
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
@@ -706,7 +693,7 @@ function strokePath(ctx: CanvasRenderingContext2D, pts: P2[], color: string, wid
   ctx.stroke();
 }
 
-function dotted(ctx: CanvasRenderingContext2D, pts: P2[], color: string, width: number, on: number, off: number,
+function dottedGroundPath(HALF_G: number, PPU: number, ctx: CanvasRenderingContext2D, pts: P2[], color: string, width: number, on: number, off: number,
   close = true) {
   ctx.save();
   ctx.strokeStyle = color;
@@ -723,7 +710,11 @@ function dotted(ctx: CanvasRenderingContext2D, pts: P2[], color: string, width: 
   ctx.restore();
 }
 
-function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean): HTMLCanvasElement {
+function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean, nearRoad: ReturnType<typeof indexTrackPoints>,
+  ROAD_HALF: number, GX: number, PX: number): HTMLCanvasElement {
+  const HALF_G = GX / 2, PPU = PX / GX;
+  const strokePath = strokeGroundPath.bind(null, HALF_G, PPU);
+  const dotted = dottedGroundPath.bind(null, HALF_G, PPU);
   const cv = document.createElement('canvas');
   cv.width = cv.height = PX;
   const g = cv.getContext('2d')!;
@@ -851,8 +842,6 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       const u = dx * ca + dz * sa, v = -dx * sa + dz * ca;
       return (u / (l.rx - 2 + pad)) ** 2 + (v / (l.rz - 1.8 + pad)) ** 2 < 1;
     });
-    const nearRoad = (x: number, z: number, r: number) =>
-      track.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r);
     const C = 3;   // one art pixel, in texture pixels
     const snap = (v: number) => Math.floor(v / C) * C;
     const disc = (wx: number, wz: number, r: number, color: string) => {
@@ -1100,8 +1089,6 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
        along the arc the circuit runs beside. */
     if (map.pylonWall) {
       const ca2 = Math.cos(0.35), sa2 = Math.sin(0.35);
-      const nearRoad = (x: number, z: number, r: number) =>
-        track.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r);
       const surf = (f: number, w: number, color: string) => {
         g.strokeStyle = color;
         g.lineWidth = w;
@@ -1132,8 +1119,6 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
        gate the tyre wall uses. */
     if (map.id === 'interlagos') {
       const ca2 = Math.cos(0.35), sa2 = Math.sin(0.35);
-      const nearRoad = (x: number, z: number, r: number) =>
-        track.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r);
       const shelf = (f: number, w: number, color: string) => {
         g.strokeStyle = color;
         g.lineWidth = w;
@@ -1284,7 +1269,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       const turn = curvature(track, i);
       for (const [j, side] of [-1, 1].entries()) {
         const p = edgeAt(track, i, side * (ROAD_HALF + 2.7));
-        const clear = !track.some(q => (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < (ROAD_HALF + 1.7) ** 2);
+        const clear = !nearRoad(p.x, p.z, ROAD_HALF + 1.7);
         if (turn * side > 0.12 && clear) {
           banks[j].push([p.x, p.z]);
         } else if (banks[j].length) {
@@ -1635,31 +1620,32 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   const rockSprite = map.id === 'mesa' ? 'rock-mesa' : map.snow ? 'rock-snow' : 'rock';
   const markerSprite = map.id === 'coast' ? 'harbor-post' : map.id === 'sakura' ? 'toro'
     : map.snow ? 'slalom-pole' : 'lamp';
+  const hasTown = map.props?.buildings !== 0 && map.town?.length !== 0;
   /* sprite fetch+decode is the slowest single await in the build; started up
      front it overlaps the grid and ground painting, which are pure main-thread
      work — the sheets are ready about when the paint is */
   const assetsReady = Promise.all([
-    loadSheet('/sprites/pine.png'), loadSheet('/sprites/sakura.png'),
-    loadSheet('/sprites/pine-snow.png'), loadSheet('/sprites/palm.png'),
+    map.trees !== 'sakura' ? loadSheet(map.snow ? '/sprites/pine-snow.png' : '/sprites/pine.png') : null,
+    map.trees === 'sakura' ? loadSheet('/sprites/sakura.png') : null,
+    map.trees !== 'sakura' ? loadSheet('/sprites/palm.png') : null,
     loadSheet(`/sprites/${rockSprite}.png`), loadSheet(`/sprites/${markerSprite}.png`), loadSheet('/sprites/tyres.png'),
-    loadSheet('/sprites/building-a.png'), loadSheet('/sprites/building-b.png'),
-    loadSheet('/sprites/building-c.png'), loadSheet('/sprites/shadow.png'),
+    hasTown ? loadSheet('/sprites/building-a.png') : null,
+    hasTown ? loadSheet('/sprites/building-b.png') : null,
+    hasTown ? loadSheet('/sprites/building-c.png') : null,
+    loadSheet('/sprites/shadow.png'),
     map.fences?.length ? loadSheet('/sprites/snow-fence.png') : null,
     map.id === 'sakura' || map.overpass
       ? document.fonts.load('bold 27px "Drift Japanese"', '桜').catch(() => [])
       : null,
   ]);
-  ROAD_HALF = map.roadHalf ?? 4.4;
-  WORLD = map.world ?? 172;
-  GX = WORLD + 2 * (map.groundPad ?? 4);
+  const ROAD_HALF = map.roadHalf ?? 4.4;
+  const WORLD = map.world ?? 172;
+  const GX = WORLD + 2 * (map.groundPad ?? 4);
   // a wide playfield needs more pixels per unit or the ground goes soft; a
   // padded one keeps the default 2048 px over 180 m so its pixel art holds
-  PX = WORLD > 300 ? 3072 : Math.round((2048 * GX) / 180);
-  HALF_G = GX / 2;
-  PPU = PX / GX;
-  HALF = WORLD / 2;
+  const PX = WORLD > 300 ? 3072 : Math.round((2048 * GX) / 180);
+  const HALF = WORLD / 2;
   const group = new THREE.Group();
-  scene.add(group);
 
   const track = sampleTrack(map.ctrl, map.smooth !== false);
 
@@ -1760,18 +1746,13 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     if (i < 0 || j < 0 || i >= dim || j >= dim) return false;
     return kerbs[j * dim + i] === 1;
   };
-  const nearbyRoad = (x: number, z: number, dist: number) => {
-    for (const p of track) {
-      if ((p.x - x) ** 2 + (p.z - z) ** 2 < dist * dist) return true;
-    }
-    return false;
-  };
+  const nearbyRoad = indexTrackPoints(track);
 
   const canvas = paintGround(track, map, (i) => {
     const p = track[i];
     return !!bridge && onUpperBranch(i)
       && Math.abs((p.x - bridge.cx) * bridge.dirx + (p.z - bridge.cz) * bridge.dirz) < bridge.ramp;
-  });
+  }, nearbyRoad, ROAD_HALF, GX, PX);
   const groundTex = new THREE.CanvasTexture(canvas);
   groundTex.magFilter = THREE.NearestFilter;
   groundTex.minFilter = THREE.NearestFilter;
@@ -1814,7 +1795,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   skidMesh.position.y = 0.008;
   skidMesh.renderOrder = 1;
   group.add(skidMesh);
-  let skidDirty = false, skidPending = false;
+  let skidDirty = false, skidPending = false, hasSkids = false;
 
   const addSkid = (x: number, z: number, angle: number, strength: number) => {
     if (skidPending) return;
@@ -1828,15 +1809,18 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     skidCtx.fillRect(-2.2, -5, 2.0, 10);
     skidCtx.fillRect(0.6, -5, 2.0, 10);
     skidCtx.restore();
+    hasSkids = true;
     skidDirty = true;
     requestAnimationFrame(() => { skidPending = false; });
   };
   const clearSkid = () => {
+    if (!hasSkids) return;
+    hasSkids = false;
     skidCtx.clearRect(0, 0, SK, SK);
     skidDirty = true;
   };
 
-  const [pineTex, sakuraTex, snowTex, palmTex, rockTex, markerTex, tyreTex, bldA, bldB, bldC, shadowTex, fenceTex] = await assetsReady;
+  const [pineTex, sakuraTex, palmTex, rockTex, markerTex, tyreTex, bldA, bldB, bldC, shadowTex, fenceTex] = await assetsReady;
 
   const defs: Record<string, StackDef> = {
     pine: { layers: 18, sheetW: 40, sheetH: 40, worldW: 3.1, lift: 0.125 },
@@ -3140,15 +3124,15 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   }
 
   const tint = map.tint ? new THREE.Color(map.tint) : undefined;
-  group.add(instancedStack(map.snow ? snowTex : pineTex, map.snow ? defs.snowpine : defs.pine, pines, tint));
-  group.add(instancedStack(sakuraTex, defs.sakura, sakuras, tint));
-  group.add(instancedStack(palmTex, defs.palm, palms, tint));
+  if (pineTex) group.add(instancedStack(pineTex, map.snow ? defs.snowpine : defs.pine, pines, tint));
+  if (sakuraTex) group.add(instancedStack(sakuraTex, defs.sakura, sakuras, tint));
+  if (palmTex) group.add(instancedStack(palmTex, defs.palm, palms, tint));
   group.add(instancedStack(rockTex, defs.rock, rocks, tint));
   if (fenceTex) group.add(instancedStack(fenceTex, defs.snowFence, snowFences, tint));
   group.add(instancedStack(tyreTex, defs.tyres, tyres, tint));
-  group.add(instancedStack(bldA, defs.bldA, buildings[0], tint));
-  group.add(instancedStack(bldB, defs.bldB, buildings[1], tint));
-  group.add(instancedStack(bldC, defs.bldC, buildings[2], tint));
+  if (bldA) group.add(instancedStack(bldA, defs.bldA, buildings[0], tint));
+  if (bldB) group.add(instancedStack(bldB, defs.bldB, buildings[1], tint));
+  if (bldC) group.add(instancedStack(bldC, defs.bldC, buildings[2], tint));
 
   const si = startIndex(track, map);
   const start = trackStart(track, si);
@@ -3487,8 +3471,27 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   // instanced mesh per colour for the whole furniture layer of the map.
   bakeBoxes(group);
 
+  const sharedSheets = new Set([pineTex, sakuraTex, palmTex, rockTex, markerTex, tyreTex, bldA, bldB, bldC, shadowTex, fenceTex]);
+  scene.add(group);
   return {
     group, colliders, roadAt, kerbAt, start, addSkid, clearSkid,
+    dispose() {
+      group.removeFromParent();
+      const resources = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
+      group.traverse((object) => {
+        if (!(object instanceof THREE.Mesh || object instanceof THREE.Points)) return;
+        if (object instanceof THREE.InstancedMesh) object.dispose();
+        if (object.geometry !== UNIT_BOX && object.geometry !== SLICE_GEO) resources.add(object.geometry);
+        const materials: THREE.Material[] = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) {
+          resources.add(material);
+          const tex = (material as THREE.MeshBasicMaterial).map;
+          if (tex && !sharedSheets.has(tex)) resources.add(tex);
+        }
+      });
+      for (const resource of resources) resource.dispose();
+      group.clear();
+    },
     roadHalf: ROAD_HALF,
     half: HALF,
     sky: map.sky ?? '#4e7a45',

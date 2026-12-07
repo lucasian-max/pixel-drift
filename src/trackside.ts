@@ -3,6 +3,36 @@ interface Point {
   z: number;
 }
 
+export function indexTrackPoints(track: readonly Point[]) {
+  const cellSize = 8;
+  const rows = new Map<number, Map<number, Point[]>>();
+  const cell = (v: number) => Math.floor(v / cellSize);
+  for (const point of track) {
+    const z = cell(point.z), x = cell(point.x);
+    let row = rows.get(z);
+    if (!row) rows.set(z, row = new Map());
+    let bucket = row.get(x);
+    if (!bucket) row.set(x, bucket = []);
+    bucket.push(point);
+  }
+  return (x: number, z: number, radius: number) => {
+    const r2 = radius * radius;
+    const minX = cell(x - radius), maxX = cell(x + radius);
+    for (let i = cell(z - radius), maxZ = cell(z + radius); i <= maxZ; i++) {
+      const row = rows.get(i);
+      if (!row) continue;
+      for (let j = minX; j <= maxX; j++) {
+        const bucket = row.get(j);
+        if (!bucket) continue;
+        for (const p of bucket) {
+          if ((p.x - x) ** 2 + (p.z - z) ** 2 < r2) return true;
+        }
+      }
+    }
+    return false;
+  };
+}
+
 export interface BoardFootprint extends Point {
   rot: number;
   w: number;

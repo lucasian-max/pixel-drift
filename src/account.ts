@@ -195,6 +195,8 @@ export async function request<T>(path: string, method: 'GET' | 'POST', body?: un
   }
 }
 
+let refreshId = 0;
+
 export const account = {
   user: null as User | null,
   /** board the current `times` belong to; one board per map */
@@ -221,10 +223,15 @@ export const account = {
   /** Load session + the leaderboard for one map. A 401 just means signed
       out; only a network/5xx failure flips `offline`. */
   async refresh(map?: string): Promise<void> {
+    const id = ++refreshId;
     this.busy = true;
     const boardMap = map ?? this.map;
     const sameMap = boardMap === this.map;
     this.map = boardMap;
+    if (!sameMap) {
+      this.times = [];
+      this.ghost = null;
+    }
     let offline = false;
     let user: User | null = null;
     let times: TimeEntry[] = sameMap ? this.times : [];
@@ -240,6 +247,7 @@ export const account = {
     const board = await request<BoardPayload>(
       `/api/times?map=${encodeURIComponent(boardMap)}`, 'GET',
     );
+    if (id !== refreshId) return;
     if (board.status === 0 || board.status >= 500) offline = true;
     else if (board.ok) {
       const matches = matchesLayout(boardMap, board.body?.layout);
@@ -303,10 +311,12 @@ export const account = {
       const error = r.status === 403 ? 'admin only' : 'request failed';
       return { ok: false, error };
     }
-    this.times = matchesLayout(body.map, r.body?.layout) ? r.body?.times ?? [] : [];
-    // the board moved and this answer carries no line: a ghost from the row
-    // that just went away must not keep racing until the next refresh
-    this.ghost = null;
+    if (body.map === this.map) {
+      this.times = matchesLayout(body.map, r.body?.layout) ? r.body?.times ?? [] : [];
+      // the board moved and this answer carries no line: a ghost from the row
+      // that just went away must not keep racing until the next refresh
+      this.ghost = null;
+    }
     return { ok: true, removed: r.body?.removed };
   },
 
