@@ -74,11 +74,10 @@ export class Car {
     return this.powerCd <= 0;
   }
 
-  async init(world: World, variant = this.variant) {
+  async init(world: World) {
     this.group.add(this.tilt);
-    this.initFx();
-    this.variant = ((variant % CAR_VARIANTS) + CAR_VARIANTS) % CAR_VARIANTS;
     await this.setSkin();
+    this.initFx();
     this.x = world.start.x;
     this.z = world.start.z;
     this.heading = world.start.heading;
@@ -173,6 +172,9 @@ export class Car {
     this.z = world.start.z;
     this.heading = world.start.heading;
     this.vx = this.vz = 0;
+    this.speed = 0;
+    this.slip = 0;
+    this.drifting = false;
     this.steerAngle = 0;
     this.driftScore = 0;
     this.groundY = 0;

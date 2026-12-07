@@ -1,27 +1,14 @@
 import * as THREE from 'three';
 import { CAR_COLLISION_RADIUS } from './car';
-import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
+import { instancedStack, loadSheet, shadowPatch, SLICE_GEO, type Placement, type StackDef } from './stack';
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, indexTrackPoints, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
-
-/* All five are set from the active map in buildWorld. A map may widen its
-   playfield (Interlagos needs 250 units across); maps
-   that declare nothing keep the 172 x 172 world, the 180 unit painted ground
-   and the 2048 px texture they always had. */
-export let WORLD = 172;
-let ROAD_HALF = 4.4;
-let PX = 2048;
-// The painted ground is wider than the playable area, so props and the camera
-// never see the texture edge.
-let GX = 180;
-let HALF_G = GX / 2;
-let PPU = PX / GX;
-let HALF = WORLD / 2;
 
 export interface Collider { x: number; z: number; r: number }
 
 export interface World {
   group: THREE.Group;
+  dispose(): void;
   sky: string;
   roadHalf: number;
   /** half the playfield side: the car is kept inside it */
@@ -691,7 +678,7 @@ function edgeAt(track: P2[], i: number, dist: number): P2 {
   return { x: track[i].x + (dz / len) * dist, z: track[i].z - (dx / len) * dist };
 }
 
-function strokePath(ctx: CanvasRenderingContext2D, pts: P2[], color: string, width: number,
+function strokeGroundPath(HALF_G: number, PPU: number, ctx: CanvasRenderingContext2D, pts: P2[], color: string, width: number,
   close = true) {
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
@@ -706,7 +693,7 @@ function strokePath(ctx: CanvasRenderingContext2D, pts: P2[], color: string, wid
   ctx.stroke();
 }
 
-function dotted(ctx: CanvasRenderingContext2D, pts: P2[], color: string, width: number, on: number, off: number,
+function dottedGroundPath(HALF_G: number, PPU: number, ctx: CanvasRenderingContext2D, pts: P2[], color: string, width: number, on: number, off: number,
   close = true) {
   ctx.save();
   ctx.strokeStyle = color;
@@ -723,7 +710,11 @@ function dotted(ctx: CanvasRenderingContext2D, pts: P2[], color: string, width: 
   ctx.restore();
 }
 
-function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean, nearRoad: ReturnType<typeof indexTrackPoints>): HTMLCanvasElement {
+function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean, nearRoad: ReturnType<typeof indexTrackPoints>,
+  ROAD_HALF: number, GX: number, PX: number): HTMLCanvasElement {
+  const HALF_G = GX / 2, PPU = PX / GX;
+  const strokePath = strokeGroundPath.bind(null, HALF_G, PPU);
+  const dotted = dottedGroundPath.bind(null, HALF_G, PPU);
   const cv = document.createElement('canvas');
   cv.width = cv.height = PX;
   const g = cv.getContext('2d')!;
@@ -1647,17 +1638,14 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       ? document.fonts.load('bold 27px "Drift Japanese"', '桜').catch(() => [])
       : null,
   ]);
-  ROAD_HALF = map.roadHalf ?? 4.4;
-  WORLD = map.world ?? 172;
-  GX = WORLD + 2 * (map.groundPad ?? 4);
+  const ROAD_HALF = map.roadHalf ?? 4.4;
+  const WORLD = map.world ?? 172;
+  const GX = WORLD + 2 * (map.groundPad ?? 4);
   // a wide playfield needs more pixels per unit or the ground goes soft; a
   // padded one keeps the default 2048 px over 180 m so its pixel art holds
-  PX = WORLD > 300 ? 3072 : Math.round((2048 * GX) / 180);
-  HALF_G = GX / 2;
-  PPU = PX / GX;
-  HALF = WORLD / 2;
+  const PX = WORLD > 300 ? 3072 : Math.round((2048 * GX) / 180);
+  const HALF = WORLD / 2;
   const group = new THREE.Group();
-  scene.add(group);
 
   const track = sampleTrack(map.ctrl, map.smooth !== false);
 
@@ -1764,7 +1752,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const p = track[i];
     return !!bridge && onUpperBranch(i)
       && Math.abs((p.x - bridge.cx) * bridge.dirx + (p.z - bridge.cz) * bridge.dirz) < bridge.ramp;
-  }, nearbyRoad);
+  }, nearbyRoad, ROAD_HALF, GX, PX);
   const groundTex = new THREE.CanvasTexture(canvas);
   groundTex.magFilter = THREE.NearestFilter;
   groundTex.minFilter = THREE.NearestFilter;
@@ -1807,7 +1795,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   skidMesh.position.y = 0.008;
   skidMesh.renderOrder = 1;
   group.add(skidMesh);
-  let skidDirty = false, skidPending = false;
+  let skidDirty = false, skidPending = false, hasSkids = false;
 
   const addSkid = (x: number, z: number, angle: number, strength: number) => {
     if (skidPending) return;
@@ -1821,10 +1809,13 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     skidCtx.fillRect(-2.2, -5, 2.0, 10);
     skidCtx.fillRect(0.6, -5, 2.0, 10);
     skidCtx.restore();
+    hasSkids = true;
     skidDirty = true;
     requestAnimationFrame(() => { skidPending = false; });
   };
   const clearSkid = () => {
+    if (!hasSkids) return;
+    hasSkids = false;
     skidCtx.clearRect(0, 0, SK, SK);
     skidDirty = true;
   };
@@ -3480,8 +3471,27 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   // instanced mesh per colour for the whole furniture layer of the map.
   bakeBoxes(group);
 
+  const sharedSheets = new Set([pineTex, sakuraTex, palmTex, rockTex, markerTex, tyreTex, bldA, bldB, bldC, shadowTex, fenceTex]);
+  scene.add(group);
   return {
     group, colliders, roadAt, kerbAt, start, addSkid, clearSkid,
+    dispose() {
+      group.removeFromParent();
+      const resources = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
+      group.traverse((object) => {
+        if (!(object instanceof THREE.Mesh || object instanceof THREE.Points)) return;
+        if (object instanceof THREE.InstancedMesh) object.dispose();
+        if (object.geometry !== UNIT_BOX && object.geometry !== SLICE_GEO) resources.add(object.geometry);
+        const materials: THREE.Material[] = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) {
+          resources.add(material);
+          const tex = (material as THREE.MeshBasicMaterial).map;
+          if (tex && !sharedSheets.has(tex)) resources.add(tex);
+        }
+      });
+      for (const resource of resources) resource.dispose();
+      group.clear();
+    },
     roadHalf: ROAD_HALF,
     half: HALF,
     sky: map.sky ?? '#4e7a45',

@@ -221,7 +221,7 @@ export class PixelUI {
   private w = 576;
   private h = 360;
 
-  private mapPts: Float32Array;
+  private mapPts = new Float32Array();
   private mapCX = 0; private mapCZ = 0; private mapExt = 1;
   private tickX = 0; private tickZ = 0; private tickNX = 0; private tickNZ = 0;
 
@@ -318,7 +318,24 @@ export class PixelUI {
 
   constructor(private canvas: HTMLCanvasElement, track: { x: number; z: number }[], start?: { x: number; z: number }) {
     this.ctx = canvas.getContext('2d')!;
+    this.setCircuit(track, start);
+    this.resize();
 
+    /* hover and press are the UI's own business: #ui is pointer-events:none, so
+       the probes ride the window, and they only ever read this.buttons — the
+       same rects the frame was drawn with, never a second guess at them */
+    addEventListener('pointermove', (e) => { this.hx = e.clientX; this.hy = e.clientY; });
+    addEventListener('pointerdown', (e) => {
+      this.hx = e.clientX; this.hy = e.clientY;
+      const id = this.hitIdAt(e.clientX, e.clientY);
+      if (!id) { this.menuOpen = false; return; }
+      this.pressId = id;
+      this.pressAt = -1;
+      if (id !== 'menu') this.menuOpen = false;
+    }, true);
+  }
+
+  setCircuit(track: { x: number; z: number }[], start?: { x: number; z: number }) {
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const p of track) {
       if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
@@ -347,20 +364,9 @@ export class PixelUI {
     this.tickZ = (a.z - this.mapCZ) / this.mapExt;
     this.tickNX = -dz; this.tickNZ = dx;
 
-    this.resize();
-
-    /* hover and press are the UI's own business: #ui is pointer-events:none, so
-       the probes ride the window, and they only ever read this.buttons — the
-       same rects the frame was drawn with, never a second guess at them */
-    addEventListener('pointermove', (e) => { this.hx = e.clientX; this.hy = e.clientY; });
-    addEventListener('pointerdown', (e) => {
-      this.hx = e.clientX; this.hy = e.clientY;
-      const id = this.hitIdAt(e.clientX, e.clientY);
-      if (!id) { this.menuOpen = false; return; }
-      this.pressId = id;
-      this.pressAt = -1;
-      if (id !== 'menu') this.menuOpen = false;
-    }, true);
+    this.titleAt = -1;
+    this.menuOpen = false;
+    this.pressId = null;
   }
 
   /** the corner menu is drawn and hit-tested here: main.ts only forwards the
