@@ -4,6 +4,8 @@
 //   - no car may outrun the anti-cheat's derived speed cap
 // Fails CI. Run by `npm test`.
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
 
 const src = fs.readFileSync(new URL('../src/carStats.ts', import.meta.url), 'utf8');
 const rows = [...src.matchAll(/\{\s*top:\s*([\d.]+),\s*accel:\s*([\d.]+),\s*grip:\s*([\d.]+),\s*steer:\s*([\d.]+),\s*power:\s*([\d.]+)\s*\}/g)]
@@ -45,3 +47,36 @@ const best = Math.max(...ratings);
 const tied = ratings.filter((r) => r === best).length;
 if (ratings[2] !== best || tied !== 1) fail(`the tunnel's power rating must be the unique top, got ${ratings}`);
 console.log(`car-stats: power ratings ${ratings.join(' / ')} — tunnel is the unique top`);
+
+const vite = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
+try {
+  const { Car } = await vite.ssrLoadModule('/src/car.ts');
+  const road = {
+    roadAt: () => true,
+    kerbAt: () => false,
+    colliders: [],
+    half: 1000,
+  };
+  const dt = 1 / 120;
+  for (const [variant, name] of names.entries()) {
+    const car = new Car();
+    car.variant = variant;
+    await car.setSkin();
+    for (let step = 0; step < 120; step++) {
+      car.update(dt, { throttle: 1, steer: 0, handbrake: false }, road);
+    }
+    assert.ok(car.speed * 3.6 >= 80, `${name} should reach 80 km/h within one second`);
+    for (let step = 0; step < 360; step++) {
+      car.update(dt, { throttle: 1, steer: 0, handbrake: false }, road);
+    }
+    assert.ok(car.speed * 3.6 >= 120, `${name} should reach 120 km/h on tarmac`);
+    const brakeStart = car.z;
+    for (let step = 0; step < 120 && car.speed > 0.6; step++) {
+      car.update(dt, { throttle: -1, steer: 0, handbrake: false }, road);
+    }
+    assert.ok(car.speed <= 0.6 && brakeStart - car.z < 14, `${name} should stop within 14 m`);
+  }
+  console.log('car-stats: all cars meet the launch, top speed, and braking targets at 120 Hz');
+} finally {
+  await vite.close();
+}

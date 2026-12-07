@@ -232,7 +232,7 @@ export class Car {
       const top = st.top * surface * speedK;
       if (vLong < top) vLong += st.accel * throttle * surface * accelK * dt;
     } else if (throttle < 0) {
-      if (vLong > 0.6) vLong -= 34 * dt;
+      if (vLong > 0.6) vLong -= 43 * dt;
       else if (vLong > -10) vLong += 13 * throttle * surface * dt;
     }
     // rolling drag
@@ -242,16 +242,16 @@ export class Car {
 
     // steering: less lock at speed, smooth into it
     // less lock the faster you go: full lock at a crawl, ~18deg at top speed
-    const lock = MAX_STEER * st.steer * (1 - 0.68 * Math.min(1, Math.abs(vLong) / 24)) * (powered ? power.steer : 1);
+    const lock = MAX_STEER * st.steer * (1 - 0.68 * Math.min(1, Math.abs(vLong) / 27)) * (powered ? power.steer : 1);
     const target = c.steer * lock;
-    this.steerAngle += (target - this.steerAngle) * Math.min(1, dt * 9);
+    this.steerAngle += (target - this.steerAngle) * Math.min(1, dt * 10);
 
     const yawRate = (vLong / WHEELBASE) * Math.tan(this.steerAngle);
     this.heading += yawRate * dt;
 
     // lateral grip: low grip = the car keeps its old velocity while the nose turns
     const gripK = powered ? (power.driftGrip ?? power.grip) : 1;
-    const grip = (c.handbrake ? 2.1 : this.onRoad ? 9.5 : 5.0) * st.grip * gripK;
+    const grip = (c.handbrake ? 2.35 : this.onRoad ? 10.65 : 5.6) * st.grip * gripK;
     vLat *= Math.exp(-grip * dt);
     if (c.handbrake && Math.abs(vLong) > 4) vLat += -yawRate * 0.55 * dt * Math.abs(vLong);
 

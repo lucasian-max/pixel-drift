@@ -24,13 +24,13 @@ export interface CarStats {
 export const CAR_STATS: CarStats[] = [
   // PEARL GT — the tidy one: best grip, quickest lock, and close to Group B on
   // raw tarmac pace so clean lines stay competitive.
-  { top: 32.5, accel: 25.5, grip: 1.16, steer: 1.08, power: 1.05 },
+  { top: 36.5, accel: 32, grip: 1.16, steer: 1.08, power: 1.05 },
   // GROUP B — the loud one: highest top end and launch, lowest grip. Point it
   // before you squeeze it.
-  { top: 33, accel: 26, grip: 0.78, steer: 0.88, power: 1.00 },
+  { top: 37, accel: 32.5, grip: 0.78, steer: 0.88, power: 1.00 },
   // DUNE RUNNER — rally chassis: competitive tarmac pace, off-road surface
   // immunity, and the tunnel placement with an exit surge.
-  { top: 30.5, accel: 24, grip: 1.08, steer: 0.97, power: 0.90 },
+  { top: 34.25, accel: 30, grip: 1.08, steer: 0.97, power: 0.90 },
 ];
 
 export interface OffRoadStats {
@@ -54,8 +54,8 @@ export const CAR_OFFROAD: OffRoadStats[] = [
  * table carries it (./powers `rating`).
  */
 const AXES = [
-  { label: 'SPEED', lo: 24, hi: 34 },
-  { label: 'ACCEL', lo: 16, hi: 28 },
+  { label: 'SPEED', lo: 27, hi: 38.25 },
+  { label: 'ACCEL', lo: 20, hi: 35 },
   { label: 'GRIP', lo: 0.70, hi: 1.20 },
   { label: 'HANDLING', lo: 0.80, hi: 1.10 },
   // not derived from a value: the power table's own strength rating
