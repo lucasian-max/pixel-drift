@@ -23,6 +23,7 @@ import { browserLegacyLayoutId, layoutId, legacyLayoutId } from '../src/layout-i
 import { localBestKey, readLocalBest } from '../src/localBest.ts';
 import { ACT_FIELDS, OBS_FIELDS, Recorder } from '../src/recorder.ts';
 import { appendLapTracePoint, appendTunnelBlink, recordLapSample } from '../src/lapTrace.ts';
+import { tunnelAim } from '../src/tunnel-aim.ts';
 import { LAP_TRACE_SAMPLE_MS, MAX_LAP_TIME_MS, MAX_LAP_TRACE_POINTS } from '../src/lap-limits.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -935,6 +936,25 @@ test('a Tunnel trace stamps an exact departure when the car has not moved since 
   appendTunnelBlink(trace, { x: 0, z: 0, t: 300 }, { x: 40, z: 0, t: 300 });
   assert.deepEqual(trace, [{ x: 0, z: 0, t: 200 }, { x: 0, z: 0, t: 300 },
     { x: 40, z: 0, t: 300, e: 'blink' }]);
+});
+
+test('a Tunnel crossing the finish cannot aim beyond the trace gate', () => {
+  const { points, start: gate } = DATA.sakura;
+  const n = points.length - 1;
+  const dist = ([x, z]) => Math.hypot(x - gate.x, z - gate.z);
+  const start = points.reduce((best, p, i) => dist(p) < dist(points[best]) ? i : best, 0);
+  const at = (i) => {
+    const [x, z] = points[(start + i) % n];
+    return { x, z };
+  };
+  const origin = at(n - 8);
+  const pointer = at(82);
+  assert.ok(Math.hypot(pointer.x - gate.x, pointer.z - gate.z) > 35);
+  assert.ok(Math.hypot(pointer.x - origin.x, pointer.z - origin.z) < 40);
+  const landing = tunnelAim(origin, pointer, gate);
+  assert.ok(Math.hypot(landing.x - gate.x, landing.z - gate.z) <= 35,
+    `landing is ${Math.hypot(landing.x - gate.x, landing.z - gate.z)} m from the gate`);
+  assert.ok(Math.hypot(landing.x - pointer.x, landing.z - pointer.z) < 5);
 });
 
 /* Submissions captured from real validator runs, replayed byte-for-byte. These

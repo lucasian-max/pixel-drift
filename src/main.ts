@@ -24,6 +24,7 @@ import type { LapTracePoint } from './account';
 import { appendLapTracePoint, appendTunnelBlink, recordLapSample } from './lapTrace';
 import { MAX_LAP_TIME_MS } from './lap-limits.mjs';
 import { LAP_GATE_RADIUS } from './layout-cutover.mjs';
+import { tunnelAim } from './tunnel-aim';
 import { circuitArc, signedCircuitArc, TUNNEL_ARC_LIMIT, TUNNEL_RADIUS } from './tunnel-limits.mjs';
 import { GhostReplay } from './ghost';
 import { traceDriftCombo, driftBonusMs } from './drift';
@@ -406,13 +407,17 @@ async function boot() {
     aimRay.setFromCamera(aimNdc, camera);
     aimRay.ray.intersectPlane(aimPlane, aimPoint);
   };
-  /** the aimed point, clamped to the power's blink radius around the car */
+  const crossesTunnelFinish = (x: number, z: number) => {
+    if (!started || prevU <= 0.8) return false;
+    const idx = nearestIndex(x, z);
+    const u = ((idx - startIdx + track.length) % track.length) / track.length;
+    const arc = signedCircuitArc(trackArc, nearest, idx);
+    return u < 0.2 && arc > 0 && arc <= TUNNEL_ARC_LIMIT && progress + 1 + u - prevU > 0.85;
+  };
+
   const clampedAim = () => {
-    const r = car.power.blink ?? TUNNEL_RADIUS;
-    const dx = aimPoint.x - car.x, dz = aimPoint.z - car.z;
-    const d = Math.hypot(dx, dz);
-    if (d <= r || d === 0) return { x: aimPoint.x, z: aimPoint.z };
-    return { x: car.x + (dx / d) * r, z: car.z + (dz / d) * r };
+    const target = tunnelAim(car, aimPoint);
+    return crossesTunnelFinish(target.x, target.z) ? tunnelAim(car, aimPoint, world.start) : target;
   };
   const recorder = new Recorder({
     id: mapId,
@@ -1149,11 +1154,13 @@ async function boot() {
   const placeWormhole = () => {
     if (!car.aiming) return;
     const a = clampedAim();
+    if (a.x === car.x && a.z === car.z) return;
     const departure: LapTracePoint = {
       x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), s: +car.slip.toFixed(2),
       t: Math.round(lapTime * 1000),
     };
-    if (car.confirmAim(world, a.x, a.z)) {
+    if (car.confirmAim(world, a.x, a.z, (x, z) =>
+      Math.hypot(x - world.start.x, z - world.start.z) <= LAP_GATE_RADIUS || !crossesTunnelFinish(x, z))) {
       tunnelLanded = true;
       net.markBlink();
       sound.powerLand();   // the snap, once the placement is committed
@@ -1547,11 +1554,12 @@ async function boot() {
         /* the wrap is open: the sim freezes while the aim disc tracks the pointer */
         input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyV', 'KeyX', 'KeyR');
         aimUI.place(car.x, car.z, car.heading);
-        aimUI.marker(aimPoint.x, aimPoint.z);
+        const aim = clampedAim();
+        aimUI.marker(aim.x, aim.z);
         aimUI.show(true);
       } else {
         aimUI.show(false);
-        acc += dt;
+        if (!tunnelLanded) acc += dt;
         let steps = 0;
         const stepCap = devFrozen ? devPending : 6;
         /* a room's opponents are bodies, not ghosts: the local car is pushed out
@@ -1644,7 +1652,7 @@ async function boot() {
       resetTrace();
       lapTrace.push({ x: car.x, z: car.z, t: 0, h: car.heading, s: +car.slip.toFixed(2) });
     }
-    if (started && !raceHeld && !car.aiming && !input.paused && !devFrozen) {
+    if (started && !raceHeld && !landed && !car.aiming && !input.paused && !devFrozen) {
       lapTime += dt;
       recorder.beginLap(lapInfo());
     }

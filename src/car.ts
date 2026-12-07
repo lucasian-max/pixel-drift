@@ -130,7 +130,7 @@ export class Car {
   }
 
   /** Place the car at the aimed point, clamped inside the blink radius. */
-  confirmAim(world: World, x: number, z: number): boolean {
+  confirmAim(world: World, x: number, z: number, canLand?: (x: number, z: number) => boolean): boolean {
     if (!this.aiming) return false;
     const p = this.power;
     let dx = x - this.x, dz = z - this.z;
@@ -138,8 +138,7 @@ export class Car {
     const r = p.blink ?? TUNNEL_RADIUS;
     if (d > r) { dx *= r / d; dz *= r / d; }
     const ox = this.x, oz = this.z;
-    this.aiming = false;
-    this.dropWormRing(world, this.x, this.z);     // the sand bursts where we left
+    const vx = this.vx, vz = this.vz;
     this.x += dx;
     this.z += dz;
     this.collide(world, false);                   // never arrive inside a wall
@@ -154,6 +153,13 @@ export class Car {
       px = this.x - ox; pz = this.z - oz;
       pd = Math.hypot(px, pz);
     }
+    if (canLand && !canLand(this.x, this.z)) {
+      this.x = ox; this.z = oz;
+      this.vx = vx; this.vz = vz;
+      return false;
+    }
+    this.aiming = false;
+    this.dropWormRing(world, ox, oz);             // the sand bursts where we left
     this.fxFlash = 0.38;                          // arrival ground-ring flash
     this.powerTime = p.duration;
     this.powerCd = p.cooldown * (CAR_STATS[this.variant]?.power ?? 1);
