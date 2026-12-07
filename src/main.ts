@@ -380,7 +380,6 @@ async function boot() {
     world.group.traverse((o) => { if (o.name === 'gantryBanner') o.visible = on; });
   };
   setGantryBanner(false);
-  const car = await new Car().init(world);
   // ?car=N stays for previews and probes; otherwise the player's DEFAULT CAR
   // from SETTINGS is what they start on (PEARL GT until they pick one).
   let defaultCar = 0;
@@ -389,7 +388,7 @@ async function boot() {
     if (Number.isInteger(savedCar) && savedCar >= 0 && savedCar < CAR_NAMES.length) defaultCar = savedCar;
   } catch { /* private mode */ }
   const entryCar = Number(hostCar ?? params.get('car') ?? defaultCar);
-  car.setVariant(Number.isFinite(entryCar) ? entryCar : 0);
+  const car = await new Car().init(world, Number.isFinite(entryCar) ? entryCar : 0);
   scene.add(car.group);
   const aimUI = createWormAimRing(CAR_POWERS.find((p) => p.blink)?.blink ?? 22);
   scene.add(aimUI.group);
@@ -702,6 +701,7 @@ async function boot() {
     const m = MAPS[Math.max(0, Math.min(MAPS.length - 1, i))];
     if (!m) return;
     if (roomParam) { net.switchMap(m.id); return; }   // the room answers, no-ops and all
+    if (m.id === mapId) return;
     goToCircuit(m.id);
   };
   const gotoMap = (delta: number) => pickCircuit((mapIndex + delta + MAPS.length) % MAPS.length);

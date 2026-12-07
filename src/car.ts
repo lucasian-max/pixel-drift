@@ -74,10 +74,11 @@ export class Car {
     return this.powerCd <= 0;
   }
 
-  async init(world: World) {
+  async init(world: World, variant = this.variant) {
     this.group.add(this.tilt);
-    await this.setSkin();
     this.initFx();
+    this.variant = ((variant % CAR_VARIANTS) + CAR_VARIANTS) % CAR_VARIANTS;
+    await this.setSkin();
     this.x = world.start.x;
     this.z = world.start.z;
     this.heading = world.start.heading;

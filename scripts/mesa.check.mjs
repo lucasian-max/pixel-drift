@@ -13,6 +13,7 @@ registerHooks({
 // Keep the real scene, collision generation and physics; stub only texture I/O.
 const noop = () => {};
 let paintOrder;
+const spriteRequests = [];
 const paint = new Proxy({
   createRadialGradient: () => ({ addColorStop: noop }),
   measureText: () => ({ width: 0 }),
@@ -26,17 +27,39 @@ globalThis.document = {
   createElementNS: () => ({
     addEventListener(type, fn) { if (type === 'load') this.load = fn; },
     removeEventListener: noop,
-    set src(url) { this.url = url; queueMicrotask(() => this.load()); },
+    set src(url) { this.url = url; spriteRequests.push(url); queueMicrotask(() => this.load()); },
   }),
 };
 globalThis.requestAnimationFrame = queueMicrotask;
 
 const { buildWorld, MAPS } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
+const { indexTrackPoints } = await import('../src/trackside.ts');
 const world = await buildWorld(new Scene(), 'mesa');
+const mesaSprites = spriteRequests.slice();
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
 const fromTrack = (x, z) => Math.min(...track.map((p) => Math.hypot(x - p.x, z - p.z)));
+
+test('Mirage Mesa does not load tree or town sprites from other circuits', () => {
+  assert.ok(mesaSprites.some((url) => url.includes('/sprites/palm.png')));
+  assert.ok(!mesaSprites.some((url) => /\/sprites\/(sakura|pine-snow|building-[abc])\.png/.test(url)));
+});
+
+test('track point index matches the full scan across cell and radius boundaries', () => {
+  const points = [...track, { x: -8, z: 8 }];
+  const within = indexTrackPoints(points);
+  for (let x = -100; x <= 100; x += 8.25) {
+    for (let z = -100; z <= 100; z += 7.75) {
+      for (const r of [0, 3.7, 8, 20]) {
+        assert.equal(within(x, z, r), points.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r));
+      }
+    }
+  }
+  const single = indexTrackPoints([{ x: -8, z: 8 }]);
+  assert.equal(single(0, 8, 8), false);
+  assert.equal(single(0, 8, 8.01), true);
+});
 
 test('Mirage Mesa landmarks frame the road without spilling into its runoff', () => {
   assert.equal(world.roadHalf, 3.7);
