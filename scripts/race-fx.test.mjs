@@ -1,17 +1,33 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'vite';
+import * as THREE from 'three';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
-let TyreTrails;
+let TyreTrails, renderedGroundAt;
 try {
-  ({ TyreTrails } = await server.ssrLoadModule('/src/raceFx.ts'));
+  ({ TyreTrails, renderedGroundAt } = await server.ssrLoadModule('/src/raceFx.ts'));
 } finally { await server.close(); }
 
 const pose = (z = 0) => ({ x: 0, z, heading: 0, groundY: 2, trackIndex: 0, speed: 20,
   slip: 6, drifting: true, onRoad: true, onKerb: false, vx: 0, vz: -20 });
 const surface = { roadAt: () => true, groundAt: () => 2 };
 const visibleVertices = trails => [...trails.mesh.geometry.attributes.fxAlpha.array].filter(a => a > 0).length;
+
+test('hill decals sample the rendered triangle, not a buried smooth-height value', () => {
+  const geo = new THREE.PlaneGeometry(4, 4, 2, 2);
+  // First cell's a,b,d,c heights are 0,0,1,0. A bilinear or smooth
+  // approximation would miss the diagonal joining b to d.
+  geo.attributes.position.setZ(1, 1);
+  const ground = new THREE.Mesh(geo);
+  ground.name = 'terrain-surface';
+  const group = new THREE.Group(); group.add(ground);
+  assert.ok(Math.abs(renderedGroundAt({ ...surface, group, groundAt: () => 0 }, pose(), -0.5, -1.5) - 0.75) < 1e-6);
+  assert.ok(Math.abs(renderedGroundAt({ ...surface, group, groundAt: () => 0 }, pose(), -0.5, -0.5) - 0.25) < 1e-6);
+  // Flat ground must not replace the correct bridge deck with height zero.
+  ground.geometry = new THREE.PlaneGeometry(4, 4);
+  assert.equal(renderedGroundAt({ ...surface, group }, pose(), 0, 0), 2);
+});
 
 test('tyre ribbons follow both rear wheels and elevated road surfaces', () => {
   const trails = new TyreTrails(surface);

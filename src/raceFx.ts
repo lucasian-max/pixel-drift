@@ -3,7 +3,27 @@ import type { Car } from './car';
 import type { World } from './world';
 
 type Pose = Pick<Car, 'x' | 'z' | 'heading' | 'groundY' | 'trackIndex' | 'speed' | 'slip' | 'drifting' | 'onRoad' | 'onKerb' | 'vx' | 'vz'>;
-type Surface = Pick<World, 'roadAt' | 'groundAt'>;
+type Surface = Pick<World, 'roadAt' | 'groundAt'> & Partial<Pick<World, 'group'>>;
+
+/** Physics samples a smooth hill; decals must sit on its rendered triangles.
+ * Flat maps retain groundAt so Sakura's upper/lower bridge choice is preserved. */
+export function renderedGroundAt(world: Surface, car: Pose, x: number, z: number): number {
+  const height = world.groundAt?.(x, z, car.heading, car.trackIndex) ?? car.groundY;
+  const mesh = world.group?.getObjectByName('terrain-surface') as THREE.Mesh<THREE.PlaneGeometry> | undefined;
+  const p = mesh?.geometry.parameters;
+  if (!mesh || !p || p.widthSegments <= 1 || p.heightSegments <= 1) return height;
+  const u = (x / p.width + 0.5) * p.widthSegments;
+  const v = (z / p.height + 0.5) * p.heightSegments;
+  const ix = Math.floor(u), iz = Math.floor(v);
+  if (ix < 0 || iz < 0 || ix >= p.widthSegments || iz >= p.heightSegments) return height;
+  const a = iz * (p.widthSegments + 1) + ix, b = a + p.widthSegments + 1;
+  const pos = mesh.geometry.attributes.position;
+  const fx = u - ix, fz = v - iz;
+  // PlaneGeometry indexes each cell as (a,b,d), (b,c,d), not a bilinear patch.
+  return mesh.position.y + (fx + fz <= 1
+    ? pos.getZ(a) * (1 - fx - fz) + pos.getZ(b) * fz + pos.getZ(a + 1) * fx
+    : pos.getZ(b + 1) * (fx + fz - 1) + pos.getZ(b) * (1 - fx) + pos.getZ(a + 1) * (1 - fz));
+}
 
 /** Keep Three's fog, colour management and instancing; add per-particle fading. */
 function fadingMaterial(options: THREE.MeshBasicMaterialParameters) {
@@ -51,7 +71,7 @@ export class TyreTrails {
     const bx = car.x + Math.sin(car.heading) * 1.5, bz = car.z + Math.cos(car.heading) * 1.5;
     const points = [-1, 1].map(side => {
       const x = bx + side * rx * 0.9, z = bz + side * rz * 0.9;
-      const y = this.world.groundAt?.(x, z, car.heading, car.trackIndex) ?? car.groundY;
+      const y = renderedGroundAt(this.world, car, x, z);
       return new THREE.Vector3(x, y + 0.022, z);
     });
     const last = this.last;
@@ -146,7 +166,7 @@ export class RaceFx {
       const bx = car.x + Math.sin(car.heading) * 1.5, bz = car.z + Math.cos(car.heading) * 1.5;
       for (const side of [-1, 1]) {
         const x = bx + side * rx * 0.9, z = bz + side * rz * 0.9;
-        const floor = this.world.groundAt?.(x, z, car.heading, car.trackIndex) ?? car.groundY;
+        const floor = renderedGroundAt(this.world, car, x, z);
         this.emit(x, floor, z, car, intensity, false);
         if (car.onKerb && car.drifting && Math.abs(car.speed) > 12 && Math.random() < 0.35) this.emit(x, floor, z, car, intensity, true);
       }
