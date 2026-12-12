@@ -9,6 +9,7 @@ import { buildWorld, MAPS } from './world';
 import { createWormAimRing } from './wormFx';
 import { Music, trackForMap } from './music';
 import { Car } from './car';
+import { RaceFx } from './raceFx';
 import { CAR_NAMES } from './carModel';
 import { carStatRows } from './carStats';
 import { CAR_POWERS, powerColour } from './powers';
@@ -445,8 +446,9 @@ async function boot() {
 
   const shadowTex = await shadowReady;
   const carShadow = shadowPatch(shadowTex, [{ x: 0, z: 0, rot: 0, scale: 1 }], 2.7);
-  (carShadow.material as THREE.MeshBasicMaterial).opacity = 0.5;
+  (carShadow.material as THREE.MeshBasicMaterial).opacity = 0.64;
   scene.add(carShadow);
+  const raceFx = new RaceFx(scene, world, mapId);
 
   /* ---- ghost car ----------------------------------------------------------
      The map's best lap replayed as a see-through body, paced by the running
@@ -788,6 +790,9 @@ async function boot() {
     garage = on;
     inStudio = on;
     powerInfo = false;
+    raceFx.clear();
+    car.tilt.rotation.z = 0;
+    car.model.rotation.x = 0;
     if (on) {
       garageHome.x = car.x;
       garageHome.z = car.z;
@@ -1183,42 +1188,6 @@ async function boot() {
     camYaw -= (e.clientX - lastX) * 0.008;
     lastX = e.clientX;
   });
-  const puffCanvas = document.createElement('canvas');
-  puffCanvas.width = puffCanvas.height = 16;
-  {
-    const g = puffCanvas.getContext('2d')!;
-    const grd = g.createRadialGradient(8, 8, 1, 8, 8, 8);
-    grd.addColorStop(0, 'rgba(255,255,255,0.85)');
-    grd.addColorStop(0.65, 'rgba(255,255,255,0.3)');
-    grd.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grd;
-    g.fillRect(0, 0, 16, 16);
-  }
-  const puffTex = new THREE.CanvasTexture(puffCanvas);
-  puffTex.magFilter = THREE.NearestFilter;
-  const puffs: { sprite: THREE.Sprite; life: number; max: number; vx: number; vz: number; vy: number }[] = [];
-  for (let i = 0; i < 56; i++) {
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: puffTex, transparent: true, depthWrite: false, toneMapped: false, opacity: 0,
-    }));
-    sprite.visible = false;
-    scene.add(sprite);
-    puffs.push({ sprite, life: 0, max: 1, vx: 0, vz: 0, vy: 0 });
-  }
-  let puffCursor = 0;
-  const puff = (x: number, z: number, vx: number, vz: number, dirt: boolean) => {
-    const p = puffs[puffCursor++ % puffs.length];
-    p.life = p.max = 0.45 + Math.random() * 0.4;
-    p.vx = vx + (Math.random() - 0.5) * 1.3;
-    p.vz = vz + (Math.random() - 0.5) * 1.3;
-    p.vy = 0.3 + Math.random() * 0.8;
-    p.sprite.position.set(x, 0.15, z);
-    p.sprite.visible = true;
-    p.sprite.scale.setScalar(0.45 + Math.random() * 0.35);
-    const m = p.sprite.material as THREE.SpriteMaterial;
-    m.color.set(dirt ? '#c8b98f' : '#b9b3a6');
-    m.opacity = 0.6;
-  };
   const track = world.track;
   let nearest = 0, progress = 0, lapTime = 0, started = false;
   let prevU = 0;
@@ -1291,6 +1260,7 @@ async function boot() {
     finished = false;
     countdownUntil = 0;
     world.clearSkid();
+    raceFx.clear();
     progress = 0;
     lapTime = 0;
     started = false;
@@ -1444,7 +1414,6 @@ async function boot() {
   }
   let last = performance.now() / 1000;
   const STEP = 1 / 120;
-  let dustTimer = 0;
 
   /* ---- ?dev=1 toolkit ------------------------------------------------------
      Inert unless this bundle came from the dev pipeline's vite (DRIFT_DEV=1,
@@ -1704,25 +1673,8 @@ async function boot() {
     });
     world.update(running && !overview && !garage ? car : undefined);
 
-    dustTimer -= dt;
-    if (dustTimer <= 0 && Math.abs(car.speed) > 4) {
-      if (car.drifting || (!car.onRoad && Math.abs(car.speed) > 7)) {
-        dustTimer = car.drifting ? 0.035 : 0.07;
-        const fx = -Math.sin(car.heading), fz = -Math.cos(car.heading);
-        const rx = Math.cos(car.heading), rz = -Math.sin(car.heading);
-        puff(car.x - fx * 1.1 + rx * 0.6, car.z - fz * 1.1 + rz * 0.6, -car.vx * 0.1, -car.vz * 0.1, !car.onRoad);
-        puff(car.x - fx * 1.1 - rx * 0.6, car.z - fz * 1.1 - rz * 0.6, -car.vx * 0.1, -car.vz * 0.1, !car.onRoad);
-      }
-    }
-    for (const p of puffs) {
-      if (p.life <= 0) continue;
-      p.life -= dt;
-      if (p.life <= 0) { p.sprite.visible = false; continue; }
-      p.sprite.position.x += p.vx * dt;
-      p.sprite.position.z += p.vz * dt;
-      p.sprite.position.y += p.vy * dt;
-      p.sprite.scale.multiplyScalar(1 + dt * 1.5);
-      (p.sprite.material as THREE.SpriteMaterial).opacity = Math.max(0, (p.life / p.max) * 0.5);
+    if (!input.paused && !devFrozen && !car.aiming) {
+      raceFx.update(dt, car, camera, running && !overview && !garage && !raceHeld);
     }
 
     const chaseZoom = raceChase ? chaseZoomOut(track, idx, car.onRoad ? car.speed : 0) : 0;
@@ -1741,9 +1693,9 @@ async function boot() {
     camera.position.set(focus.x + cx, Math.sin(PITCH) * CAM_DIST, focus.z + cz);
     camera.lookAt(focus.x, focus.y, focus.z);
 
-    shadowDummy.position.set(car.x + 0.22, car.groundY + 0.016, car.z + 0.26);
+    shadowDummy.position.set(car.x + 0.1, car.groundY + 0.016, car.z + 0.12);
     shadowDummy.rotation.set(0, car.heading, 0);
-    shadowDummy.scale.set(1, 1, 1.3);
+    shadowDummy.scale.set(1, 1, 1.65);
     shadowDummy.updateMatrix();
     carShadow.setMatrixAt(0, shadowDummy.matrix);
     carShadow.instanceMatrix.needsUpdate = true;

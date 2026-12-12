@@ -36,7 +36,6 @@ export class Car {
   variant = 0;
   driftScore = 0;
   onImpact?: (strength: number) => void;
-  private skidTimer = 0;
   powerTime = 0;
   powerCd = 0;
   private fxLight!: THREE.PointLight;
@@ -91,6 +90,7 @@ export class Car {
     this.tilt.add(this.model);
     this.ghostOn = false;
     this.glowOn = false;
+    this.tilt.rotation.z = 0;
   }
 
   setVariant(v: number) {
@@ -177,6 +177,8 @@ export class Car {
     this.groundY = 0;
     this.trackIndex = 0;
     this.pitch = 0;
+    this.tilt.rotation.z = 0;
+    this.model.rotation.x = 0;
     this.powerTime = 0;
     this.powerCd = 0;
     this.powerCharge = 0;
@@ -198,6 +200,8 @@ export class Car {
     this.driftScore = 0;
     this.drifting = false;
     this.pitch = 0;
+    this.tilt.rotation.z = 0;
+    this.model.rotation.x = 0;
     this.groundY = groundY;
     this.aiming = false;
     this.sync();
@@ -277,15 +281,6 @@ export class Car {
       }
     } else this.driftScore = Math.max(0, this.driftScore - dt * 26);
 
-    // skid marks + dust from the rear wheels
-    this.skidTimer -= dt;
-    if (this.drifting && this.skidTimer <= 0) {
-      this.skidTimer = 0.028;
-      const bx = this.x + fx * -1.05, bz = this.z + fz * -1.05;
-      world.addSkid(bx + rx * 0.55, bz + rz * 0.55, this.heading, this.slip / 8);
-      world.addSkid(bx - rx * 0.55, bz - rz * 0.55, this.heading, this.slip / 8);
-    }
-
     const wasPowered = this.powerTime > 0;
     this.groundY = world.groundAt ? world.groundAt(this.x, this.z, this.heading, this.trackIndex) : 0;
     if (world.groundAt) {
@@ -322,7 +317,15 @@ export class Car {
     for (const b of brakes) {
       const mat = b.material as THREE.MeshLambertMaterial;
       mat.emissiveIntensity = lit ? 3.2 : 0.5;
+      const core = b.getObjectByName('brake-core');
+      if (core) core.visible = lit;
     }
+    // Weight transfer is presentation only: never feed these angles into the sim.
+    const settle = 1 - Math.exp(-dt * 9);
+    const roll = THREE.MathUtils.clamp(this.steerAngle * vLong * 0.006, -0.045, 0.045);
+    this.tilt.rotation.z += (roll - this.tilt.rotation.z) * settle;
+    const dive = Math.abs(vLong) > 2 ? (c.throttle < 0 ? -0.025 : c.throttle > 0 ? 0.009 : 0) : 0;
+    this.model.rotation.x += (dive - this.model.rotation.x) * settle;
     const t = performance.now() * 0.001;
     this.model.position.y = Math.sin(t * 46) * 0.0016 * Math.min(1, Math.abs(vLong) / 8);
   }
