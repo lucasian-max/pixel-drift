@@ -561,13 +561,29 @@ export class PixelUI {
     }
     if (state.bestFlash) this.bestUntil = Math.max(this.bestUntil, time + 2.6);
 
+    const compact = this.w < 520;
+    const shortCompact = compact && this.h < 250;
+    const compactMessage = state.toast || state.warning || (!state.offTrack ? state.notice : undefined);
+    const messageY = compact ? 66 : 78;
+    // The left instrument column keeps feedback away from the car. The room
+    // or pace chip yields its slot temporarily instead of adding another row.
+    const messageRight = compact ? 152 : this.w;
+    const noticeOnly = !state.toast && !state.warning;
+    const messageRows = compact && compactMessage
+      ? this.wrap(compactMessage, noticeOnly ? 114 : 118, 8, 700, 0, true) : [];
+    const feedbackBottom = messageRows.length
+      ? messageY + (noticeOnly ? 16 : 15) + (messageRows.length - 1) * 10 : state.offTrack ? 99 : 81;
+    const countdownY = compact ? feedbackBottom + 6 : 48;
+    const leftBottom = (state.countdown ?? 0) > 0 ? countdownY + 22 : feedbackBottom;
+
     const tx = 8, ty = 8, tw = 136, th = 54;
     this.instrument(tx, ty, tw, th, undefined, CREAM);
-    c.fillStyle = INK;
+    c.fillStyle = compact && time < this.bestUntil ? ACCENT : INK;
     c.fillRect(tx + 1, ty + 1, tw - 2, 13);
     const lapLabel = 'LAP ' + Math.min(99, state.laps + 1).toString().padStart(2, '0')
       + (state.room ? ` / ${state.lapsToFinish ?? 3}` : '');
-    this.text(lapLabel, tx + 8, ty + 3, { size: 8, weight: 700, color: CREAM });
+    this.text(compact && time < this.bestUntil ? 'NEW BEST' : lapLabel,
+      tx + 8, ty + 3, { size: 8, weight: 700, color: CREAM });
     for (let row = 0; row < 2; row++) {
       for (let col = 0; col < 4; col++) {
         c.fillStyle = (row + col) % 2 === 0 ? CREAM : HUD_EDGE;
@@ -585,10 +601,9 @@ export class PixelUI {
     /* the PB chip is a solo instrument: it reads your stored best's pace, and a
        room's race is the racers around you, not your own board time. Its slot in
        this column is where the room chip docks instead. */
-    if (!state.room) this.drawPaceChip(state);
+    if (!state.room && !(compact && compactMessage)) this.drawPaceChip(state);
 
-    const compact = this.w < 520;
-    const dw = 96, dh = 52, dx = this.w - dw - 8, dy = compact ? 76 : 34;
+    const dw = 96, dh = shortCompact ? 46 : 52, dx = this.w - dw - 8, dy = compact ? 76 : 34;
     const drifting = car.drifting;
     this.instrument(dx, dy, dw, dh, drifting ? ACCENT : undefined);
     this.text('DRIFT', dx + 8, dy + 5, { size: 8, weight: 700, color: HUD_DIM });
@@ -689,24 +704,19 @@ export class PixelUI {
       });
     }
 
-    // Short boards have no lane above the speedometer at y=136. Dock their
-    // messages below the lap column instead, stopping before the drift panel.
-    const shortCompact = compact && this.h < 250;
-    const messageY = shortCompact ? 84 : compact ? 136 : 78;
-    const messageRight = shortCompact ? dx - 8 : this.w;
-    if (state.warning) this.drawToast(state.warning, messageY, messageRight);
+    if (state.warning) {
+      if (!(compact && state.toast)) this.drawToast(state.warning, messageY, messageRight);
+    }
     else if (state.offTrack) {
-      this.drawOffChip(time);
-    } else if (state.notice) {
+      if (!(compact && state.toast)) this.drawOffChip(time);
+    } else if (state.notice && !(compact && state.toast)) {
       this.drawNotice(state.notice, messageY, messageRight);
     }
 
-    if (time < this.bestUntil) {
+    if (!compact && time < this.bestUntil) {
       const bbw = 118, bbh = 22;
       const bx = Math.round(this.w / 2 - bbw / 2);
-      // The power banner occupies the old y=50 slot on compact boards;
-      // messages have their own lane below the drift instrument.
-      const by = compact ? 104 : 50;
+      const by = 50;
       pxRect(c, bx, by, bbw, bbh, ACCENT);
       pxBorder(c, bx, by, bbw, bbh, (time * 10) % 2 < 1 ? 'rgba(242,238,225,1)' : 'rgba(242,238,225,0.3)');
       this.text('NEW BEST', this.w / 2, by + 3, { size: 16, weight: 700, color: CREAM, align: 'center' });
@@ -728,7 +738,8 @@ export class PixelUI {
     let stage = (state.mapName ?? state.maps?.[state.mapIndex ?? 0]?.name ?? 'PIXEL DRIFT').toUpperCase();
     this.font(8, 700);
     const stageW = Math.ceil(c.measureText(stage).width);
-    const ms = this.w < 480 || shortCompact ? 80 : Math.max(96, Math.min(112, stageW + 12));
+    const ms = shortCompact ? Math.max(40, Math.min(80, this.h - 26 - leftBottom - 8))
+      : this.w < 480 ? 80 : Math.max(96, Math.min(112, stageW + 12));
     const mx = 8, my = this.h - ms - 26;
     const circuitInk = mapAccent(state.maps?.[state.mapIndex ?? 0]?.id);
     this.instrument(mx, my, ms, ms, circuitInk);
@@ -779,17 +790,14 @@ export class PixelUI {
     }
 
     if (state.aiming || state.laps === 0) {
-      /* every hint the race has, in the strip between the minimap and the
-         speedo, wrapped before a single key is dropped: at 4:3 the old line
-         lost exactly POWER and RESET, which are the two keys a beached beginner
-         needs most. Three rows or more go on one plate instead of three loose
-         chips, so a narrow board reads as a legend rather than a stack. */
+      // Optional driving tips must fit the gap, not cover either instrument.
       const parts = state.aiming ? ['AIM', 'CLICK TO PLACE', 'ESC CANCELS']
         : ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT/F POWER', 'R RESET'];
       const weight = state.aiming ? 700 : 400;
-      const pad = this.w < 480 ? 12 : 16;
       const gapL = mx + ms + 8, gapR = this.w - 158 - 8;
-      const rows = this.fitRows(parts, gapR - gapL, pad, weight);
+      const pad = state.aiming && gapR - gapL < 100 ? 8 : this.w < 480 ? 12 : 16;
+      const rows = state.aiming ? this.wrap('AIM CLICK TO PLACE ESC CANCELS', gapR - gapL - pad, 8, weight)
+        : this.fitRows(parts, gapR - gapL, pad, weight);
       this.font(8, weight);
       const hw = Math.max(...rows.map((r) => Math.ceil(c.measureText(r).width))) + pad;
       /* the strip sits centred on the board, unless that would run under one of
@@ -799,11 +807,13 @@ export class PixelUI {
       const hx = Math.round(cx0 - hw / 2);
       const top = this.h - 18 - (rows.length - 1) * 16;
       const ph = 14 + (rows.length - 1) * 16;
-      pxRect(c, hx, top, hw, ph, state.aiming ? CREAM : SLAB);
-      pxBorder(c, hx, top, hw, ph, state.aiming
-        ? (time * 3) % 1 < 0.5 ? INK : 'rgba(21,24,26,0.35)' : LINE);
-      rows.forEach((row, i) => this.text(row, cx0, this.h - 18 - (rows.length - 1 - i) * 16 + 3,
-        { size: 8, weight, color: state.aiming ? INK : 'rgba(242,238,225,0.8)', align: 'center' }));
+      if (hw <= gapR - gapL && top >= this.h / 2 + 20) {
+        pxRect(c, hx, top, hw, ph, state.aiming ? CREAM : SLAB);
+        pxBorder(c, hx, top, hw, ph, state.aiming
+          ? (time * 3) % 1 < 0.5 ? INK : 'rgba(21,24,26,0.35)' : LINE);
+        rows.forEach((row, i) => this.text(row, cx0, this.h - 18 - (rows.length - 1 - i) * 16 + 3,
+          { size: 8, weight, color: state.aiming ? INK : 'rgba(242,238,225,0.8)', align: 'center' }));
+      }
     }
 
     if (state.lapBar && !state.aiming) {
@@ -836,14 +846,12 @@ export class PixelUI {
     /* the room chip is a lobby-and-race label, never a banner: docked under the
        lap block it reads in the same corner column as everything else the race
        keeps about itself, and the top of the screen stays track */
-    if (state.room) this.drawRoomChip(state, 66, 'left');
+    if (state.room && !(compact && compactMessage)) this.drawRoomChip(state, 66, 'left');
     if (state.toast) this.drawToast(state.toast, messageY, messageRight);
     if ((state.countdown ?? 0) > 0) {
       const n = Math.ceil(state.countdown!);
-      const cx = Math.round(this.w / 2);
-      // Share the PB feedback slot, not the power or join-toast lane.
-      // A countdown cannot coincide with a completed lap.
-      const cy = compact ? 104 : 48;
+      const cx = compact ? 34 : Math.round(this.w / 2);
+      const cy = countdownY;
       pxRect(c, cx - 26, cy, 52, 22, 'rgba(16,19,22,0.85)');
       pxBorder(c, cx - 26, cy, 52, 22, LINE);
       for (let i = 0; i < 3; i++) {
@@ -1230,13 +1238,24 @@ export class PixelUI {
   }
 
   /** greedy wrap against a pixel width, measured at the spacing it draws with */
-  private wrap(s: string, maxW: number, size: number, weight: number, spacing = 0): string[] {
+  private wrap(s: string, maxW: number, size: number, weight: number, spacing = 0, breakWords = false): string[] {
     const c = this.ctx;
     this.font(size, weight);
     c.letterSpacing = `${spacing}px`;
     const out: string[] = [];
     let line = '';
-    for (const word of s.split(' ')) {
+    const words = s.split(' ').flatMap((word) => {
+      if (!breakWords || c.measureText(word).width <= maxW) return [word];
+      const chunks: string[] = [];
+      let chunk = '';
+      for (const letter of word) {
+        if (chunk && c.measureText(chunk + letter).width > maxW) { chunks.push(chunk); chunk = ''; }
+        chunk += letter;
+      }
+      if (chunk) chunks.push(chunk);
+      return chunks;
+    });
+    for (const word of words) {
       const test = line ? `${line} ${word}` : word;
       if (line && c.measureText(test).width > maxW) { out.push(line); line = word; }
       else line = test;
@@ -1273,7 +1292,7 @@ export class PixelUI {
 
   private drawNotice(text: string, y: number, right = this.w) {
     const c = this.ctx;
-    const rows = right < this.w ? this.wrap(text, right - 38, 8, 700) : [text];
+    const rows = right < this.w ? this.wrap(text, right - 38, 8, 700, 0, true) : [text];
     this.font(8, 700);
     const w = Math.ceil(Math.max(...rows.map((row) => c.measureText(row).width))) + 22;
     const h = 16 + (rows.length - 1) * 10;
@@ -1288,7 +1307,7 @@ export class PixelUI {
     const c = this.ctx;
     // Preserve rejection reasons after long usernames; ellipsizing the end
     // hides the most useful part of the message on a short, narrow board.
-    const rows = right < this.w ? this.wrap(text, right - 34, 8, 700) : [text];
+    const rows = right < this.w ? this.wrap(text, right - 34, 8, 700, 0, true) : [text];
     this.font(8, 700);
     const w = Math.ceil(Math.max(...rows.map((row) => c.measureText(row).width))) + 18;
     const h = 15 + (rows.length - 1) * 10;
