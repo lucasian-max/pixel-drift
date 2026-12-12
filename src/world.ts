@@ -1809,6 +1809,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     groundGeo,
     new THREE.MeshBasicMaterial({ map: groundTex, toneMapped: false }),
   );
+  ground.name = 'terrain-surface';
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = 0;
   group.add(ground);
