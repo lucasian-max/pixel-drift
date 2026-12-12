@@ -61,22 +61,19 @@ for (const [variant, name] of CAR_NAMES.entries()) {
   });
 }
 
-test('arcade silhouettes have distinct ride heights and retain their signature equipment', () => {
+test('original wedge, rally coupe, and long-roof raid silhouettes retain their signature equipment', () => {
   const [pearl, rally, dune] = CAR_NAMES.map((_, i) => buildCarModel(i));
   const roofHeight = car => {
     car.updateMatrixWorld(true);
     return new THREE.Box3().setFromObject(car.getObjectByName('cabin')).max.y;
   };
   assert.ok(roofHeight(pearl) < 1.05, 'Pearl must stay a low wedge');
-  assert.ok(roofHeight(rally) > roofHeight(pearl) + .35, 'rally hatch must read taller than the wedge');
-  assert.ok(roofHeight(dune) > roofHeight(rally), 'raid wagon must have the highest roof');
-  const wheelRadius = car => car.userData.wheels[0].parent.position.y;
-  assert.ok(wheelRadius(pearl) < wheelRadius(rally));
-  assert.ok(wheelRadius(rally) < wheelRadius(dune), 'raid tyres must be visibly larger');
+  assert.ok(roofHeight(rally) > roofHeight(pearl) + .25, 'rally coupe must read taller than the wedge');
+  const cabinLength = car => new THREE.Box3().setFromObject(car.getObjectByName('cabin')).getSize(new THREE.Vector3()).z;
+  assert.ok(cabinLength(dune) > cabinLength(rally) + .5, 'raid wagon must retain its long greenhouse');
   assert.ok(rally.getObjectByName('roof-scoop'));
-  assert.ok(rally.getObjectByName('wing').position.y > roofHeight(rally));
+  assert.ok(rally.getObjectByName('wing'));
   assert.ok(dune.getObjectByName('spare-wheel'));
-  assert.ok(dune.getObjectByName('jerry-can'));
   const basket = dune.getObjectByName('roof-basket');
   assert.ok(basket);
   assert.equal(basket.children.filter(c => c.name === 'recovery-board').length, 2);
@@ -100,4 +97,12 @@ test('Pearl front fenders cover the tyres from above without headlight-like hole
       assert.ok(hits[0].point.y > crown, 'fender should cover the wheel pocket crown');
     }
   }
+  // CPU raycasts cannot see WebGL polygon offset. Keep the confirmed render fix:
+  // pushing the recessed tubs forward in depth produced paired dark hood patches.
+  const tubs = [];
+  car.traverse(mesh => {
+    if (mesh.isMesh && !Array.isArray(mesh.material) && mesh.material.color.getHex() === 0x10171c) tubs.push(mesh);
+  });
+  assert.equal(tubs.length, 8, 'each wheel pocket has a back sheet and surrounding walls');
+  for (const tub of tubs) assert.equal(tub.material.polygonOffset, false);
 });

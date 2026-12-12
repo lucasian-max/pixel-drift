@@ -1,90 +1,184 @@
-// PEARL GT — a ground-hugging, headlight-free arcade wedge.
-// +Z nose, +X right, +Y up. No texture or font downloads.
+// src/carModel.ts — 1980s cream wedge supercar (Three.js r187, no textures)
+// Axes: +Z = forward (nose), +X = right, +Y = up. Ground at y = 0.
+// Size: ~4.6 L × 2.05 W × 0.95 H. Built on the shared CarShell kit the other
+// two bespoke bodies ride on; only the hero's tucked underside differs.
 import * as THREE from 'three';
 import { buildRallyCar } from './rallyCar';
 import { buildDesertCar } from './desertCar';
-import { CarShell, S, bodyAt, type Section, type WheelStyle } from './carKit';
+import { CarShell, S, bodyAt, type Section } from './carKit';
 
+// The hero's underside tucks a full 0.1 in from the flank, not the kit's 0.04.
+const P = (z: number, yb: number, yl: number, hw: number, ys: number, tw: number, yt: number): Section =>
+  S(z, yb, yl, hw, ys, tw, yt, hw - 0.1);
+
+// Body stations, nose → tail. Low pointed nose, raised front fenders, flat mid, short deck.
 const BODY: Section[] = [
-  S(2.40, .17, .23, .76, .29, .68, .31),
-  S(2.05, .14, .21, .94, .41, .75, .40),
-  S(1.45, .13, .21, 1.01, .79, .73, .76),
-  S(.65, .13, .21, .96, .57, .78, .59),
-  S(-.65, .13, .21, .98, .60, .79, .64),
-  S(-1.50, .13, .21, 1.04, .74, .75, .70),
-  S(-2.10, .16, .24, 1.02, .70, .80, .69),
-  S(-2.32, .20, .28, .98, .64, .80, .66),
+  P(2.30, 0.20, 0.26, 0.66, 0.32, 0.50, 0.34),
+  P(1.95, 0.17, 0.24, 0.86, 0.58, 0.66, 0.54),
+  P(1.45, 0.15, 0.22, 0.95, 0.78, 0.70, 0.75),
+  P(0.95, 0.15, 0.22, 0.97, 0.68, 0.78, 0.65),
+  P(0.50, 0.15, 0.22, 0.98, 0.64, 0.80, 0.66),
+  P(-0.90, 0.15, 0.22, 0.98, 0.66, 0.80, 0.70),
+  P(-1.50, 0.15, 0.22, 0.98, 0.73, 0.76, 0.71),
+  P(-1.95, 0.17, 0.24, 0.97, 0.70, 0.84, 0.72),
+  P(-2.30, 0.22, 0.28, 0.93, 0.66, 0.82, 0.70),
 ];
+
+// Greenhouse stations (sunk into the deck).
 const CABIN: Section[] = [
-  S(.75, .55, .57, .77, .59, .70, .61),
-  S(-.15, .59, .61, .79, .70, .55, .98),
-  S(-.82, .61, .63, .80, .71, .55, .98),
-  S(-1.40, .63, .65, .76, .69, .65, .73),
+  P(0.66, 0.58, 0.60, 0.80, 0.64, 0.72, 0.655),
+  P(-0.25, 0.60, 0.62, 0.82, 0.71, 0.58, 0.93),
+  P(-0.95, 0.62, 0.64, 0.82, 0.72, 0.58, 0.93),
+  P(-1.35, 0.64, 0.66, 0.78, 0.70, 0.62, 0.74),
 ];
-const WHEEL: WheelStyle = {
-  radius: .33, width: .29, cylSeg: 14, tyreOutline: 1.02,
-  treads: 0, treadH: 0, treadD: 0, treadR: 0,
-  discR: .25, discH: .02, discSeg: 14, rim: [.225, .025], rimSeg: 14,
-  spoke: [.035, .20, .075], spokeAt: [.015, .105], hubR: .075, capR: .045, capX: .03,
+
+// Hero wheel: 0.33 m tyre, gold face, no tread blocks.
+const WHEEL = {
+  radius: 0.33,
+  width: 0.26,
+  cylSeg: 14,
+  tyreOutline: 1.03,
+  treads: 0,
+  treadH: 0,
+  treadD: 0,
+  treadR: 0,
+  discR: 0.25,
+  discH: 0.02,
+  discSeg: 14,
+  rim: [0.22, 0.03] as [number, number],
+  rimSeg: 14,
+  spoke: [0.03, 0.2, 0.06] as [number, number, number],
+  spokeAt: [0.01, 0.11] as [number, number],
+  hubR: 0.075,
+  capR: 0.045,
+  capX: 0.025,
 };
-const FRONT_Z = 1.45, REAR_Z = -1.50;
+
+const FRONT_Z = 1.45;
+const REAR_Z = -1.5;
+
+const PALETTES = [
+  { body: 0xf1e4bc, a: 0x1fa59a, b: 0xc2287e },
+];
+
+// one extra slot each for the sheet-built rally car and desert buggy
+const RALLY_VARIANT = PALETTES.length;
+const DESERT_VARIANT = RALLY_VARIANT + 1;
+export const CAR_VARIANTS = PALETTES.length + 2;
 export const CAR_NAMES = ['PEARL GT', 'GROUP B', 'DUNE RUNNER'];
-export const CAR_VARIANTS = CAR_NAMES.length;
 
 export function buildCarModel(variant = 0): THREE.Group {
-  if (variant === 1) return buildRallyCar();
-  if (variant === 2) return buildDesertCar();
-  const shell = new CarShell([FRONT_Z, REAR_Z].map(z => ({ z, radius: .365, cy: WHEEL.radius, innerX: .70 })));
-  const box = shell.box.bind(shell), beam = shell.beam.bind(shell);
+  if (variant === RALLY_VARIANT) return buildRallyCar();
+  if (variant === DESERT_VARIANT) return buildDesertCar();
+  const pal = PALETTES[((variant % PALETTES.length) + PALETTES.length) % PALETTES.length];
+  const shell = new CarShell([FRONT_Z, REAR_Z].map(z => ({ z, radius: 0.365, cy: WHEEL.radius, innerX: 0.70 })));
+  const car = shell.car;
+  const box = shell.box.bind(shell);
+  const beam = shell.beam.bind(shell);
+  const outline = shell.outline.bind(shell);
+  const at = (z: number) => bodyAt(BODY, z);
+
   const M = {
-    pearl: shell.lam(0xf8eaca), ink: shell.lam(0x141d2b), glass: shell.lam(0x183d51),
-    teal: shell.lam(0x17b9ad), pink: shell.lam(0xe44192), gold: shell.lam(0xe3b44d),
-    tyre: shell.lam(0x151923), tealPaint: shell.decal(0x17b9ad), pinkPaint: shell.decal(0xe44192),
+    cream: shell.lam(pal.body),
+    dark: shell.lam(0x17191f),
+    glass: shell.lam(0x203c50),
+    well: shell.lam(0x0c0d10),
+    tyre: shell.lam(0x141414),
+    gold: shell.lam(0xc49a2c),
+    teal: shell.decal(pal.a),
+    magenta: shell.decal(pal.b),
   };
-  const body = shell.hull(BODY, [M.pearl, M.ink], new Set([0, 1, 7]));
-  body.name = 'body'; shell.car.add(shell.outline(body, 1.012));
+
+  // ---------- Body (cream, black skirt on underside + lower chamfers) ----------
+  const skirtEdges = new Set([0, 1, 7]);
+  const body = shell.hull(BODY, [M.cream, M.dark], skirtEdges);
+  body.name = 'body';
+  car.add(outline(body, 1.014));
+
+  // Real, recessed wheel pockets: the cream fender no longer covers the tyre face.
+  // These are recessed surfaces, not decals. Negative polygon offset makes the
+  // tub walls bleed through the bonnet in the low-resolution 50-degree race view.
+  const wheelWell = shell.lam(0x10171c, { side: THREE.DoubleSide });
+  for (const s of [1, -1] as const) for (const z of [FRONT_Z, REAR_Z]) {
+    shell.archWell(BODY, z, s, { r: 0.365, cy: WHEEL.radius, y0: 0.14 }, wheelWell);
+    shell.flare(z, s, { ro: 0.405, ri: 0.365, cy: WHEEL.radius, y0: 0.16, depth: 0.035, x: at(z).hw - 0.006 }, M.cream);
+  }
+
+  // ---------- Greenhouse: black glass + cream A-pillars, roof, rails, C-pillars ----------
   const cabin = shell.hull(CABIN, [M.glass], new Set());
-  cabin.name = 'cabin'; shell.car.add(shell.outline(cabin, 1.012));
-  for (const side of [-1, 1] as const) {
-    for (const z of [FRONT_Z, REAR_Z]) {
-      shell.archWell(BODY, z, side, { r: .365, cy: .33, y0: .13 }, M.ink);
-      shell.flare(z, side, { ro: .402, ri: .365, cy: .33, y0: .15, depth: .035, x: bodyAt(BODY, z).hw - .01 }, M.pearl);
-    }
-    beam(new THREE.Vector3(side * .71, .61, .74), new THREE.Vector3(side * .56, .99, -.15), .045, M.pearl);
-    beam(new THREE.Vector3(side * .56, .99, -.15), new THREE.Vector3(side * .56, .99, -.82), .04, M.pearl);
-    beam(new THREE.Vector3(side * .56, .99, -.82), new THREE.Vector3(side * .72, .73, -1.40), .07, M.pearl);
-    // Unbroken side glass: no stripes across the windows.
-    box(.13, .075, .22, M.pearl, side * .94, .70, .46);
-    box(.05, .035, .14, M.ink, side * .85, .67, .46);
-    box(.09, .07, 1.92, M.teal, side * .97, .20, -.02);
-    shell.sidePanel([[.73, .26], [.73, .36], [-.78, .36], [-1.03, .54], [-.78, .54], [-.55, .43], [.20, .43]], side, .992, M.pinkPaint);
-    shell.sidePanel([[-.63, .45], [-1.04, .48], [-1.12, .67], [-.76, .61]], side, 1.012, M.ink);
-    for (let i = 0; i < 3; i++) box(.025, .025, .25, M.teal, side * 1.025, .50 + i * .055, -.89);
-    box(.02, .025, .16, M.ink, side * .985, .55, -.20);
-    box(.065, .24, .47, M.pink, side * 1.01, .91, -2.12);
-    beam(new THREE.Vector3(side * .67, .69, -1.93), new THREE.Vector3(side * .67, 1.01, -2.13), .055, M.ink);
+  cabin.name = 'cabin';
+  car.add(outline(cabin, 1.012));
+
+  for (const s of [1, -1] as const) {
+    beam(new THREE.Vector3(s * 0.73, 0.655, 0.64), new THREE.Vector3(s * 0.59, 0.935, -0.25), 0.05, M.cream); // A-pillar
+    beam(new THREE.Vector3(s * 0.59, 0.935, -0.25), new THREE.Vector3(s * 0.59, 0.935, -0.95), 0.04, M.cream); // roof rail
+    beam(new THREE.Vector3(s * 0.59, 0.935, -0.95), new THREE.Vector3(s * 0.66, 0.74, -1.35), 0.05, M.cream); // C-pillar
+    box(0.10, 0.045, 0.12, M.dark, s * 0.88, 0.69, 0.43);
+    box(0.14, 0.085, 0.20, M.cream, s * 0.99, 0.72, 0.43); // aero mirror
   }
-  box(1.10, .028, .66, M.pearl, 0, .989, -.48);
-  // Bold offset paint blocks; the windshield stays clear.
-  shell.deckStrip(BODY, -.45, -.16, 2.27, .80, M.tealPaint, .012);
-  shell.deckStrip(BODY, -.12, .015, 2.27, .80, M.pinkPaint, .012);
-  box(.29, .012, .65, M.teal, -.305, 1.01, -.48);
-  box(.135, .012, .65, M.pink, -.052, 1.01, -.48);
-  // Clean pointed nose: no headlights, pods, or amber nose markers.
-  box(1.66, .055, .22, M.ink, 0, .17, 2.30);
-  box(.76, .045, .028, M.ink, 0, .26, 2.406);
-  box(.17, .025, .025, M.gold, 0, .33, 2.32);
-  box(1.15, .025, .66, M.ink, 0, .719, -1.73);
-  for (let i = 0; i < 5; i++) box(1.10, .028, .065, M.pearl, 0, .742, -1.47 - i * .13);
-  const wing = box(2.08, .06, .45, M.teal, 0, 1.015, -2.12);
-  wing.name = 'wing'; shell.outline(wing, 1.02);
-  box(1.86, .18, .04, M.ink, 0, .49, -2.337);
-  for (const side of [-1, 1]) {
-    shell.tailLamp(.64, .065, side * .53, .53, -2.363);
-    shell.cylZ(.065, .16, 10, M.gold, side * .61, .24, -2.36);
-    shell.cylZ(.043, .17, 10, M.ink, side * .61, .24, -2.37);
+  box(1.12, 0.015, 0.68, M.cream, 0, 0.938, -0.6); // roof panel
+
+  // ---------- Engine-lid vents ----------
+  box(1.04, 0.03, 0.6, M.dark, 0, 0.725, -1.72);
+  for (let i = 0; i < 6; i++) box(0.98, 0.025, 0.04, M.cream, 0, 0.745, -1.48 - i * 0.095);
+  box(0.06, 0.03, 0.6, M.cream, 0, 0.745, -1.72);
+
+  // ---------- Bonnet twin stripes ----------
+  shell.deckStrip(BODY, -0.16, -0.045, 2.2, 0.62, M.teal, 0.006);
+  shell.deckStrip(BODY, 0.045, 0.16, 2.2, 0.62, M.magenta, 0.006);
+  shell.deckStrip(CABIN, -0.16, -0.045, -0.28, -0.92, M.teal, 0.018);
+  shell.deckStrip(CABIN, 0.045, 0.16, -0.28, -0.92, M.magenta, 0.018);
+
+  // ---------- Flank band (teal, magenta beneath) + wheel wells + markers ----------
+  const teal: [number, number][] = [[0.4, 0.34], [-0.45, 0.34], [-0.85, 0.62], [-0.67, 0.62], [-0.36, 0.42], [0.4, 0.42]];
+  const mag: [number, number][] = [[0.4, 0.26], [-0.55, 0.26], [-1.02, 0.62], [-0.85, 0.62], [-0.45, 0.34], [0.4, 0.34]];
+
+  for (const s of [1, -1] as const) {
+    shell.sidePanel(teal, s, 0.98 + 0.006, M.teal);
+    shell.sidePanel(mag, s, 0.98 + 0.006, M.magenta);
+    shell.sidePanel([[-0.83, 0.44], [-1.06, 0.43], [-1.06, 0.65], [-0.66, 0.62]], s, 0.992, shell.decal(0x162329)); // deep quarter intake
+    box(0.026, 0.028, 0.16, M.dark, s * 0.992, 0.60, -0.36); // door handle
+    box(0.018, 0.30, 0.018, M.dark, s * 0.988, 0.48, 0.43); // shut line
+    box(0.075, 0.055, 1.94, M.dark, s * 0.96, 0.20, -0.04); // sculpted rocker
   }
-  box(1.64, .11, .36, M.ink, 0, .18, -2.20);
-  for (const x of [-.60, -.30, 0, .30, .60]) box(.035, .14, .37, M.ink, x, .14, -2.24);
-  return shell.finish({ wheel: WHEEL, mats: { tyre: M.tyre, ink: M.ink, face: M.gold }, frontZ: FRONT_Z, rearZ: REAR_Z, wheelOuterX: 1.055 });
+
+  // Raised front crowns close the wheel-pocket openings without changing the wedge silhouette.
+  // ---------- Nose ----------
+  box(1.3, 0.05, 0.16, M.dark, 0, 0.16, 2.26);   // black splitter lip
+  box(0.7, 0.04, 0.05, M.dark, 0, 0.24, 2.29);  // slim intake slot
+  // The Pearl stays headlight-free; its identity is the clean wedge and twin stripes.
+
+  // ---------- Tail: black bar, red lights, diffuser ----------
+  box(1.72, 0.15, 0.04, M.dark, 0, 0.52, -2.31);
+  for (const s of [1, -1]) {
+    shell.tailLamp(0.42, 0.07, s * 0.55, 0.53, -2.335);
+  }
+  outline(box(1.5, 0.1, 0.3, M.dark, 0, 0.17, -2.2), 1.03);
+  for (let i = 0; i < 4; i++) box(0.02, 0.12, 0.28, M.dark, -0.45 + i * 0.3, 0.12, -2.22);
+  for (const s of [1, -1]) {
+    shell.cylZ(0.055, 0.12, 10, M.gold, s * 0.61, 0.24, -2.34);
+    shell.cylZ(0.036, 0.125, 10, M.well, s * 0.61, 0.24, -2.35);
+  }
+
+  // ---------- Wing: blade on two slim vertical plates ----------
+  for (const s of [1, -1]) {
+    outline(box(0.04, 0.24, 0.26, M.dark, s * 0.78, 0.81, -2.17), 1.03);
+    outline(box(0.04, 0.14, 0.42, M.dark, s * 0.99, 0.9, -2.15), 1.03); // blade endplate
+  }
+  const blade = box(1.98, 0.045, 0.4, M.dark, 0, 0.93, -2.15);
+  blade.name = 'wing';
+  outline(blade, 1.03);
+  box(1.78, 0.012, 0.035, M.teal, 0, 0.96, -2.31); // fine trailing-edge accent, not a new wing colour
+  for (const s of [1, -1]) {
+    // Three inset gills stay below the glass and reinforce the original quarter intake.
+    for (let i = 0; i < 3; i++) box(0.018, 0.018, 0.18, M.cream, s * 1.006, 0.48 + i * 0.05, -0.86);
+  }
+
+  // ---------- Wheels ----------
+  return shell.finish({
+    wheel: WHEEL,
+    mats: { tyre: M.tyre, ink: M.well, face: M.gold },
+    frontZ: FRONT_Z,
+    rearZ: REAR_Z,
+  });
 }
