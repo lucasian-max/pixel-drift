@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cdp = process.env.CHROME_CDP ?? 'http://localhost:29229';
@@ -70,13 +71,17 @@ for (const clip of clips) {
       };
     ` });
     await browser.call('Page.navigate', { url: `${base}/?demo=1&ghost=0&map=${clip.map}&car=${clip.variant}` });
-    await browser.evaluate(`new Promise((ok, fail) => {
-      const end = Date.now() + 120000;
-      const check = () => window.game?.renderer ? ok(true) : Date.now() > end
-        ? fail(new Error(document.querySelector('#boot-error')?.textContent || 'Game did not boot'))
-        : setTimeout(check, 100);
-      check();
-    })`);
+    // Page.navigate can return before Chrome replaces about:blank's context.
+    const deadline = Date.now() + 120000;
+    while (true) {
+      try {
+        if (await browser.evaluate(`Boolean(window.game?.renderer)`)) break;
+      } catch (error) {
+        if (!/navigated or closed|context was destroyed|Cannot find context/i.test(error.message)) throw error;
+      }
+      if (Date.now() > deadline) throw new Error('Game did not boot');
+      await delay(100);
+    }
     await browser.evaluate(`(() => {
       const { renderer, car, world } = game;
       const track = world.track, n = track.length;

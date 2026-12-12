@@ -59,6 +59,18 @@ test('Tunnel, a non-drifting gap and a reset never connect distant ribbons', () 
   assert.equal(visibleVertices(trails), 0, 'short Tunnel placement was joined');
 });
 
+test('every ribbon corner follows a cross-slope instead of burying one edge', () => {
+  const groundAt = (x, z) => 2 + x * 0.6 + z * 0.1;
+  const trails = new TyreTrails({ ...surface, groundAt });
+  trails.update(0, pose());
+  trails.update(0, pose(-0.5));
+  assert.equal(visibleVertices(trails), 12);
+  const xyz = trails.mesh.geometry.attributes.position.array;
+  for (let i = 0; i < 36; i += 3) {
+    assert.ok(Math.abs(xyz[i + 1] - groundAt(xyz[i], xyz[i + 2]) - 0.022) < 1e-5);
+  }
+});
+
 test('off-road tyres do not paint asphalt marks; old marks fade completely', () => {
   const trails = new TyreTrails({ ...surface, roadAt: x => x < 0 });
   trails.update(0, { ...pose(), onRoad: false });
