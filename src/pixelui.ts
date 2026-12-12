@@ -2,6 +2,7 @@ import type { Car } from './car';
 import type { TimeEntry, User } from './account';
 import { CAR_POWERS, powerColour } from './powers';
 import { GaragePowerClips } from './garageClips';
+import { MenuCarPreview } from './menuCarPreview';
 /* the map cards draw every circuit's shape, not just the one you are on: the
    control polygons are the only thing this needs, and they are already loaded */
 import { MAPS } from './world';
@@ -283,6 +284,7 @@ export class PixelUI {
   private outlines = new Map<string, { pts: Float32Array; ext: number; dot: boolean }>();
 
   private readonly garageClips = new GaragePowerClips();
+  private readonly menuCar = new MenuCarPreview();
 
   /** the garage band's top edge in canvas pixels, or 0 when no band is up.
       src/main.ts centres the studio shot in the space above it, so the car is
@@ -1673,214 +1675,194 @@ export class PixelUI {
     this.text('R TO RACE AGAIN', this.w / 2, y + ph - 14, { size: 8, color: DIM, align: 'center' });
   }
 
-  /** A single race-setup console: title, circuit, machine, then the start key.
-      The height is content-driven so a short landscape board and a tall phone
-      keep the same order, hit targets and complete set of actions. */
+  /** The machine is the hero, not scenery behind controls. Landscape splits
+      showroom and circuit selection; portrait stacks full-size touch controls. */
   private drawTitle(time: number, state: UiState) {
     const c = this.ctx;
     const { w, h } = this;
     this.buttons.length = 0;
     if (this.titleAt < 0) this.titleAt = time;
-    const t = time - this.titleAt;
     if (this.pressId && this.pressAt < 0) this.pressAt = time;
     const hot = this.hoverId;
-    if (state.garage || state.powerInfo || state.settings || state.fullBoard) this.menuOpen = false;
-
-    c.fillStyle = 'rgba(12,14,18,0.64)';
-    c.fillRect(0, 0, w, h);
-    // A slim chequered rail leaves the scene visible, rather than framing it
-    // with two full-size racing flags.
-    for (const ey of [0, h - 8]) {
-      for (let x = 0; x < w; x += 4) {
-        for (let row = 0; row < 2; row++) {
-          c.fillStyle = (x / 4 + row) % 2 === 0 ? CREAM : INK;
-          c.fillRect(x, ey + row * 4, 4, 4);
-        }
-      }
-    }
-
+    if (state.powerInfo || state.settings || state.fullBoard) this.menuOpen = false;
+    const portrait = h > w && w < 600;
+    const roomy = h >= 760;
     const maps = state.maps?.length ? state.maps : [{ id: '', name: state.mapName ?? 'Pixel Drift' }];
     const mi = Math.max(0, Math.min(maps.length - 1, state.mapIndex ?? 0));
     const names = state.carNames?.length ? state.carNames : ['CAR'];
     const ci = ((state.car.variant % names.length) + names.length) % names.length;
     const accent = mapAccent(maps[mi]?.id);
-    const short = h < 360;
-    const roomShort = short && !!state.room;
-    const cols = maps.length <= 3 ? maps.length : maps.length <= 6 ? 3 : 4;
-    const rows = Math.ceil(maps.length / cols);
-    const colW = Math.min(320, w - 40);
-    const gap = 5;
-    const cardW = Math.floor((colW - gap * (cols - 1)) / cols);
-    const cardH = rows >= 4 ? 24 : roomShort ? 22 : short ? 28 : 46;
-    const gridH = rows * cardH + (rows - 1) * gap;
-    const logoSize = roomShort ? 20 : short ? 28 : 40;
-    const logoH = logoSize + (roomShort ? 0 : 14);
-    const carH = roomShort ? 26 : short ? 30 : 38;
-    const playH = roomShort ? 24 : short ? 26 : 32;
-    const roomH = state.room ? 45 : state.roomStatus ? 15 : 0;
-    const sectionGap = short ? 6 : 10;
-    const panelH = 8 + 12 + gridH + sectionGap + carH + sectionGap + roomH + playH + 13 + 8;
-    const totalH = logoH + 8 + panelH;
-    const top = Math.max(42, Math.round(42 + (h - 72 - totalH) * 0.44));
-    const cx = Math.round(w / 2);
-    const gx = Math.round((w - colW) / 2);
-    const right = gx + colW;
-    const py = top + logoH + 8;
-    const gridY = py + 20;
-    const carY = gridY + gridH + sectionGap;
-    const extraY = carY + carH + sectionGap;
-    const playY = extraY + roomH;
-
-    // One-line wordmark frees the short board's vertical space for racing.
-    if (this.stage(t, 0.02, 0.16, 4) > 0) {
-      const firstW = this.measure('PIXEL', logoSize, 700);
-      const secondW = this.measure('DRIFT', logoSize, 700);
-      const lx = Math.round(cx - (firstW + secondW + 10) / 2);
-      this.text('PIXEL', lx + 2, top + 3, { size: logoSize, weight: 700, color: SHADOW });
-      this.text('DRIFT', lx + firstW + 12, top + 3, { size: logoSize, weight: 700, color: SHADOW });
-      this.text('PIXEL', lx, top, { size: logoSize, weight: 700, color: CREAM });
-      this.text('DRIFT', lx + firstW + 10, top, { size: logoSize, weight: 700, color: ACCENT });
-      if (!roomShort) this.text('PICK YOUR LINE. BEAT YOUR BEST.', cx, top + logoSize + 6, {
-        size: 8, color: CREAM, align: 'center', spacing: 1,
-      });
-    }
-
-    // Opaque, hard-edged faces use the same palette as the racing instruments.
-    pxRect(c, gx - 10 + 3, py + 3, colW + 20, panelH, SHADOW);
-    pxRect(c, gx - 10, py, colW + 20, panelH, MENU_FACE);
-    pxBorder(c, gx - 10, py, colW + 20, panelH, MENU_EDGE);
-    c.fillStyle = 'rgba(242,238,225,0.1)';
-    c.fillRect(gx - 8, py + 1, colW + 16, 1);
-
-    this.text('01', gx, py + 7, { size: 8, weight: 700, color: accent });
-    this.text('SELECT CIRCUIT', gx + 18, py + 7, { size: 8, weight: 700, color: CREAM });
-    this.text(String(maps.length).padStart(2, '0') + ' TRACKS', right, py + 7, {
-      size: 8, color: MENU_DIM, align: 'right',
-    });
-    const bests = new Map((state.stats?.maps ?? []).map((m) => [m.map, m.best]));
-    for (let i = 0; i < maps.length; i++) {
-      const a = this.stage(t, 0.16 + i * 0.035, 0.10, 3);
-      if (a <= 0) continue;
-      const row = Math.floor(i / cols), col = i % cols;
-      const inRow = Math.min(cols, maps.length - row * cols);
-      const shift = Math.round(((cols - inRow) * (cardW + gap)) / 2);
-      const press = this.press(`pick-map-${i}`);
-      const bx = gx + shift + col * (cardW + gap);
-      const by = gridY + row * (cardH + gap) + press.dy;
-      this.drawMapCard(bx, by, cardW, cardH + press.dh, {
-        id: maps[i].id, label: (maps[i].id || maps[i].name).toUpperCase(),
-        digit: String(i + 1), on: i === mi, hot: hot === `pick-map-${i}`,
-        accent: mapAccent(maps[i].id), best: bests.get(maps[i].id.toUpperCase()),
-      });
-      this.buttons.push({ id: `pick-map-${i}`, x: bx, y: by, w: cardW, h: cardH, label: maps[i].name });
-    }
-
-    // The selected track's full name is always available, even when a tile
-    // abbreviation is needed. The car and its garage share the next housing.
-    c.fillStyle = INK;
-    c.fillRect(gx, carY, colW, carH);
-    this.text('02', gx + 6, carY + 4, { size: 8, weight: 700, color: accent });
-    this.text('MACHINE', gx + 24, carY + 4, { size: 8, color: MENU_DIM });
-    this.text(`${String(ci + 1).padStart(2, '0')}/${String(names.length).padStart(2, '0')}`,
-      right - 6, carY + 4, { size: 8, color: MENU_DIM, align: 'right' });
     const carName = (names[ci] ?? 'CAR').toUpperCase();
-    const carSize = !short && this.measure(carName, 16, 700) < colW - 140 ? 16 : 8;
-    const nameY = carY + (short ? 17 : 16);
-    this.text(this.fit(carName, colW - 146, carSize, 700), gx + 28, nameY, {
-      size: carSize, weight: 700, color: CREAM,
-    });
-    for (const [b, dir] of [[this.bCarPrev, -1], [this.bCarNext, 1]] as [Button, number][]) {
-      const press = this.press(b.id);
-      b.x = dir < 0 ? gx + 5 : right - 96;
-      b.y = carY + 13 + press.dy; b.w = 20; b.h = carH - 16;
-      pxRect(c, b.x, b.y, b.w, b.h, hot === b.id ? '#414950' : MENU_FACE);
-      pxBorder(c, b.x, b.y, b.w, b.h, hot === b.id ? CREAM : MENU_EDGE);
-      this.pixelArrow(b.x + 5, b.y + Math.floor((b.h - 7) / 2), dir);
-      this.buttons.push({ ...b });
-    }
-    this.bGarage.x = right - 70; this.bGarage.y = carY + 13;
-    this.bGarage.w = 65; this.bGarage.h = carH - 16;
-    pxRect(c, this.bGarage.x, this.bGarage.y, this.bGarage.w, this.bGarage.h,
-      hot === 'garage' ? '#414950' : MENU_FACE);
-    pxBorder(c, this.bGarage.x, this.bGarage.y, this.bGarage.w, this.bGarage.h,
-      hot === 'garage' ? CREAM : MENU_EDGE);
-    this.text('GARAGE', this.bGarage.x + this.bGarage.w / 2,
-      this.bGarage.y + Math.floor((this.bGarage.h - 8) / 2), {
-        size: 8, weight: 700, color: CREAM, align: 'center',
-      });
-    this.buttons.push({ ...this.bGarage });
+    const trackName = (maps[mi]?.name ?? 'Pixel Drift').toUpperCase();
 
+    c.fillStyle = 'rgba(10,15,21,0.84)';
+    c.fillRect(0, 0, w, h);
+    // Sparse pixel racing stripes, rather than a blurred decorative overlay.
+    c.fillStyle = '#18232b';
+    for (let x = -h; x < w; x += 96) {
+      c.beginPath();
+      c.moveTo(x, h); c.lineTo(x + 20, h);
+      c.lineTo(x + h + 20, 0); c.lineTo(x + h, 0); c.fill();
+    }
+    for (const ey of [0, h - 6]) {
+      for (let x = 0; x < w; x += 6) {
+        c.fillStyle = (x / 6) % 2 ? INK : CREAM;
+        c.fillRect(x, ey, 6, 6);
+      }
+    }
+
+    const plate = (x: number, y: number, bw: number, bh: number) => {
+      pxRect(c, x + 3, y + 3, bw, bh, SHADOW);
+      pxRect(c, x, y, bw, bh, MENU_FACE);
+      pxBorder(c, x, y, bw, bh, MENU_EDGE);
+    };
     const button = (id: HitId, label: string, x: number, y: number, bw: number, bh: number,
-      primary = false, enabled = true) => {
-      const press = this.press(id);
-      y += press.dy;
-      const hovered = hot === id;
-      pxRect(c, x + 1, y + 2, bw, bh, SHADOW);
-      pxRect(c, x, y, bw, bh, primary && enabled ? (hovered ? '#f06b53' : ACCENT) : hovered ? '#414950' : INK);
-      pxBorder(c, x, y, bw, bh, enabled && (primary || hovered) ? CREAM : MENU_EDGE);
+      primary = false, enabled = true, size = portrait ? 16 : 8) => {
+      y += this.press(id).dy;
+      pxRect(c, x + 2, y + 3, bw, bh, SHADOW);
+      pxRect(c, x, y, bw, bh, primary && enabled ? (hot === id ? '#f06b53' : ACCENT)
+        : hot === id ? '#414950' : INK);
+      pxBorder(c, x, y, bw, bh, enabled && (primary || hot === id) ? CREAM : MENU_EDGE);
       c.fillStyle = 'rgba(242,238,225,0.16)';
       c.fillRect(x + 2, y + 1, bw - 4, 1);
-      this.text(label, x + bw / 2, y + Math.floor((bh - 8) / 2), {
-        size: 8, weight: 700, color: enabled ? CREAM : MENU_DIM, align: 'center', spacing: primary ? 1 : 0,
+      this.text(label, x + bw / 2, y + Math.floor((bh - size) / 2), {
+        size, weight: 700, color: enabled ? CREAM : MENU_DIM, align: 'center',
       });
       if (enabled) this.buttons.push({ id, label, x, y, w: bw, h: bh });
     };
+    const margin = portrait ? 20 : 16;
+    const heroX = margin;
+    const heroW = portrait ? w - margin * 2 : Math.floor(w * 0.43) - margin;
+    const gx = portrait ? margin : heroW + margin + 18;
+    const colW = portrait ? w - margin * 2 : w - gx - margin;
+    const logoSize = portrait ? (w < 375 ? 32 : 40) : h < 340 ? 32 : 40;
+    const logoY = portrait ? (roomy ? 76 : 66) : 52;
+    if (portrait) {
+      const first = this.measure('PIXEL', logoSize, 700);
+      const second = this.measure('DRIFT', logoSize, 700);
+      const lx = Math.round((w - first - second - 10) / 2);
+      this.text('PIXEL', lx, logoY, { size: logoSize, weight: 700 });
+      this.text('DRIFT', lx + first + 10, logoY, { size: logoSize, weight: 700, color: ACCENT });
+    } else {
+      this.text('PIXEL', heroX, logoY, { size: logoSize, weight: 700 });
+      this.text('DRIFT', heroX, logoY + logoSize, { size: logoSize, weight: 700, color: ACCENT });
+    }
+
+    const heroY = portrait ? logoY + logoSize + 28 : logoY + logoSize * 2 + 8;
+    const heroH = portrait ? (roomy ? 218 : 160) - (state.room && !roomy ? 45 : 0) : h - heroY - 30;
+    if (portrait) plate(heroX - 4, heroY - 8, heroW + 8, heroH + 8);
+    const nameSize = portrait ? 24 : 16;
+    const nameY = portrait ? heroY + 4 : heroY + heroH - 48;
+    this.text(this.fit(carName, heroW - (portrait ? 44 : 0), nameSize, 700),
+      portrait ? heroX + 10 : heroX + heroW / 2, nameY, {
+        size: nameSize, weight: 700, align: portrait ? 'left' : 'center',
+      });
+    this.text(String(ci + 1).padStart(2, '0') + '/' + String(names.length).padStart(2, '0'),
+      heroX + heroW - 8, portrait ? heroY + 32 : heroY + heroH - 60, {
+        size: portrait ? 12 : 8, color: MENU_DIM, align: 'right',
+      });
+    const previewY = portrait ? heroY + 38 : heroY - 4;
+    const previewH = portrait ? heroH - 88 : heroH - 54;
+    // The pad is drawn in whole pixels; the model is the production car mesh.
+    c.fillStyle = '#10171d';
+    c.fillRect(heroX + 22, previewY + previewH * 0.72, heroW - 44, Math.max(8, previewH * 0.15));
+    c.fillStyle = accent;
+    c.fillRect(heroX + 30, previewY + previewH * 0.87, heroW - 60, 2);
+    this.menuCar.draw(c, ci, heroX + 16, previewY, heroW - 32, previewH);
+    const arrowSize = portrait ? 44 : 26;
+    const controlsY = portrait ? heroY + heroH - 44 : heroY + heroH - 26;
+    button('prev-car', '<', heroX + (portrait ? 6 : 0), controlsY, arrowSize, arrowSize, false, true, portrait ? 24 : 16);
+    button('next-car', '>', heroX + heroW - arrowSize - (portrait ? 6 : 0), controlsY,
+      arrowSize, arrowSize, false, true, portrait ? 24 : 16);
+    button('garage', 'GARAGE', heroX + arrowSize + 12, controlsY, heroW - arrowSize * 2 - 24,
+      arrowSize, false, true, portrait ? 12 : 8);
+
+    const trackY = portrait ? heroY + heroH + 24 : 52;
+    this.text('CHOOSE YOUR CIRCUIT', gx, trackY, {
+      size: portrait ? 12 : 8, color: MENU_DIM, spacing: 1,
+    });
+    this.text(this.fit(trackName, colW, portrait ? 16 : 8, 700), gx, trackY + (portrait ? 22 : 14), {
+      size: portrait ? 16 : 8, weight: 700, color: CREAM,
+    });
+    const cols = Math.min(3, maps.length);
+    const rows = Math.ceil(maps.length / cols);
+    const gap = portrait ? 8 : 5;
+    const cardW = Math.floor((colW - gap * (cols - 1)) / cols);
+    const gridY = trackY + (portrait ? 46 : 30);
+    const cardH = portrait ? (roomy ? 76 : 58) : state.room ? 40 : h < 340 ? 52 : 66;
+    for (let i = 0; i < maps.length; i++) {
+      const row = Math.floor(i / cols), col = i % cols;
+      const inRow = Math.min(cols, maps.length - row * cols);
+      const shift = Math.round((cols - inRow) * (cardW + gap) / 2);
+      const x = gx + shift + col * (cardW + gap);
+      const y = gridY + row * (cardH + gap);
+      const on = i === mi;
+      pxRect(c, x + 2, y + 2, cardW, cardH, SHADOW);
+      pxRect(c, x, y, cardW, cardH, on ? '#30434b' : MENU_FACE);
+      pxBorder(c, x, y, cardW, cardH, on ? CREAM : hot === `pick-map-${i}` ? mapAccent(maps[i].id) : MENU_EDGE);
+      c.fillStyle = mapAccent(maps[i].id);
+      c.fillRect(x + 2, y + cardH - 4, cardW - 4, on ? 3 : 1);
+      this.miniOutline(maps[i].id, x + 6, y + 5, cardW - 12, cardH - (portrait ? 28 : 19),
+        mapAccent(maps[i].id), on ? 2 : 1);
+      const labelSize = portrait ? 12 : 8;
+      this.text(this.fit((maps[i].id || maps[i].name).toUpperCase(), cardW - 8, labelSize, 700),
+        x + cardW / 2, y + cardH - (portrait ? 21 : 14), {
+          size: labelSize, weight: 700, align: 'center',
+        });
+      if (on) {
+        c.fillStyle = CREAM;
+        c.fillRect(x + cardW - 9, y + 5, 4, 4);
+      }
+      this.buttons.push({ id: `pick-map-${i}`, x, y, w: cardW, h: cardH, label: maps[i].name });
+    }
+    const gridBottom = gridY + rows * cardH + (rows - 1) * gap;
+    const best = state.stats?.maps.find((m) => m.map === maps[mi].id.toUpperCase())?.best;
+    this.text('YOUR BEST  ' + (best ? fmt(best) : '--:--.--'), gx, gridBottom + 10, {
+      size: portrait ? 12 : 8, color: MENU_DIM,
+    });
+    const playH = portrait ? 52 : 28;
+    const onlineH = portrait ? 44 : 18;
+    const playY = portrait ? gridBottom + 36 + (state.room ? 88 : state.roomStatus ? 20 : 0)
+      : state.room ? h - 56 : h - 78;
     if (state.room) {
-      this.text(`ROOM ${state.room.slice(0, 4)}`, gx, extraY, { size: 8, weight: 700 });
-      if (state.roomCap) this.text(`${state.racers}/${state.roomCap} RACERS`, right, extraY, {
-        size: 8, color: MENU_DIM, align: 'right',
-      });
-      const manual = state.gamePixRoom ? 'INVITE IN GAMEPIX'
-        : window.parent !== window ? 'SHARE THE ROOM CODE' : 'SHARE THE LINK IN YOUR ADDRESS BAR';
+      const ey = portrait ? playY - 86 : playY - 49;
+      this.text(`ROOM ${state.room.slice(0, 4)}  ${state.racers ?? 1}/${state.roomCap ?? 8} RACERS`,
+        gx, ey, { size: portrait ? 12 : 8, weight: 700 });
       const problem = state.roomError ?? state.roomStatus;
-      const status = problem ?? (!state.connected ? 'CONNECTING TO ROOM…'
-        : state.inviteFeedback === 'manual' ? manual
-        : state.roomPeers?.[0] ? `YOU + ${state.roomPeers[0].toUpperCase()}` : 'WAITING FOR A FRIEND');
-      this.text(this.fit(status, colW, 8), gx, extraY + 11, {
-        size: 8, color: problem ? '#ffc1ad' : MENU_DIM,
+      const status = problem ?? (!state.connected ? 'CONNECTING…'
+        : state.inviteFeedback === 'copied' ? 'LINK COPIED'
+        : state.inviteFeedback === 'manual' ? 'SHARE THE ROOM CODE'
+        : state.roomPeers?.[0] ? 'YOU + ' + state.roomPeers[0].toUpperCase() : 'WAITING FOR A FRIEND');
+      this.text(this.fit(status, colW, portrait ? 12 : 8), gx, ey + (portrait ? 18 : 11), {
+        size: portrait ? 12 : 8, color: problem ? '#ffc1ad' : MENU_DIM,
       });
-      if (state.connected) button('copy-invite', state.inviteFeedback === 'copied' ? 'LINK COPIED' : 'COPY INVITE LINK',
-        gx, extraY + 23, 130, 16);
-      button('leave-room', 'LEAVE ROOM', right - 90, extraY + 23, 90, 16);
+      const roomButtonY = ey + (portrait ? 36 : 23);
+      const roomButtonH = portrait ? 44 : 18;
+      if (state.connected) button('copy-invite', 'COPY INVITE', gx, roomButtonY,
+        Math.floor(colW * 0.57), roomButtonH, false, true, portrait ? 12 : 8);
+      button('leave-room', 'LEAVE', gx + Math.floor(colW * 0.60), roomButtonY,
+        colW - Math.floor(colW * 0.60), roomButtonH, false, true, portrait ? 12 : 8);
     } else if (state.roomStatus) {
-      this.text(this.fit(state.roomStatus, colW, 8), gx, extraY, { size: 8, color: ACCENT });
+      this.text(this.fit(state.roomStatus, colW, portrait ? 12 : 8), gx,
+        playY - (portrait ? 18 : 12), { size: portrait ? 12 : 8, color: ACCENT });
     }
-    if (this.stage(t, 0.42, 0.10, 3) > 0) {
-      const canStart = !state.room || (state.connected === true && !state.roomStatus);
-      const soloW = Math.floor(colW * 0.60);
-      button('solo', state.room ? 'START RACE' : 'PLAY SOLO', gx, playY,
-        state.room ? colW : soloW, playH, true, canStart);
-      if (!state.room) button('online', 'ONLINE / J', gx + soloW + 5, playY, colW - soloW - 5, playH);
+    button('solo', state.room ? 'START RACE' : 'PLAY SOLO', gx, playY, colW, playH, true,
+      !state.room || (state.connected === true && !state.roomStatus), portrait ? 16 : 12);
+    if (!state.room) button('online', portrait ? 'RACE WITH FRIENDS' : 'ONLINE / J',
+      gx, playY + playH + 8, colW, onlineH, false, true, portrait ? 12 : 8);
+
+    this.drawMenuButton(state, time, hot, portrait);
+    button('board-all', portrait ? 'BOARDS' : 'BOARDS / L',
+      w - (portrait ? 112 : 88) - (portrait ? 16 : 8), portrait ? 16 : 20,
+      portrait ? 112 : 88, portrait ? 44 : 17, false, true, portrait ? 12 : 8);
+    if (this.menuOpen) this.drawMenuPanel(state, time, hot, portrait);
+    if (!portrait) {
+      const parts = ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT/F POWER', 'Q E LOOK', 'R RESET', 'N MUTE'];
+      const keyRows = this.fitRows(parts, w - 16, 0);
+      keyRows.forEach((row, i) => this.text(row, w / 2, h - 18 - (keyRows.length - 1 - i) * 11, {
+        size: 8, color: MENU_DIM, align: 'center',
+      }));
     }
-    const selectedTrack = (maps[mi]?.name ?? 'Pixel Drift').toUpperCase();
-    this.text(this.fit(selectedTrack, colW - 12, 8, 400, 1), cx, playY + playH + 5, {
-      size: 8, color: MENU_DIM, align: 'center', spacing: 1,
-    });
-
-    // Leaderboards use spare side space, never the setup console's footprint.
-    const boardLx = Math.max(w - 196, right + 22);
-    const boardGutter = w - 8 - boardLx;
-    const boardOn = !!state.account && state.board !== false;
-    const boardPanel = boardOn && !state.room;
-    const boardFull = boardPanel && w >= 620 && boardGutter >= 150;
-    const boardMini = boardPanel && !boardFull && boardGutter >= 110;
-    let chipY = 20;
-    if (boardFull) chipY = 20 + this.drawBoardPanel(state, boardLx, 20, boardGutter) + 6;
-    else if (boardMini) chipY = 20 + this.drawBoardMini(state, boardLx, 20, boardGutter) + 6;
-    const label = 'BOARDS / L';
-    const aw = this.measure(label, 8, 700) + 18;
-    button('board-all', label, w - aw - 8, chipY, aw, 17);
-
-    this.drawMenuButton(state, time, hot);
-    if (this.menuOpen) this.drawMenuPanel(state, time, hot);
-    const parts = ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT/F POWER', 'Q E LOOK', 'R RESET', 'N MUTE'];
-    const keyRows = this.fitRows(parts, w - 16, 0);
-    keyRows.forEach((row, i) => {
-      this.text(row, cx, h - 20 - (keyRows.length - 1 - i) * 11, {
-        size: 8, color: CREAM, align: 'center',
-      });
-    });
-
     if (state.powerInfo) this.drawPowerInfo(state);
     if (state.settings) this.drawSettings(state);
     if (state.fullBoard) this.drawFullBoard(state);
@@ -2038,20 +2020,22 @@ export class PixelUI {
   /** MENU: the account tag rides the button, so who you are is still one
       glance away — and the nine things that used to sit in the centre column
       are one click away instead of nine lines of chrome. */
-  private drawMenuButton(state: UiState, time: number, hot: string | null) {
+  private drawMenuButton(state: UiState, time: number, hot: string | null, large = false) {
     const c = this.ctx;
     const acct = state.account;
     const admin = acct?.user?.role === 'admin';
     const tag = acct?.user ? acct.user.username.toUpperCase() : 'GUEST';
-    const labelW = this.measure('MENU', 8, 700, 1);
+    const menuSize = large ? 12 : 8;
+    const labelW = this.measure('MENU', menuSize, 700, 1);
     const tagText = this.fit(tag, 84, 8, 400);
     const tagW = this.measure(tagText, 8, 400);
     const bob = this.menuOpen ? 1 : 0;
     const b = this.bMenu;
-    b.x = 8;
-    b.y = 20 + bob;
+    b.x = large ? 16 : 8;
+    b.y = (large ? 16 : 20) + bob;
     b.w = 7 + 6 + 5 + labelW + 7 + tagW + 8;
-    b.h = 17;
+    b.h = large ? 44 : 17;
+    if (large) b.w += 14;
     const press = this.press('menu');
     b.y += press.dy;
     b.h += press.dh;
@@ -2061,9 +2045,10 @@ export class PixelUI {
     pxBorder(c, b.x, b.y, b.w, b.h, lit ? CREAM : 'rgba(242,238,225,0.55)');
     // three bars: the menu mark, drawn by hand like the arrows
     c.fillStyle = CREAM;
-    for (let i = 0; i < 3; i++) c.fillRect(b.x + 7, b.y + 5 + i * 3, 6, 1);
-    this.text('MENU', b.x + 18, b.y + 5, { size: 8, weight: 700, color: CREAM, spacing: 1 });
-    this.text(tagText, b.x + b.w - 8, b.y + 5, {
+    const ty = b.y + (large ? 16 : 5);
+    for (let i = 0; i < 3; i++) c.fillRect(b.x + 7, ty + i * 3, 6, 1);
+    this.text('MENU', b.x + 18, ty, { size: menuSize, weight: 700, color: CREAM, spacing: 1 });
+    this.text(tagText, b.x + b.w - 8, ty + (large ? 2 : 0), {
       size: 8, color: admin ? ACCENT : HINT, align: 'right',
     });
     this.buttons.push({ ...b });
@@ -2072,13 +2057,13 @@ export class PixelUI {
   /** the corner panel: who you are, ADMIN, SIGN OUT / SIGN IN, SETTINGS, and
       the power's blurb. Drawn over the column, its buttons first in the hit
       list so they always win the tap. */
-  private drawMenuPanel(state: UiState, time: number, hot: string | null) {
+  private drawMenuPanel(state: UiState, time: number, hot: string | null, large = false) {
     const c = this.ctx;
     const acct = state.account;
     const admin = acct?.user?.role === "admin";
     const px = 8;
     const pw = Math.min(184, this.w - 16);
-    const py = 40;
+    const py = large ? 66 : 40;
     /* the panel's own inset: 10 above the first row and 10 under the last
        chip. There is no header strip — the MENU button above is already lit
        and named, and a second MENU two pixels away titled nothing at all. */
