@@ -484,8 +484,8 @@ export class CarShell {
   }
 
   /** Mount the four wheels, index what the sim animates, and shadow the shell. */
-  finish(o: { wheel: WheelStyle; mats: WheelMats; frontZ: number; rearZ: number }) {
-    const wheelX = 1.025 - o.wheel.width / 2;
+  finish(o: { wheel: WheelStyle; mats: WheelMats; frontZ: number; rearZ: number; wheelOuterX?: number }) {
+    const wheelX = (o.wheelOuterX ?? 1.025) - o.wheel.width / 2;
     const wheels: THREE.Group[] = [];
     const defs: [string, number, number][] = [
       ['wheelFL', -1, o.frontZ], ['wheelFR', 1, o.frontZ],

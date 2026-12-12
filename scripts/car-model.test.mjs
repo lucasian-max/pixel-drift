@@ -60,3 +60,44 @@ for (const [variant, name] of CAR_NAMES.entries()) {
     });
   });
 }
+
+test('arcade silhouettes have distinct ride heights and retain their signature equipment', () => {
+  const [pearl, rally, dune] = CAR_NAMES.map((_, i) => buildCarModel(i));
+  const roofHeight = car => {
+    car.updateMatrixWorld(true);
+    return new THREE.Box3().setFromObject(car.getObjectByName('cabin')).max.y;
+  };
+  assert.ok(roofHeight(pearl) < 1.05, 'Pearl must stay a low wedge');
+  assert.ok(roofHeight(rally) > roofHeight(pearl) + .35, 'rally hatch must read taller than the wedge');
+  assert.ok(roofHeight(dune) > roofHeight(rally), 'raid wagon must have the highest roof');
+  const wheelRadius = car => car.userData.wheels[0].parent.position.y;
+  assert.ok(wheelRadius(pearl) < wheelRadius(rally));
+  assert.ok(wheelRadius(rally) < wheelRadius(dune), 'raid tyres must be visibly larger');
+  assert.ok(rally.getObjectByName('roof-scoop'));
+  assert.ok(rally.getObjectByName('wing').position.y > roofHeight(rally));
+  assert.ok(dune.getObjectByName('spare-wheel'));
+  assert.ok(dune.getObjectByName('jerry-can'));
+  const basket = dune.getObjectByName('roof-basket');
+  assert.ok(basket);
+  assert.equal(basket.children.filter(c => c.name === 'recovery-board').length, 2);
+  for (const car of [pearl, rally, dune]) {
+    for (const brake of car.userData.brakes) {
+      assert.ok(brake.material.emissive, 'brake lights must retain the runtime emissive material');
+      assert.ok(brake.position.z < -2, 'brake lights belong on the tail');
+    }
+  }
+});
+
+test('Pearl front fenders cover the tyres from above without headlight-like holes', () => {
+  const car = buildCarModel(0);
+  car.updateMatrixWorld(true);
+  for (const side of [-1, 1]) {
+    for (const z of [1.25, 1.45, 1.65]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(side * .84, 3, z), new THREE.Vector3(0, -1, 0));
+      const hits = ray.intersectObject(car.getObjectByName('body'), false);
+      assert.ok(hits.length, `open fender on side ${side}, z=${z}`);
+      const crown = .33 + Math.sqrt(.365 ** 2 - (z - 1.45) ** 2);
+      assert.ok(hits[0].point.y > crown, 'fender should cover the wheel pocket crown');
+    }
+  }
+});
