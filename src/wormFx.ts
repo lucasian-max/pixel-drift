@@ -167,9 +167,13 @@ export function createWormAimRing(radius = 22): WormAimRing {
     teeth.setMatrixAt(i, tooth.matrix);
   }
   marker.add(teeth);
-  const route = new THREE.InstancedMesh(new THREE.BoxGeometry(0.20, 0.09, 0.65), haloMat, 16);
+  const routeMat = new THREE.MeshBasicMaterial({ color: DUST.hot, toneMapped: false });
+  const routeOutlineMat = new THREE.MeshBasicMaterial({ color: 0x38291f, toneMapped: false });
+  const route = new THREE.InstancedMesh(new THREE.BoxGeometry(0.32, 0.09, 0.78), routeMat, 16);
+  const routeOutline = new THREE.InstancedMesh(new THREE.BoxGeometry(0.52, 0.05, 0.98), routeOutlineMat, 16);
   route.frustumCulled = false;
-  group.add(route);
+  routeOutline.frustumCulled = false;
+  group.add(route, routeOutline);
   const dash = new THREE.Object3D();
 
   return {
@@ -191,28 +195,30 @@ export function createWormAimRing(radius = 22): WormAimRing {
       const length = d * k;
       for (let i = 0; i < 16; i++) {
         const f = (i + 1) / 17;
-        dash.position.set(bed.position.x + dx * k * f, 0.10, bed.position.z + dz * k * f);
+        dash.position.set(bed.position.x + dx * k * f, 0.13, bed.position.z + dz * k * f);
         dash.rotation.y = Math.atan2(dx, dz);
         dash.scale.setScalar(length * f > 2.8 && length * (1 - f) > 2.8 ? 1 : 0);
         dash.updateMatrix();
         route.setMatrixAt(i, dash.matrix);
+        dash.position.y = 0.075;
+        dash.updateMatrix();
+        routeOutline.setMatrixAt(i, dash.matrix);
       }
       route.instanceMatrix.needsUpdate = true;
+      routeOutline.instanceMatrix.needsUpdate = true;
     },
     show(on) { group.visible = on; },
     dispose() {
       group.removeFromParent();
       tex.dispose();
-      route.geometry.dispose();
-      teeth.geometry.dispose();
-      for (const m of [bed, rim, mk, halo, tip, ...marker.children.filter((c) => c !== mk && c !== halo && c !== tip), ...chevrons.children]) {
-        const mesh = m as THREE.Mesh;
-        mesh.geometry.dispose();
-        (mesh.material as THREE.Material).dispose();
-      }
-      chevMat.dispose();
-      mkMat.dispose();
-      haloMat.dispose();
+      const resources = new Set<THREE.BufferGeometry | THREE.Material | THREE.InstancedMesh>();
+      group.traverse(node => {
+        if (!(node instanceof THREE.Mesh)) return;
+        resources.add(node.geometry);
+        for (const mat of Array.isArray(node.material) ? node.material : [node.material]) resources.add(mat);
+        if (node instanceof THREE.InstancedMesh) resources.add(node);
+      });
+      for (const resource of resources) resource.dispose();
     },
   };
 }

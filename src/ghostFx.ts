@@ -62,9 +62,9 @@ export class GhostFx {
     this.orbMeshes = fx.orbMeshes;
   }
 
-  /** `on` = the replay clock sits in a power window; `flash` = activation seconds left. */
   clear() { this.signature.clear(); }
 
+  /** `on` = the replay clock sits in a power window; `flash` = activation seconds left. */
   update(dt: number, on: boolean, flash: number) {
     this.signature.update(dt, this.p, on);
     const t = performance.now() * 0.001;
