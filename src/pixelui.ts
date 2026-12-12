@@ -699,7 +699,9 @@ export class PixelUI {
     if (time < this.bestUntil) {
       const bbw = 118, bbh = 22;
       const bx = Math.round(this.w / 2 - bbw / 2);
-      const by = compact ? 74 : 50;
+      // Leave the y=78 warning lane clear when a signed-out PB also asks the
+      // player to sign in. The power banner occupies the old y=50 slot here.
+      const by = compact ? 104 : 50;
       pxRect(c, bx, by, bbw, bbh, ACCENT);
       pxBorder(c, bx, by, bbw, bbh, (time * 10) % 2 < 1 ? 'rgba(242,238,225,1)' : 'rgba(242,238,225,0.3)');
       this.text('NEW BEST', this.w / 2, by + 3, { size: 16, weight: 700, color: CREAM, align: 'center' });
@@ -839,11 +841,12 @@ export class PixelUI {
     if ((state.countdown ?? 0) > 0) {
       const n = Math.ceil(state.countdown!);
       const cx = Math.round(this.w / 2);
-      pxRect(c, cx - 26, 48, 52, 22, 'rgba(16,19,22,0.85)');
-      pxBorder(c, cx - 26, 48, 52, 22, LINE);
+      const cy = compact ? 74 : 48;
+      pxRect(c, cx - 26, cy, 52, 22, 'rgba(16,19,22,0.85)');
+      pxBorder(c, cx - 26, cy, 52, 22, LINE);
       for (let i = 0; i < 3; i++) {
         c.fillStyle = n <= 3 - i ? (n === 1 ? '#49c46a' : ACCENT) : 'rgba(242,238,225,0.14)';
-        c.fillRect(cx - 18 + i * 13, 56, 9, 9);
+        c.fillRect(cx - 18 + i * 13, cy + 8, 9, 9);
       }
     }
     if (state.finished) this.drawRoomResults(state);
