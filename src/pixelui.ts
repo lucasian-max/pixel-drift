@@ -1686,7 +1686,9 @@ export class PixelUI {
     const hot = this.hoverId;
     if (state.powerInfo || state.settings || state.fullBoard) this.menuOpen = false;
     const portrait = h > w && w < 600;
-    const roomy = h >= 760;
+    // The lobby needs one extra row; do not enter the tall layout until its
+    // complete Start button and shadow fit above the bottom checker strip.
+    const roomy = h >= (state.room ? 780 : 760);
     const shortPortrait = portrait && h < 640;
     const maps = state.maps?.length ? state.maps : [{ id: '', name: state.mapName ?? 'Pixel Drift' }];
     const mi = Math.max(0, Math.min(maps.length - 1, state.mapIndex ?? 0));
