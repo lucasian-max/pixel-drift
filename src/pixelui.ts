@@ -689,14 +689,16 @@ export class PixelUI {
       });
     }
 
-    // A full-length player name can reach into the compact drift column.
-    // Keep messages below that instrument, with PB/countdown in their own row.
-    const messageY = compact ? 136 : 78;
-    if (state.warning) this.drawToast(state.warning, messageY);
+    // Short boards have no lane above the speedometer at y=136. Dock their
+    // messages below the lap column instead, stopping before the drift panel.
+    const shortCompact = compact && this.h < 250;
+    const messageY = shortCompact ? 84 : compact ? 136 : 78;
+    const messageRight = shortCompact ? dx - 8 : this.w;
+    if (state.warning) this.drawToast(state.warning, messageY, messageRight);
     else if (state.offTrack) {
       this.drawOffChip(time);
     } else if (state.notice) {
-      this.drawNotice(state.notice, messageY);
+      this.drawNotice(state.notice, messageY, messageRight);
     }
 
     if (time < this.bestUntil) {
@@ -726,7 +728,7 @@ export class PixelUI {
     let stage = (state.mapName ?? state.maps?.[state.mapIndex ?? 0]?.name ?? 'PIXEL DRIFT').toUpperCase();
     this.font(8, 700);
     const stageW = Math.ceil(c.measureText(stage).width);
-    const ms = this.w < 480 ? 80 : Math.max(96, Math.min(112, stageW + 12));
+    const ms = this.w < 480 || shortCompact ? 80 : Math.max(96, Math.min(112, stageW + 12));
     const mx = 8, my = this.h - ms - 26;
     const circuitInk = mapAccent(state.maps?.[state.mapIndex ?? 0]?.id);
     this.instrument(mx, my, ms, ms, circuitInk);
@@ -840,7 +842,7 @@ export class PixelUI {
        lap block it reads in the same corner column as everything else the race
        keeps about itself, and the top of the screen stays track */
     if (state.room) this.drawRoomChip(state, 66, 'left');
-    if (state.toast) this.drawToast(state.toast, messageY);
+    if (state.toast) this.drawToast(state.toast, messageY, messageRight);
     if ((state.countdown ?? 0) > 0) {
       const n = Math.ceil(state.countdown!);
       const cx = Math.round(this.w / 2);
@@ -1274,24 +1276,26 @@ export class PixelUI {
   }
 
 
-  private drawNotice(text: string, y: number) {
+  private drawNotice(text: string, y: number, right = this.w) {
     const c = this.ctx;
+    if (right < this.w) text = this.fit(text, right - 38, 8, 700);
     this.font(8, 700);
     const w = Math.ceil(c.measureText(text).width) + 22;
-    const x = Math.round(this.w / 2 - w / 2);
+    const x = Math.round(right / 2 - w / 2);
     pxRect(c, x, y, w, 16, CREAM);
     pxBorder(c, x, y, w, 16, INK);
-    this.text(text, this.w / 2, y + 4, { size: 8, weight: 700, color: INK, align: 'center' });
+    this.text(text, right / 2, y + 4, { size: 8, weight: 700, color: INK, align: 'center' });
   }
 
-  private drawToast(text: string, y: number) {
+  private drawToast(text: string, y: number, right = this.w) {
     const c = this.ctx;
+    if (right < this.w) text = this.fit(text, right - 34, 8, 700);
     this.font(8, 700);
     const w = Math.ceil(c.measureText(text).width) + 18;
-    const x = Math.round((this.w - w) / 2);
+    const x = Math.round((right - w) / 2);
     pxRect(c, x, y, w, 15, ACCENT);
     pxBorder(c, x, y, w, 15, 'rgba(242,238,225,0.85)');
-    this.text(text, this.w / 2, y + 4, { size: 8, weight: 700, color: CREAM, align: 'center' });
+    this.text(text, right / 2, y + 4, { size: 8, weight: 700, color: CREAM, align: 'center' });
   }
 
   /* OFF TRACK: a chip docked in the left HUD column under the mute chip — the
