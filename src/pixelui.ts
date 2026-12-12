@@ -2316,17 +2316,16 @@ export class PixelUI {
     /* the whole modal follows the circuit on show: header bar, the open tab,
        the leader's row — the same accent the corner panel wears */
     const accent = mapAccent(maps[page]?.id);
-    /* the box is the content's, not a fixed slab of void: the tallest page
-       decides the height (capped, past which the wheel scrolls), so eleven
-       names get an eleven-row board and three get a three-row one, and the
-       footer sits under the last row instead of a page away from it */
+    /* size for the tallest page (capped, past which the wheel scrolls).
+       An empty page needs room for two lines above the footer. */
     const rh = 13;
     const ROW_CAP = 12;
     const rowCount = Math.max(1, Math.min(ROW_CAP,
       maps.reduce((n, m) => Math.max(n, m.rows.length), 0)));
     const headH = 44, footH = 22;
+    const emptyH = maps.some(m => m.rows.length === 0) ? 34 : 0;
     const w = Math.min(this.w - 16, 620);
-    const h = Math.min(this.h - 16, headH + rowCount * rh + footH);
+    const h = Math.min(this.h - 16, headH + Math.max(rowCount * rh, emptyH) + footH);
     const x = Math.round((this.w - w) / 2), y = Math.round((this.h - h) / 2);
     pxRect(c, x, y, w, h, SLAB);
     pxRect(c, x, y, w, 14, INK);
