@@ -1673,8 +1673,9 @@ async function boot() {
     });
     world.update(running && !overview && !garage ? car : undefined);
 
-    if (!input.paused && !devFrozen && !car.aiming) {
-      raceFx.update(dt, car, camera, running && !overview && !garage && !raceHeld);
+    if (!input.paused && !devFrozen) {
+      // Break the tyre ribbon while aiming, including placements shorter than 4m.
+      raceFx.update(car.aiming ? 0 : dt, car, camera, running && !overview && !garage && !raceHeld && !car.aiming);
     }
 
     const chaseZoom = raceChase ? chaseZoomOut(track, idx, car.onRoad ? car.speed : 0) : 0;

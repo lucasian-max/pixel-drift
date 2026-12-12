@@ -38,6 +38,9 @@ test('Tunnel, a non-drifting gap and a reset never connect distant ribbons', () 
   assert.equal(visibleVertices(trails), 0);
   trails.update(0, pose(50));
   assert.equal(visibleVertices(trails), 0);
+  trails.update(0, null); // the aim frame must break even a short Tunnel placement
+  trails.update(0, pose(48));
+  assert.equal(visibleVertices(trails), 0, 'short Tunnel placement was joined');
 });
 
 test('off-road tyres do not paint asphalt marks; old marks fade completely', () => {
