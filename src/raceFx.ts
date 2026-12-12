@@ -3,7 +3,7 @@ import type { Car } from './car';
 import type { World } from './world';
 
 type Pose = Pick<Car, 'x' | 'z' | 'heading' | 'groundY' | 'trackIndex' | 'speed' | 'slip' | 'drifting' | 'onRoad' | 'onKerb' | 'vx' | 'vz'>;
-type Surface = Pick<World, 'roadAt' | 'groundAt'> & Partial<Pick<World, 'group'>>;
+type Surface = Pick<World, 'roadAt' | 'groundAt'> & Partial<Pick<World, 'group' | 'kerbAt'>>;
 
 /** Physics samples a smooth hill; decals must sit on its rendered triangles.
  * Flat maps retain groundAt so Sakura's upper/lower bridge choice is preserved. */
@@ -179,7 +179,12 @@ export class RaceFx {
         const x = bx + side * rx * 0.9, z = bz + side * rz * 0.9;
         const floor = renderedGroundAt(this.world, car, x, z);
         this.emit(x, floor, z, car, intensity, false);
-        if (car.onKerb && car.drifting && Math.abs(car.speed) > 12 && Math.random() < 0.35) this.emit(x, floor, z, car, intensity, true);
+        // A short fan of chunky shards must survive the native pixel grid.
+        // Check the actual rear contact as well as the car's kerb flag.
+        if (car.onKerb && this.world.kerbAt?.(x, z) && car.drifting && Math.abs(car.speed) > 12 && Math.random() < 0.35) {
+          this.emit(x, floor, z, car, intensity, true);
+          this.emit(x, floor, z, car, intensity, true);
+        }
       }
     }
     for (let i = 0; i < this.particles.length; i++) {
@@ -193,8 +198,9 @@ export class RaceFx {
         this.turn.setFromAxisAngle(this.axis, p.turn + (p.spark ? 0 : age * 0.5));
         this.dummy.quaternion.copy(camera.quaternion).multiply(this.turn);
         const size = p.size * (1 + age * 2.2);
-        this.dummy.scale.set(p.spark ? 0.045 : size, p.spark ? 0.22 : size * 0.85, 1);
-        this.alpha[i] = p.opacity * Math.min(1, age * 9) * (1 - age) ** 1.3;
+        this.dummy.scale.set(p.spark ? 0.18 : size, p.spark ? 0.6 : size * 0.85, 1);
+        this.alpha[i] = p.spark ? (1 - age) ** 0.65
+          : p.opacity * Math.min(1, age * 9) * (1 - age) ** 1.3;
         if (!p.spark && velocity > 3) {
           // Even on a tight switchback, old smoke must not hide the next road.
           const behind = ((car.x - p.x) * car.vx + (car.z - p.z) * car.vz) / velocity;

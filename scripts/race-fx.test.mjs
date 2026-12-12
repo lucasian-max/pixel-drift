@@ -123,3 +123,43 @@ test('sustained smoke stays bounded, clears immediately and never masks the road
     else globalThis.document = original;
   }
 });
+
+test('spark bursts require a fast drift and a rear tyre touching a kerb', () => {
+  const originalDocument = globalThis.document, originalRandom = Math.random;
+  globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {} }) }) };
+  Math.random = () => 0.2; // Always take the random burst, so absence proves the contact gate.
+  try {
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+    const fx = new RaceFx(scene, { ...surface, kerbAt: x => x < 0 }, 'coast');
+    const smoke = scene.getObjectByName('race-smoke');
+    const amber = new THREE.Color(0xffc56d), color = new THREE.Color(), matrix = new THREE.Matrix4();
+    const sparks = () => {
+      const xs = [];
+      for (let i = 0; i < smoke.count; i++) {
+        smoke.getColorAt(i, color);
+        if (smoke.geometry.attributes.fxAlpha.array[i] > 0 && color.toArray().every((v, j) => Math.abs(v - amber.toArray()[j]) < 1e-5)) {
+          smoke.getMatrixAt(i, matrix);
+          xs.push(matrix.elements[12]);
+        }
+      }
+      return xs;
+    };
+    fx.update(1 / 60, { ...pose(), onKerb: true }, camera, true);
+    assert.ok(sparks().length > 1, 'kerb contact should make a visible burst');
+    assert.ok(sparks().every(x => x < 0), 'the non-contacting rear tyre sparked');
+    for (const car of [pose(), { ...pose(), x: 3, onKerb: true },
+      { ...pose(), onKerb: true, speed: 12 }, { ...pose(), onKerb: true, drifting: false }]) {
+      fx.clear();
+      fx.update(1 / 60, car, camera, true);
+      assert.equal(sparks().length, 0, 'sparks escaped the kerb/fast-drift gate');
+    }
+    fx.clear();
+    fx.update(1 / 60, { ...pose(), onKerb: true }, camera, false);
+    assert.equal(sparks().length, 0, 'disabled effects still emitted sparks');
+    assert.equal(smoke.count, 128, 'bursts must reuse the bounded particle pool');
+  } finally {
+    Math.random = originalRandom;
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+});
