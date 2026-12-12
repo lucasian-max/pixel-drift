@@ -22,6 +22,7 @@ const paint = new Proxy({
   get: (target, key) => target[key] ?? noop,
 });
 globalThis.document = {
+  fonts: { load: async () => [] },
   createElement: () => ({ getContext: () => paint }),
   createElementNS: () => ({
     addEventListener(type, fn) { if (type === 'load') this.load = fn; },
@@ -33,6 +34,7 @@ globalThis.requestAnimationFrame = queueMicrotask;
 
 const { buildWorld, MAPS } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
+const { drawScenery, sceneryDimensions } = await import('../src/scenery.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
@@ -163,4 +165,24 @@ test('Interlagos paints gravel aprons and outer kerbs beneath the full road', as
   assert.ok(operations.some(({ color }) => color === '#b9ae8e'));
   assert.ok(operations.some((op) => op.color === '#c8463c' && runoff(op)));
   assert.ok(operations.findLastIndex(runoff) < shoulder);
+});
+
+test('scenery is bounded and its solid footprints clear the racing line on all five tracks', async () => {
+  for (const { id } of MAPS) {
+    const race = await buildWorld(new Scene(), id);
+    const scenery = race.group.getObjectByName('scenery');
+    const { r, h } = sceneryDimensions[id];
+    assert.ok(scenery.children.length >= 3 && scenery.children.length <= 5, id);
+    for (const { position: { x, z }, scale: { x: scale } } of scenery.children) {
+      const gap = Math.min(...race.track.map((p) => Math.hypot(x - p.x, z - p.z)));
+      assert.ok(gap >= race.roadHalf + CAR_COLLISION_RADIUS + r * scale + 1.5, id);
+      assert.ok(race.colliders.some((p) => p.x === x && p.z === z && p.r === r * scale), id);
+    }
+    for (let i = 0; i < 5; i++) {
+      drawScenery(id, (w, height, d, _, bx, y, bz) => {
+        assert.ok(Math.hypot(Math.abs(bx) + w / 2, Math.abs(bz) + d / 2) <= r, id);
+        assert.ok(y + height / 2 <= h + 1e-8, id);
+      }, i);
+    }
+  }
 });

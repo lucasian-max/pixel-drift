@@ -3,6 +3,7 @@ import { CAR_COLLISION_RADIUS } from './car';
 import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
+import { drawScenery, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -735,6 +736,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
 
   g.fillStyle = map.palette.grass;
   g.fillRect(0, 0, PX, PX);
+  paintTerrain(g, PX, PPU, map.id);
 
   const tones = map.palette.tones;
   for (let i = 0; i < 42000; i++) {
@@ -1407,7 +1409,12 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       } else run.push(path[i]);
     }
   };
+  const surface = sceneryStyle(map.id);
   for (const side of [1, -1]) {
+    if (surface) {
+      markRoad(offsetPath(track, side * (ROAD_HALF - 1.05)), (run, closed) =>
+        dotted(g, run, surface.wear, 0.13 * PPU, 3.6 * PPU, 2.9 * PPU, closed));
+    }
     markRoad(offsetPath(track, side * (ROAD_HALF - 0.45)), (run, closed) =>
       strokePath(g, run, map.palette.line, 0.34 * PPU, closed));
   }
@@ -1449,11 +1456,20 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
   g.save();
   g.translate((s.x + HALF_G) * PPU, (s.z + HALF_G) * PPU);
   g.rotate(ang);
-  const cw = 0.9 * PPU;
+  const cw = Math.min(0.9, (ROAD_HALF - 0.24) / 5.1) * PPU;
   for (let row = 0; row < 2; row++) {
     for (let col = -6; col < 6; col++) {
       g.fillStyle = (row + col) % 2 === 0 ? '#f2eee2' : '#33333a';
       g.fillRect(col * cw * 0.85, (row - 1) * cw * 0.85, cw * 0.85, cw * 0.85);
+    }
+  }
+  if (surface) {
+    g.fillStyle = surface.stripe;
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const x = side * (ROAD_HALF - 0.85) * PPU, y = (1.15 + i * 0.54) * PPU;
+        g.fillRect(x - 0.23 * PPU, y, 0.46 * PPU, 0.19 * PPU);
+      }
     }
   }
   g.restore();
@@ -3468,6 +3484,45 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     shadows.push({ ...clear, rot: 0, scale: 0.6 });
   }
   group.add(instancedStack(markerTex, defs[markerSprite], markers, tint));
+
+  if (sceneryExists(map.id)) {
+    const biome = map.id;
+    const dimensions = sceneryDimensions[biome];
+    const scenery = new THREE.Group();
+    scenery.name = 'scenery';
+    for (const [k, fraction] of [0, 0.21, 0.42, 0.63, 0.84].entries()) {
+      const place = (i: number, side: number, offset: number, scale: number) => {
+        const r = dimensions.r * scale, h = dimensions.h * scale;
+        const p = track[i], q = track[(i + 4) % track.length];
+        const { x, z } = edgeAt(track, i, side * (ROAD_HALF + offset));
+        const rPad = CAR_COLLISION_RADIUS + 1.5;
+        if (!free(x, z, r, rPad) || inLake(x, z, r)) return false;
+        if (visualObstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r)) return false;
+        if (colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + r + 0.5)) return false;
+        const base = terrainHeight(x, z);
+        const bounds = { x, z, r, base, top: base + h };
+        if (boards.some((b) => boardCrowdsProp(b, bounds))) return false;
+        const prop = new THREE.Group();
+        prop.position.set(x, base, z);
+        prop.rotation.y = Math.atan2(side * (q.z - p.z), -side * (q.x - p.x));
+        prop.scale.setScalar(scale);
+        scenery.add(prop);
+        drawScenery(biome, (...args) => addBox(prop, ...args), k);
+        colliders.push({ x, z, r });
+        shadows.push({ x, z, rot: prop.rotation.y, scale: r });
+        return true;
+      };
+      const target = cum[si] + lapLen * fraction + 5;
+      const slots = [0, -3, 3, -6, 6, -9, 9, -12, 12];
+      const trySlots = (offsets: number[], scale: number) => slots.some((along) => {
+        const i = indexAt(target + along), side = k % 2 ? -1 : 1;
+        return offsets.some((offset) => place(i, side, offset, scale) || place(i, -side, offset, scale));
+      });
+      if (k % 2 === 0 || !trySlots([10, 12, 15, 18], 1.45)) trySlots([7.5, 9.5, 11.5, 14], 1);
+    }
+    group.add(scenery);
+  }
+
   group.add(shadowPatch(shadowTex, shadows, 2.6));
 
   if (map.snowGear) {
