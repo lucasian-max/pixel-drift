@@ -1690,6 +1690,7 @@ export class PixelUI {
     // complete Start button and shadow fit above the bottom checker strip.
     const roomy = h >= (state.room ? 780 : 760);
     const shortPortrait = portrait && h < 640;
+    const shortLobby = !portrait && !!state.room && h < 270;
     const maps = state.maps?.length ? state.maps : [{ id: '', name: state.mapName ?? 'Pixel Drift' }];
     const mi = Math.max(0, Math.min(maps.length - 1, state.mapIndex ?? 0));
     const names = state.carNames?.length ? state.carNames : ['CAR'];
@@ -1738,8 +1739,8 @@ export class PixelUI {
     const heroW = portrait ? w - margin * 2 : Math.floor(w * 0.43) - margin;
     const gx = portrait ? margin : heroW + margin + 18;
     const colW = portrait ? w - margin * 2 : w - gx - margin;
-    const logoSize = portrait ? (w < 375 || !roomy ? 32 : 40) : h < 340 ? 32 : 40;
-    const logoY = portrait ? (roomy ? 76 : 66) : 52;
+    const logoSize = portrait ? (w < 375 || !roomy ? 32 : 40) : shortLobby ? 16 : h < 340 ? 32 : 40;
+    const logoY = portrait ? (roomy ? 76 : 66) : shortLobby ? 48 : 52;
     if (portrait && !shortPortrait) {
       const first = this.measure('PIXEL', logoSize, 700);
       const second = this.measure('DRIFT', logoSize, 700);
@@ -1748,11 +1749,12 @@ export class PixelUI {
       this.text('DRIFT', lx + first + 10, logoY, { size: logoSize, weight: 700, color: ACCENT });
     } else if (!portrait) {
       this.text('PIXEL', heroX, logoY, { size: logoSize, weight: 700 });
-      this.text('DRIFT', heroX, logoY + logoSize, { size: logoSize, weight: 700, color: ACCENT });
+      this.text('DRIFT', shortLobby ? heroX + this.measure('PIXEL', logoSize, 700) + 6 : heroX,
+        shortLobby ? logoY : logoY + logoSize, { size: logoSize, weight: 700, color: ACCENT });
     }
 
     const heroY = portrait ? shortPortrait ? 68 : logoY + logoSize + (roomy ? 28 : 16)
-      : logoY + logoSize * 2 + 8;
+      : shortLobby ? 90 : logoY + logoSize * 2 + 8;
     // Keep the car visible in compact lobbies; recover space from gaps/cards,
     // not by collapsing the showroom when the room controls appear.
     const heroH = portrait ? (roomy ? 218 : shortPortrait ? 168 : 184) : h - heroY - 30;
@@ -1783,20 +1785,20 @@ export class PixelUI {
     button('garage', 'GARAGE', heroX + arrowSize + 12, controlsY, heroW - arrowSize * 2 - 24,
       arrowSize, false, true, portrait ? 12 : 8);
 
-    const trackY = portrait ? heroY + heroH + (roomy ? 24 : shortPortrait ? 8 : 12) : 52;
-    if (!shortPortrait) this.text('CHOOSE YOUR CIRCUIT', gx, trackY, {
+    const trackY = portrait ? heroY + heroH + (roomy ? 24 : shortPortrait ? 8 : 12) : shortLobby ? 42 : 52;
+    if (!shortPortrait && !shortLobby) this.text('CHOOSE YOUR CIRCUIT', gx, trackY, {
       size: portrait ? 12 : 8, color: MENU_DIM, spacing: 1,
     });
-    this.text(this.fit(trackName, colW, portrait ? 16 : 8, 700), gx, trackY + (shortPortrait ? 0 : portrait ? 22 : 14), {
+    this.text(this.fit(trackName, colW, portrait ? 16 : 8, 700), gx, trackY + (shortPortrait || shortLobby ? 0 : portrait ? 22 : 14), {
       size: portrait ? 16 : 8, weight: 700, color: CREAM,
     });
     const cols = Math.min(3, maps.length);
     const rows = Math.ceil(maps.length / cols);
-    const gap = portrait ? (shortPortrait ? 4 : 8) : 5;
+    const gap = portrait ? (shortPortrait ? 4 : 8) : shortLobby ? 4 : 5;
     const cardW = Math.floor((colW - gap * (cols - 1)) / cols);
-    const gridY = trackY + (shortPortrait ? 32 : portrait ? 46 : 30);
+    const gridY = trackY + (shortPortrait ? 32 : portrait ? 46 : shortLobby ? 12 : 30);
     const cardH = portrait ? (roomy ? 76 : state.room ? 48 : 56) : state.room
-      ? Math.max(24, Math.min(40, Math.floor((h - 131 - gridY - (rows - 1) * gap) / rows)))
+      ? Math.max(24, Math.min(40, Math.floor((h - (shortLobby ? 114 : 131) - gridY - (rows - 1) * gap) / rows)))
       : h < 340 ? 52 : 66;
     for (let i = 0; i < maps.length; i++) {
       const row = Math.floor(i / cols), col = i % cols;
@@ -1825,7 +1827,10 @@ export class PixelUI {
     }
     const gridBottom = gridY + rows * cardH + (rows - 1) * gap;
     const best = state.stats?.maps.find((m) => m.map === maps[mi].id.toUpperCase())?.best;
-    this.text('YOUR BEST  ' + (best ? fmtMs(Math.round(best * 1000)) : '--:--.--'), gx, gridBottom + 10, {
+    // The short lobby budgets the right column for circuits and room actions;
+    // its personal best belongs with the car, not on top of the peer status.
+    this.text('YOUR BEST  ' + (best ? fmtMs(Math.round(best * 1000)) : '--:--.--'),
+      shortLobby ? heroX : gx, shortLobby ? 74 : gridBottom + 10, {
       size: portrait ? 12 : 8, color: MENU_DIM,
     });
     const playH = portrait ? (shortPortrait ? 48 : 52) : 28;
@@ -1885,7 +1890,10 @@ export class PixelUI {
     if (this.menuOpen) this.drawMenuPanel(state, time, hot, portrait);
     if (!portrait) {
       const parts = ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT/F POWER', 'Q E LOOK', 'R RESET', 'N MUTE'];
-      const keyRows = this.fitRows(parts, w - 16, 0);
+      let keyRows = this.fitRows(parts, w - 16, 0);
+      // The primary key's shadow ends at h-25. A wrapped legend starts above
+      // that line, so lobbies keep only their primary controls in one row.
+      if (state.room && keyRows.length > 1) keyRows = [this.fit(parts.slice(0, 3).join('  '), w - 16, 8)];
       keyRows.forEach((row, i) => this.text(row, w / 2, h - 18 - (keyRows.length - 1 - i) * 11, {
         size: 8, color: MENU_DIM, align: 'center',
       }));
