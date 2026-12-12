@@ -13,6 +13,39 @@ registerHooks({
 });
 const { SignatureFx, buildTunnelPortal, updateTunnelPortal, TUNNEL_MOUTH_LIFE } = await import('../src/signatureFx.ts');
 const { CAR_POWERS } = await import('../src/powers.ts');
+const { LightningTrail } = await import('../src/lightningFx.ts');
+
+test('lightning afterimage anchors to the launch point and clears on expiry, teleport and reset', () => {
+  const parent = new Group();
+  const fx = new LightningTrail(parent);
+  const gold = parent.getObjectByName('lightningGold');
+  const matrix = new Matrix4();
+  const firstSegment = () => {
+    parent.updateWorldMatrix(true, true);
+    gold.getMatrixAt(0, matrix);
+    return new Vector3().setFromMatrixPosition(matrix.premultiply(parent.matrixWorld));
+  };
+  fx.update(1 / 60, true);
+  const launch = firstSegment();
+  parent.position.set(1, 0, -2);
+  parent.rotation.y = 0.4;
+  fx.update(1 / 60, true);
+  assert.ok(firstSegment().distanceTo(launch) < 1e-5);
+  fx.update(0.5, false);
+  assert.equal(fx.group.visible, false, 'no electrical debris after natural expiry');
+  fx.update(1 / 60, true);
+  parent.position.x = 100;
+  fx.update(1 / 60, false);
+  assert.equal(fx.group.visible, false, 'reset cannot bridge distant positions');
+  fx.update(1 / 60, true);
+  for (let i = 0; i < 200; i++) {
+    parent.position.z -= 0.5;
+    fx.update(1 / 60, true);
+  }
+  assert.equal(gold.count, 120, 'sustained power reuses its fixed pool');
+  fx.clear();
+  assert.equal(fx.group.visible, false);
+});
 
 test('a power wake remains in world space through turns and clears on a teleport', () => {
   const parent = new Group();
