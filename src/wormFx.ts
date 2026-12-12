@@ -241,32 +241,31 @@ export function glowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Local-space pixel lightning: six jagged arcs from roof to ground, written
- *  into `segs` (30 boxes, 6 arcs × 5 segments). Shared by the car and ghost rigs. */
+/** Long, branching lightning swept behind the launch, rather than a radial
+ * spider around the roof. The 30-segment pool is shared by player and ghost. */
 export function writeBolts(segs: THREE.Mesh[], t: number) {
   const up = new THREE.Vector3(1, 0, 0);
   const a = new THREE.Vector3(), b = new THREE.Vector3();
   let n = 0;
   for (let bolt = 0; bolt < 6; bolt++) {
-    const a0 = (bolt / 6) * Math.PI * 2 + t * 0.7;
-    let px = Math.cos(a0) * 2.2;
-    let pz = Math.sin(a0) * 2.2;
-    let py = 1.42;
+    const side = bolt % 2 ? 1 : -1;
+    const branch = Math.floor(bolt / 2);
+    let px = side * (branch === 0 ? 0.85 : 1.05);
+    let pz = -1.8 + branch * 1.1;
+    let py = 0.35 + branch * 0.25;
     for (let s = 0; s < 5; s++) {
       const f = (s + 1) / 5;
-      const ang = a0 + f * 0.40;
-      const nx = Math.cos(ang) * (2.2 + f * 0.65) + (Math.random() - 0.5) * 0.55;
-      const nz = Math.sin(ang) * (2.2 + f * 0.65) + (Math.random() - 0.5) * 0.55;
-      const ny = 1.42 * (1 - f) + 0.05 * f;
+      const jitter = Math.sin(s * 7.3 + bolt * 4.1 + Math.floor(t * 18) * 2.7);
+      const nx = side * (0.9 + f * (branch === 2 ? 2.0 : 0.25)) + jitter * 0.5;
+      const nz = -1.8 + branch * 1.1 + f * (branch === 0 ? 9.5 : 4.0);
+      const ny = branch === 2 ? 0.8 + f * 1.2 + jitter * 0.18 : 0.24 + Math.abs(jitter) * 0.48;
       a.set(px, py, pz);
       b.set(nx, ny, nz);
       const dir = b.clone().sub(a);
       const len = dir.length() || 0.001;
       const seg = segs[n++];
       seg.position.copy(a).addScaledVector(dir, 0.5);
-      // Box cross-section is already 0.14 m. Scaling by 0.14 again made
-      // lightning thinner than a pixel at the normal race camera distance.
-      seg.scale.set(len, 1, 1);
+      seg.scale.set(len, branch === 0 ? 1.6 : 1, branch === 0 ? 1.6 : 1);
       seg.quaternion.setFromUnitVectors(up, dir.normalize());
       seg.visible = true;
       px = nx; py = ny; pz = nz;
@@ -323,14 +322,23 @@ export function buildPowerFx(parent: THREE.Object3D, color: number): PowerFxRig 
   parent.add(light);
 
   const boltMat = new THREE.MeshBasicMaterial({
-    color: 0xfff08a, transparent: true, opacity: 0.95,
-    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+    color: 0xffbe22, transparent: true, opacity: 0.95,
+    depthWrite: false, toneMapped: false,
+  });
+  const boltCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xfff8db, transparent: true, opacity: 0.95,
+    depthWrite: false, toneMapped: false,
   });
   const boltGeo = new THREE.BoxGeometry(1, 0.14, 0.14);
   const bolts = new THREE.Group();
   const boltSegs: THREE.Mesh[] = [];
   for (let i = 0; i < 6 * 5; i++) {
     const seg = new THREE.Mesh(boltGeo, boltMat);
+    const core = new THREE.Mesh(boltGeo, boltCoreMat);
+    core.scale.set(1.01, 0.34, 0.34);
+    core.position.y = 0.06;
+    core.renderOrder = 3;
+    seg.add(core);
     seg.visible = false;
     seg.frustumCulled = false;
     boltSegs.push(seg);
@@ -345,7 +353,7 @@ export function buildPowerFx(parent: THREE.Object3D, color: number): PowerFxRig 
   });
   const orbs = new THREE.Group();
   const orbMeshes: THREE.Mesh[] = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 3; i++) {
     const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.21, 0), orbMat);
     orb.visible = false;
     orbMeshes.push(orb);

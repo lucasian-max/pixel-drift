@@ -368,7 +368,7 @@ export class Car {
       this.arrivalRingMat.color.setHex(DUST.hot);
       this.fxLight.color.setHex(DUST.amber);
     }
-    const pulse = on ? 0.34 + Math.sin(t * 16) * 0.10 : 0;
+    const pulse = on ? (p.orbs ? 0.12 : p.zap ? 0.18 : 0.34) + Math.sin(t * 16) * (p.blink ? 0.10 : 0.04) : 0;
     this.fxRingMat.opacity = flash > 0 ? Math.max(pulse, 0.95 * flash) : pulse;
     this.fxRing.scale.setScalar(
       flash > 0 ? 0.5 + (1 - flash) * 1.5 : on ? 1 + Math.sin(t * 9) * 0.10 : 1,
@@ -391,9 +391,9 @@ export class Car {
     if (this.fxOrbs.visible) {
       for (let i = 0; i < this.fxOrbMeshes.length; i++) {
         const a = t * 2.2 + (i / this.fxOrbMeshes.length) * Math.PI * 2;
-        const r = 1.75 + Math.sin(t * 3 + i * 2) * 0.14;
+        const r = 1.65;
         const orb = this.fxOrbMeshes[i];
-        orb.position.set(Math.cos(a) * r, 0.86 + Math.sin(t * 4 + i) * 0.22, Math.sin(a) * r);
+        orb.position.set(Math.cos(a) * r, 0.76, Math.sin(a) * r);
         orb.rotation.set(t * 1.7 + i, t * 2.1 + i, 0);
         orb.visible = true;
       }
@@ -405,8 +405,8 @@ export class Car {
     if (this.fxBolts.visible && this.fxTimer <= 0) {
       this.fxTimer = 0.045;
       writeBolts(this.fxBoltSegs, t);
-      this.fxBoltMat.opacity = 0.65 + Math.random() * 0.35;
-      this.fxBoltMat.color.setHex(Math.random() > 0.35 ? 0xfff08a : 0xffe14a);
+      this.fxBoltMat.opacity = 0.85 + Math.random() * 0.15;
+      this.fxBoltMat.color.setHex(0xffbe22);
     }
   }
 
