@@ -841,7 +841,9 @@ export class PixelUI {
     if ((state.countdown ?? 0) > 0) {
       const n = Math.ceil(state.countdown!);
       const cx = Math.round(this.w / 2);
-      const cy = compact ? 74 : 48;
+      // Share the PB feedback slot below the warning lane, not the power or
+      // join-toast lane. A countdown cannot coincide with a completed lap.
+      const cy = compact ? 104 : 48;
       pxRect(c, cx - 26, cy, 52, 22, 'rgba(16,19,22,0.85)');
       pxBorder(c, cx - 26, cy, 52, 22, LINE);
       for (let i = 0; i < 3; i++) {
