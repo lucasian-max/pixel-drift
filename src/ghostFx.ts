@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { CAR_POWERS } from './powers';
 import { buildPowerFx, DUST, writeBolts } from './wormFx';
+import type { SignatureFx } from './signatureFx';
 
 const FLASH = 0.38;   // seconds of activation burst
 
@@ -28,6 +29,7 @@ export class GhostFx {
   private boltSegs: THREE.Mesh[] = [];
   private boltTimer = 0;
   private glowOn = false;
+  private signature: SignatureFx;
   /** the car hull (built before the rig, so it is parent.children[0]) —
       powered ghosts snap into focus instead of whispering from behind glass */
   private bodyMats: THREE.Material[] = [];
@@ -47,6 +49,7 @@ export class GhostFx {
     // the rig the player's car wears, from wormFx: ground ring, blink arrival
     // burst, point light, pixel lightning, orbiting pearls
     const fx = buildPowerFx(parent, this.p.color);
+    this.signature = fx.signature;
     this.ringMat = fx.ringMat;
     this.ring = fx.ring;
     this.arrivalMat = fx.arrivalMat;
@@ -60,7 +63,10 @@ export class GhostFx {
   }
 
   /** `on` = the replay clock sits in a power window; `flash` = activation seconds left. */
+  clear() { this.signature.clear(); }
+
   update(dt: number, on: boolean, flash: number) {
+    this.signature.update(dt, this.p, on);
     const t = performance.now() * 0.001;
     const f = Math.max(0, Math.min(1, flash / FLASH));
     // the hull lifts from see-through to nearly solid while the power runs:

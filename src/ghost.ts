@@ -163,6 +163,7 @@ export class GhostReplay {
   resetEffects() {
     this.eventsSeen = 0;
     this.burst = 0;
+    this.rig?.fx.clear();
   }
 
   update(lap: GhostLap | null, tMs: number, dt: number, tangentAt?: TangentAt,
