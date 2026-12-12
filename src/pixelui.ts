@@ -778,25 +778,19 @@ export class PixelUI {
       c.fillRect(segX + i * (segw + gap), segY, segw, 6);
     }
 
-    if (state.aiming) {
-      const msg = 'AIM · CLICK TO PLACE · ESC CANCELS';
-      this.font(8, 700);
-      const hw = Math.ceil(c.measureText(msg).width) + 16;
-      const hx = Math.round(this.w / 2 - hw / 2), hy = this.h - 18;
-      pxRect(c, hx, hy, hw, 14, CREAM);
-      pxBorder(c, hx, hy, hw, 14, (time * 3) % 1 < 0.5 ? INK : 'rgba(21,24,26,0.35)');
-      this.text(msg, this.w / 2, hy + 3, { size: 8, weight: 700, color: INK, align: 'center' });
-    } else if (state.laps === 0) {
+    if (state.aiming || state.laps === 0) {
       /* every hint the race has, in the strip between the minimap and the
          speedo, wrapped before a single key is dropped: at 4:3 the old line
          lost exactly POWER and RESET, which are the two keys a beached beginner
          needs most. Three rows or more go on one plate instead of three loose
          chips, so a narrow board reads as a legend rather than a stack. */
-      const parts = ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT/F POWER', 'R RESET'];
+      const parts = state.aiming ? ['AIM', 'CLICK TO PLACE', 'ESC CANCELS']
+        : ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT/F POWER', 'R RESET'];
+      const weight = state.aiming ? 700 : 400;
       const pad = this.w < 480 ? 12 : 16;
       const gapL = mx + ms + 8, gapR = this.w - 158 - 8;
-      const rows = this.fitRows(parts, gapR - gapL, pad);
-      this.font(8);
+      const rows = this.fitRows(parts, gapR - gapL, pad, weight);
+      this.font(8, weight);
       const hw = Math.max(...rows.map((r) => Math.ceil(c.measureText(r).width))) + pad;
       /* the strip sits centred on the board, unless that would run under one of
          the instruments — then it is centred in the gap it has */
@@ -805,10 +799,11 @@ export class PixelUI {
       const hx = Math.round(cx0 - hw / 2);
       const top = this.h - 18 - (rows.length - 1) * 16;
       const ph = 14 + (rows.length - 1) * 16;
-      pxRect(c, hx, top, hw, ph, SLAB);
-      pxBorder(c, hx, top, hw, ph, LINE);
+      pxRect(c, hx, top, hw, ph, state.aiming ? CREAM : SLAB);
+      pxBorder(c, hx, top, hw, ph, state.aiming
+        ? (time * 3) % 1 < 0.5 ? INK : 'rgba(21,24,26,0.35)' : LINE);
       rows.forEach((row, i) => this.text(row, cx0, this.h - 18 - (rows.length - 1 - i) * 16 + 3,
-        { size: 8, color: 'rgba(242,238,225,0.8)', align: 'center' }));
+        { size: 8, weight, color: state.aiming ? INK : 'rgba(242,238,225,0.8)', align: 'center' }));
     }
 
     if (state.lapBar && !state.aiming) {
@@ -1256,8 +1251,8 @@ export class PixelUI {
       while a form of the whole set fits — the race legend lost POWER and RESET
       exactly where a beginner needed them. `pad` is what the plate adds to the
       text. */
-  private fitRows(parts: string[], budget: number, pad: number): string[] {
-    const wide = (r: string) => this.measure(r, 8, 400) + pad;
+  private fitRows(parts: string[], budget: number, pad: number, weight = 400): string[] {
+    const wide = (r: string) => this.measure(r, 8, weight) + pad;
     for (const maxRows of [1, 2]) {
       for (const sep of ['   ', '  ', ' ']) {
         const rows: string[] = [];
