@@ -45,6 +45,10 @@ const ASPHALT = '#2b2b33';
 /* the other half of the state coding the game already speaks: red is behind or
    against you, this teal — the coast accent's own hue — is ahead of your best */
 const AHEAD = '#3fc7a8';
+// Opaque instruments stay readable over snow, sand and busy kerbs alike.
+const HUD_FACE = '#20252c';
+const HUD_EDGE = '#626a70';
+const HUD_DIM = '#b6bbb9';
 
 export interface AccountView {
   user: User | null;
@@ -400,6 +404,34 @@ export class PixelUI {
     c.letterSpacing = '0px';
   }
 
+  /** Hard, one-pixel bevels rather than blur: the instruments share the same
+      housing, but only live information gets a coloured edge. */
+  private instrument(x: number, y: number, w: number, h: number, accent?: string, face = HUD_FACE) {
+    const c = this.ctx;
+    pxRect(c, x + 2, y + 2, w, h, SHADOW);
+    pxRect(c, x, y, w, h, face);
+    pxBorder(c, x, y, w, h, HUD_EDGE);
+    c.fillStyle = face === CREAM ? 'rgba(255,255,255,0.65)' : 'rgba(242,238,225,0.1)';
+    c.fillRect(x + 2, y + 1, w - 4, 1);
+    if (accent) {
+      c.fillStyle = accent;
+      c.fillRect(x + 1, y + 3, 2, h - 6);
+    }
+  }
+
+  private meter(x: number, y: number, w: number, h: number, fraction: number,
+    color: string, count = 16, off = 'rgba(242,238,225,0.12)') {
+    const c = this.ctx;
+    const value = Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 0;
+    const lit = value <= 0 ? 0 : Math.ceil(value * count);
+    for (let i = 0; i < count; i++) {
+      const left = Math.round(x + (w * i) / count);
+      const right = Math.round(x + (w * (i + 1)) / count) - 1;
+      c.fillStyle = i < lit ? color : off;
+      c.fillRect(left, y, Math.max(1, right - left), h);
+    }
+  }
+
   /** The one truncation policy: a string that does not fit loses its tail and
       wears an ellipsis. The title's fifth card used to read INTERLAGO and a
       long name IMSOAWESOMECO — the first looks like a typo, the second like a
@@ -529,80 +561,82 @@ export class PixelUI {
     }
     if (state.bestFlash) this.bestUntil = Math.max(this.bestUntil, time + 2.6);
 
-    const tx = 8, ty = 16, tw = 136, th = 46;
-    pxRect(c, tx, ty, tw, th, CREAM);
-    c.fillStyle = ACCENT;
-    c.fillRect(tx, ty + 3, 3, th - 6);
-    const lapLabel = 'LAP ' + Math.min(99, state.laps + 1).toString().padStart(2, '0');
-    this.font(8, 700);
-    const lapW = Math.ceil(c.measureText(lapLabel).width) + 14;
-    pxRect(c, tx + 2, ty - 9, lapW, 11, ACCENT);
-    this.text(lapLabel, tx + 2 + lapW / 2, ty - 7, { size: 8, weight: 700, color: CREAM, align: 'center' });
-    this.text('TIME', tx + 10, ty + 7, { size: 8, color: INKD });
-    this.text(fmt(state.lapTime), tx + tw - 8, ty + 4, { size: 16, weight: 700, color: INK, align: 'right' });
+    const tx = 8, ty = 8, tw = 136, th = 54;
+    this.instrument(tx, ty, tw, th, undefined, CREAM);
+    c.fillStyle = INK;
+    c.fillRect(tx + 1, ty + 1, tw - 2, 13);
+    const lapLabel = 'LAP ' + Math.min(99, state.laps + 1).toString().padStart(2, '0')
+      + (state.room ? ` / ${state.lapsToFinish ?? 3}` : '');
+    this.text(lapLabel, tx + 8, ty + 3, { size: 8, weight: 700, color: CREAM });
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 4; col++) {
+        c.fillStyle = (row + col) % 2 === 0 ? CREAM : HUD_EDGE;
+        c.fillRect(tx + tw - 20 + col * 3, ty + 4 + row * 3, 3, 3);
+      }
+    }
+    this.text('TIME', tx + 8, ty + 22, { size: 8, color: INKD });
+    this.text(fmt(state.lapTime), tx + tw - 8, ty + 18, { size: 16, weight: 700, color: INK, align: 'right' });
     c.fillStyle = RULE;
-    c.fillRect(tx + 8, ty + 27, tw - 14, 1);
-    this.text('BEST', tx + 10, ty + 31, { size: 8, color: INKD });
-    this.text(fmt(state.bestTime), tx + tw - 8, ty + 31, { size: 8, color: INK, align: 'right' });
+    c.fillRect(tx + 8, ty + 36, tw - 16, 1);
+    this.text('BEST', tx + 8, ty + 40, { size: 8, color: INKD });
+    this.text(fmt(state.bestTime), tx + tw - 8, ty + 40, { size: 8, weight: 700, color: INK, align: 'right' });
+    c.fillStyle = ACCENT;
+    c.fillRect(tx + 1, ty + th - 2, Math.round((tw - 2) * Math.max(0, Math.min(1, state.lapProgress ?? 0))), 1);
     /* the PB chip is a solo instrument: it reads your stored best's pace, and a
        room's race is the racers around you, not your own board time. Its slot in
        this column is where the room chip docks instead. */
     if (!state.room) this.drawPaceChip(state);
 
-    const dw = 88, dh = 46, dx = this.w - dw - 8, dy = 34;
+    const compact = this.w < 520;
+    const dw = 96, dh = 52, dx = this.w - dw - 8, dy = compact ? 76 : 34;
     const drifting = car.drifting;
-    pxRect(c, dx, dy, dw, dh, drifting ? ACCENT : SLAB);
-    pxBorder(c, dx, dy, dw, dh, drifting
-      ? ((time * 9) % 2 < 1 ? 'rgba(242,238,225,1)' : 'rgba(242,238,225,0.45)')
-      : 'rgba(242,238,225,0.25)');
-    this.text('DRIFT', dx + 6, dy + 4, { size: 8, color: drifting ? CREAM : DIM });
-    this.text(String(Math.round(car.driftScore)), dx + dw - 6, dy + 12, {
-      size: 16, weight: 700, color: CREAM, align: 'right',
+    this.instrument(dx, dy, dw, dh, drifting ? ACCENT : undefined);
+    this.text('DRIFT', dx + 8, dy + 5, { size: 8, weight: 700, color: HUD_DIM });
+    c.fillStyle = drifting ? ACCENT : HUD_EDGE;
+    c.fillRect(dx + dw - 11, dy + 6, 4, 4);
+    const score = String(Math.round(car.driftScore));
+    this.text(score, dx + dw - 8, dy + 17, {
+      size: this.measure(score, 16, 700) <= dw - 16 ? 16 : 8,
+      weight: 700, color: CREAM, align: 'right',
     });
     /* the combo's price in clock, under the score it comes from: the slide is
        worth this much off the lap right now. The bar under it fills toward the
        cap, so the meter reads while you slide and drains when you straighten —
        the worth behaves exactly like the score above it */
     const worth = driftBonusMs(car.driftScore);
-    if (worth > 0) {
-      this.text(`-${(worth / 1000).toFixed(2)}`, dx + dw - 6, dy + 29, {
-        size: 8, weight: 700, color: CREAM, align: 'right',
-      });
-    }
-    const bw = dw - 12;
-    c.fillStyle = drifting ? 'rgba(242,238,225,0.2)' : SEG_OFF;
-    c.fillRect(dx + 6, dy + 39, bw, 3);
-    if (worth > 0 && DRIFT_BONUS_CAP_MS > 0) {
-      c.fillStyle = drifting ? CREAM : DIM;
-      c.fillRect(dx + 6, dy + 39, Math.max(1, Math.round((bw * worth) / DRIFT_BONUS_CAP_MS)), 3);
-    }
+    this.text(worth > 0 ? `-${(worth / 1000).toFixed(2)} SEC` : drifting ? 'SLIDING' : 'COMBO',
+      dx + 8, dy + 36, { size: 8, color: drifting ? ACCENT : HUD_DIM });
+    // Drift scoring currently has no lap-time discount. In that mode the
+    // meter reads actual lateral slip, not an always-empty bonus gauge.
+    const driftFrac = DRIFT_BONUS_CAP_MS > 0 ? worth / DRIFT_BONUS_CAP_MS
+      : drifting ? car.slip / 12 : 0;
+    this.meter(dx + 8, dy + dh - 6, dw - 16, 2, driftFrac, ACCENT, 12);
 
     /* the banner and the key chips share the top edge: the chips are right
        aligned and may not reach back over the banner, so they measure against
        its right edge before deciding how much they can say */
-    const bannerW = Math.min(180, this.w - 230);
-    const bannerRight = Math.round((this.w - bannerW) / 2) + bannerW + 10;
+    const bannerW = Math.min(180, this.w - 158);
+    const bannerRight = compact ? tx + tw : Math.round((this.w - bannerW) / 2) + bannerW + 10;
 
     const pw = state.power;
     if (pw) {
       /* top banner, centred: the right edge used to stack five boxes — drift,
          power, menu, cam, sound — so nothing on that side could breathe */
       const pwW = bannerW, pwH = 34;
-      const pwX = Math.round((this.w - pwW) / 2), pwY = 8;
+      const pwX = compact ? this.w - pwW - 8 : Math.round((this.w - pwW) / 2);
+      const pwY = compact ? 34 : 8;
       const active = pw.active;
-      const darkText = active && pw.color === '#ffe14a';
-      pxRect(c, pwX, pwY, pwW, pwH, active ? pw.color : SLAB);
-      pxBorder(c, pwX, pwY, pwW, pwH, active ? 'rgba(242,238,225,0.9)' : LINE);
-      this.text(pw.name, pwX + 6, pwY + 4, {
-        size: 8, weight: 700, color: active ? (darkText ? INK : CREAM) : CREAM,
+      this.instrument(pwX, pwY, pwW, pwH, active || pw.ready || state.aiming ? pw.color : undefined);
+      this.text(this.fit(pw.name, pwW - 62, 8, 700), pwX + 8, pwY + 5, {
+        size: 8, weight: 700, color: CREAM,
       });
       /* while the aim disc is open the power is mid-use: "READY / PRESS SHIFT" would be
          telling the player to fire the thing they are already placing */
       const status = state.aiming ? 'AIMING'
         : active ? 'ACTIVE' : pw.ready ? 'READY' : `${Math.ceil(pw.cd)}s`;
-      this.text(status, pwX + pwW - 6, pwY + 4, {
+      this.text(status, pwX + pwW - 8, pwY + 5, {
         size: 8, weight: 700, align: 'right',
-        color: active ? (darkText ? INK : CREAM) : pw.ready ? ACCENT : DIM,
+        color: active || pw.ready || state.aiming ? pw.color : HUD_DIM,
       });
       const chargeFrac = active && pw.charge !== undefined ? Math.min(1, pw.charge) : undefined;
       const frac = chargeFrac !== undefined
@@ -610,16 +644,13 @@ export class PixelUI {
         : active
           ? Math.min(1, pw.time / pw.duration)
           : 1 - Math.min(1, pw.cd / pw.cooldown);
-      c.fillStyle = active ? 'rgba(20,22,26,0.28)' : SEG_OFF;
-      c.fillRect(pwX + 6, pwY + pwH - 8, pwW - 12, 3);
-      c.fillStyle = active ? (darkText ? INK : CREAM) : pw.color;
-      c.fillRect(pwX + 6, pwY + pwH - 8, Math.max(1, Math.round((pwW - 12) * frac)), 3);
+      this.meter(pwX + 8, pwY + pwH - 7, pwW - 16, 3, state.aiming ? 1 : frac, pw.color);
       const hint = state.aiming
-        ? 'POSITION SHIFTED · CLICK TO PLACE'
+        ? 'CLICK / ENTER TO PLACE'
         : active
           ? (pw.charge !== undefined ? 'SLIDE TO CHARGE' : 'ACTIVE')
-          : 'PRESS SHIFT';
-      this.text(this.fit(hint, pwW - 12, 8), pwX + 6, pwY + 16, { size: 8, color: active ? (darkText ? INK : CREAM) : DIM });
+          : pw.ready ? 'SHIFT / F TO USE' : 'RECHARGING';
+      this.text(this.fit(hint, pwW - 16, 8), pwX + 8, pwY + 16, { size: 8, color: HUD_DIM });
     }
 
     {
@@ -668,7 +699,7 @@ export class PixelUI {
     if (time < this.bestUntil) {
       const bbw = 118, bbh = 22;
       const bx = Math.round(this.w / 2 - bbw / 2);
-      const by = 50;
+      const by = compact ? 74 : 50;
       pxRect(c, bx, by, bbw, bbh, ACCENT);
       pxBorder(c, bx, by, bbw, bbh, (time * 10) % 2 < 1 ? 'rgba(242,238,225,1)' : 'rgba(242,238,225,0.3)');
       this.text('NEW BEST', this.w / 2, by + 3, { size: 16, weight: 700, color: CREAM, align: 'center' });
@@ -692,29 +723,41 @@ export class PixelUI {
     const stageW = Math.ceil(c.measureText(stage).width);
     const ms = this.w < 480 ? 80 : Math.max(96, Math.min(112, stageW + 12));
     const mx = 8, my = this.h - ms - 26;
-    pxRect(c, mx, my, ms, ms, SLAB);
-    pxBorder(c, mx, my, ms, ms, LINE);
-    this.drawMap(car, mx + 5, my + 5, ms - 10, mapAccent(state.maps?.[state.mapIndex ?? 0]?.id), state.remoteCars);
+    const circuitInk = mapAccent(state.maps?.[state.mapIndex ?? 0]?.id);
+    this.instrument(mx, my, ms, ms, circuitInk);
+    // A quiet plotting grid gives the route a home without competing with it.
+    c.fillStyle = 'rgba(242,238,225,0.035)';
+    for (let i = 16; i < ms - 5; i += 12) {
+      c.fillRect(mx + i, my + 14, 1, ms - 20);
+      c.fillRect(mx + 6, my + i, ms - 12, 1);
+    }
+    this.text('CIRCUIT', mx + 8, my + 5, { size: 8, color: HUD_DIM });
+    this.drawMap(car, mx + 8, my + 16, ms - 24, circuitInk, state.remoteCars);
     stage = this.fit(stage, ms - 10, 8, 700);
-    pxRect(c, mx, my + ms + 6, ms, 14, CREAM);
-    this.text(stage, mx + ms / 2, my + ms + 8, { size: 8, weight: 700, color: INK, align: "center" });
+    pxRect(c, mx, my + ms, ms, 16, CREAM);
+    c.fillStyle = circuitInk;
+    c.fillRect(mx + 1, my + ms, ms - 2, 2);
+    this.text(stage, mx + ms / 2, my + ms + 5, { size: 8, weight: 700, color: INK, align: 'center' });
 
     const sw = 150, sh = 82, sx = this.w - sw - 8, sy = this.h - sh - 8;
-    pxRect(c, sx, sy, sw, sh, SLAB);
-    pxBorder(c, sx, sy, sw, sh, LINE);
-    this.text('KM/H', sx + sw - 8, sy + 5, { size: 8, color: DIM, align: 'right' });
+    this.instrument(sx, sy, sw, sh);
+    c.fillStyle = INK;
+    c.fillRect(sx + 1, sy + 1, sw - 2, 13);
+    this.text('SPEED', sx + 8, sy + 3, { size: 8, color: HUD_DIM });
+    this.text('KM/H', sx + sw - 8, sy + 3, { size: 8, color: HUD_DIM, align: 'right' });
     const sp = String(kmh);
     const big = sp.length >= 3 ? 40 : 48;
-    this.text(sp, sx + sw - 10, sy + (sp.length >= 3 ? 19 : 14), {
+    this.text(sp, sx + sw - 8, sy + 17, {
       size: big, weight: 700, color: CREAM, align: 'right',
     });
     // the flash is the shift itself: the band rolled over, the digit inverts
     if (gear !== this.lastGear) { this.lastGear = gear; this.gearFlash = 7; }
     else if (this.gearFlash > 0) this.gearFlash--;
-    c.fillStyle = this.gearFlash > 0 ? CREAM : ACCENT;
-    c.fillRect(sx + 10, sy + 26, 22, 22);
-    this.text(gear, sx + 21, sy + 30, { size: 16, weight: 700, color: this.gearFlash > 0 ? INK : CREAM, align: 'center' });
-    this.text('GEAR', sx + 10, sy + 52, { size: 8, color: DIM });
+    pxRect(c, sx + 8, sy + 23, 24, 26, this.gearFlash > 0 ? CREAM : ACCENT);
+    this.text(gear, sx + 20, sy + 28, { size: 16, weight: 700, color: this.gearFlash > 0 ? INK : CREAM, align: 'center' });
+    this.text('GEAR', sx + 8, sy + 53, { size: 8, color: HUD_DIM });
+    c.fillStyle = INK;
+    c.fillRect(sx + 1, sy + sh - 15, sw - 2, 14);
     const iw = sw - 16, gap = 3;
     const segw = Math.floor((iw - gap * 13) / 14);
     const barW = segw * 14 + gap * 13;
@@ -725,7 +768,7 @@ export class PixelUI {
       const red = i >= 11;
       if (i < lit) c.fillStyle = red ? ACCENT : CREAM;
       else c.fillStyle = red ? SEG_RED_OFF : SEG_OFF;
-      c.fillRect(segX + i * (segw + gap), segY, segw, 5);
+      c.fillRect(segX + i * (segw + gap), segY, segw, 6);
     }
 
     if (state.aiming) {
