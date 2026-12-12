@@ -131,10 +131,11 @@ export function buildGhostModel(variant = 0): THREE.Group {
 
 function disposeGhost(model: THREE.Group) {
   model.removeFromParent();
-  const resources = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture | THREE.PointLight>();
+  const resources = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture | THREE.PointLight | THREE.InstancedMesh>();
   model.traverse((node) => {
     if (node instanceof THREE.PointLight) resources.add(node);
     if (!(node instanceof THREE.Mesh)) return;
+    if (node instanceof THREE.InstancedMesh) resources.add(node);
     resources.add(node.geometry);
     const materials = Array.isArray(node.material) ? node.material : [node.material];
     for (const material of materials) {
@@ -163,6 +164,7 @@ export class GhostReplay {
   resetEffects() {
     this.eventsSeen = 0;
     this.burst = 0;
+    this.rig?.fx.clear();
   }
 
   update(lap: GhostLap | null, tMs: number, dt: number, tangentAt?: TangentAt,

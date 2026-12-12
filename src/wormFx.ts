@@ -9,6 +9,7 @@
 //   DUST_SAND     #C9A46A  sand body, one step darker — default dust puff
 //   DUST_DIRT     #8C6B44  shaded earth — marker rim, burst anchor
 import * as THREE from 'three';
+import { SignatureFx } from './signatureFx';
 
 export const DUST = {
   hot: 0xf6c86b,
@@ -154,6 +155,27 @@ export function createWormAimRing(radius = 22): WormAimRing {
   }
   group.add(marker);
 
+  // Chunky excavation teeth and a dotted underground route make the target
+  // legible without the aiming instructions. Nothing animates while time stops.
+  const teeth = new THREE.InstancedMesh(new THREE.BoxGeometry(0.26, 0.45, 0.46), mkMat, 12);
+  const tooth = new THREE.Object3D();
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2;
+    tooth.position.set(Math.cos(a) * 2.05, 0.22, Math.sin(a) * 2.05);
+    tooth.rotation.y = -a;
+    tooth.updateMatrix();
+    teeth.setMatrixAt(i, tooth.matrix);
+  }
+  marker.add(teeth);
+  const routeMat = new THREE.MeshBasicMaterial({ color: DUST.hot, toneMapped: false });
+  const routeOutlineMat = new THREE.MeshBasicMaterial({ color: 0x38291f, toneMapped: false });
+  const route = new THREE.InstancedMesh(new THREE.BoxGeometry(0.32, 0.09, 0.78), routeMat, 16);
+  const routeOutline = new THREE.InstancedMesh(new THREE.BoxGeometry(0.52, 0.05, 0.98), routeOutlineMat, 16);
+  route.frustumCulled = false;
+  routeOutline.frustumCulled = false;
+  group.add(route, routeOutline);
+  const dash = new THREE.Object3D();
+
   return {
     group,
     radius,
@@ -170,19 +192,33 @@ export function createWormAimRing(radius = 22): WormAimRing {
       const d = Math.hypot(dx, dz);
       const k = d > radius ? radius / d : 1;
       marker.position.set(bed.position.x + dx * k, 0.07, bed.position.z + dz * k);
+      const length = d * k;
+      for (let i = 0; i < 16; i++) {
+        const f = (i + 1) / 17;
+        dash.position.set(bed.position.x + dx * k * f, 0.13, bed.position.z + dz * k * f);
+        dash.rotation.y = Math.atan2(dx, dz);
+        dash.scale.setScalar(length * f > 2.8 && length * (1 - f) > 2.8 ? 1 : 0);
+        dash.updateMatrix();
+        route.setMatrixAt(i, dash.matrix);
+        dash.position.y = 0.075;
+        dash.updateMatrix();
+        routeOutline.setMatrixAt(i, dash.matrix);
+      }
+      route.instanceMatrix.needsUpdate = true;
+      routeOutline.instanceMatrix.needsUpdate = true;
     },
     show(on) { group.visible = on; },
     dispose() {
       group.removeFromParent();
       tex.dispose();
-      for (const m of [bed, rim, mk, halo, tip, ...marker.children.filter((c) => c !== mk && c !== halo && c !== tip), ...chevrons.children]) {
-        const mesh = m as THREE.Mesh;
-        mesh.geometry.dispose();
-        (mesh.material as THREE.Material).dispose();
-      }
-      chevMat.dispose();
-      mkMat.dispose();
-      haloMat.dispose();
+      const resources = new Set<THREE.BufferGeometry | THREE.Material | THREE.InstancedMesh>();
+      group.traverse(node => {
+        if (!(node instanceof THREE.Mesh)) return;
+        resources.add(node.geometry);
+        for (const mat of Array.isArray(node.material) ? node.material : [node.material]) resources.add(mat);
+        if (node instanceof THREE.InstancedMesh) resources.add(node);
+      });
+      for (const resource of resources) resource.dispose();
     },
   };
 }
@@ -228,7 +264,9 @@ export function writeBolts(segs: THREE.Mesh[], t: number) {
       const len = dir.length() || 0.001;
       const seg = segs[n++];
       seg.position.copy(a).addScaledVector(dir, 0.5);
-      seg.scale.set(len, 0.14, 0.14);
+      // Box cross-section is already 0.14 m. Scaling by 0.14 again made
+      // lightning thinner than a pixel at the normal race camera distance.
+      seg.scale.set(len, 1, 1);
       seg.quaternion.setFromUnitVectors(up, dir.normalize());
       seg.visible = true;
       px = nx; py = ny; pz = nz;
@@ -239,6 +277,7 @@ export function writeBolts(segs: THREE.Mesh[], t: number) {
 /** The power rig the player's car and the ghost wear identically: ground ring,
  *  blink arrival burst, point light, pixel lightning, orbiting pearls. */
 export interface PowerFxRig {
+  signature: SignatureFx;
   ring: THREE.Mesh;
   ringMat: THREE.MeshBasicMaterial;
   arrival: THREE.Mesh;
@@ -315,6 +354,6 @@ export function buildPowerFx(parent: THREE.Object3D, color: number): PowerFxRig 
   orbs.visible = false;
   parent.add(orbs);
 
-  return { ring, ringMat, arrival, arrivalMat, light, boltMat, bolts, boltSegs, orbMat, orbs, orbMeshes };
+  const signature = new SignatureFx(parent);
+  return { signature, ring, ringMat, arrival, arrivalMat, light, boltMat, bolts, boltSegs, orbMat, orbs, orbMeshes };
 }
-
