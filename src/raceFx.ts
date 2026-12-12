@@ -53,7 +53,7 @@ export class TyreTrails {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('fxAlpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
-    this.mesh = new THREE.Mesh(geo, fadingMaterial({ color: 0x171b22, side: THREE.DoubleSide, opacity: 0.5,
+    this.mesh = new THREE.Mesh(geo, fadingMaterial({ color: 0x171b22, side: THREE.DoubleSide, opacity: 0.68,
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
     this.mesh.name = 'race-tyre-trails';
     this.mesh.frustumCulled = false;
@@ -123,6 +123,7 @@ export class RaceFx {
   private readonly axis = new THREE.Vector3(0, 0, 1);
   private cursor = 0;
   private timer = 0;
+  private driftHeat = 0;
   private lastX = NaN;
   private lastZ = NaN;
   private readonly dust: THREE.Color;
@@ -136,9 +137,11 @@ export class RaceFx {
     const ctx = canvas.getContext('2d')!;
     // Stepped, irregular lobes keep the smoke in the game's pixel-art language.
     ctx.fillStyle = '#fff';
-    ctx.fillRect(8, 4, 14, 24); ctx.fillRect(4, 10, 24, 12); ctx.fillRect(2, 14, 28, 6);
-    ctx.globalAlpha = 0.45;
-    ctx.fillRect(6, 6, 20, 20); ctx.fillRect(10, 2, 10, 28);
+    ctx.fillRect(8, 0, 12, 4); ctx.fillRect(4, 4, 20, 4);
+    ctx.fillRect(0, 8, 28, 12); ctx.fillRect(4, 20, 24, 8); ctx.fillRect(12, 28, 12, 4);
+    // Cool undersides and a bright stepped crown give each cloud volume.
+    ctx.fillStyle = '#b8c7ce';
+    ctx.fillRect(4, 20, 8, 4); ctx.fillRect(8, 24, 16, 4); ctx.fillRect(12, 28, 12, 4);
     const texture = new THREE.CanvasTexture(canvas);
     texture.magFilter = THREE.NearestFilter;
     texture.minFilter = THREE.NearestFilter;
@@ -162,10 +165,14 @@ export class RaceFx {
     this.trails.update(dt, emit ? car : null);
     const jumped = Math.hypot(car.x - this.lastX, car.z - this.lastZ) > 4;
     this.lastX = car.x; this.lastZ = car.z;
+    // A held slide builds a bold twin plume, not an instant opaque burst.
+    this.driftHeat = emit && !jumped && car.drifting
+      ? Math.min(1, this.driftHeat + dt / 0.8) : 0;
+    const velocity = Math.hypot(car.vx, car.vz);
     this.timer -= dt;
     if (emit && !jumped && this.timer <= 0 && Math.abs(car.speed) > 5 && (car.drifting || !car.onRoad)) {
       const intensity = Math.min(1, car.slip / 9);
-      this.timer = car.drifting ? 0.035 : 0.065;
+      this.timer = car.drifting ? 0.032 - this.driftHeat * 0.014 : 0.065;
       const rx = Math.cos(car.heading), rz = -Math.sin(car.heading);
       const bx = car.x + Math.sin(car.heading) * 1.5, bz = car.z + Math.cos(car.heading) * 1.5;
       for (const side of [-1, 1]) {
@@ -188,6 +195,11 @@ export class RaceFx {
         const size = p.size * (1 + age * 2.2);
         this.dummy.scale.set(p.spark ? 0.045 : size, p.spark ? 0.22 : size * 0.85, 1);
         this.alpha[i] = p.opacity * Math.min(1, age * 9) * (1 - age) ** 1.3;
+        if (!p.spark && velocity > 3) {
+          // Even on a tight switchback, old smoke must not hide the next road.
+          const behind = ((car.x - p.x) * car.vx + (car.z - p.z) * car.vz) / velocity;
+          this.alpha[i] *= THREE.MathUtils.clamp((behind + 1) / 2, 0, 1);
+        }
       } else { this.dummy.scale.setScalar(0); this.alpha[i] = 0; }
       this.dummy.updateMatrix(); this.smoke.setMatrixAt(i, this.dummy.matrix);
     }
@@ -199,16 +211,16 @@ export class RaceFx {
   private emit(x: number, floor: number, z: number, car: Pose, intensity: number, spark: boolean) {
     const i = this.cursor++ % this.particles.length, p = this.particles[i];
     const dirt = !this.world.roadAt(x, z);
-    p.life = p.max = spark ? 0.2 + Math.random() * 0.14 : 0.65 + intensity * 0.4 + Math.random() * 0.2;
+    p.life = p.max = spark ? 0.2 + Math.random() * 0.14 : 0.8 + this.driftHeat * 0.6 + Math.random() * 0.15;
     p.x = x; p.y = floor + 0.12; p.z = z; p.floor = floor + 0.03;
-    p.vx = -car.vx * 0.06 + (Math.random() - 0.5) * (spark ? 5 : 1.5);
-    p.vz = -car.vz * 0.06 + (Math.random() - 0.5) * (spark ? 5 : 1.5);
-    p.vy = spark ? 1.3 + Math.random() : 0.35 + Math.random() * 0.35;
-    p.size = 0.32 + Math.random() * 0.18 + intensity * 0.12;
+    p.vx = -car.vx * 0.12 + (Math.random() - 0.5) * (spark ? 5 : 1.5);
+    p.vz = -car.vz * 0.12 + (Math.random() - 0.5) * (spark ? 5 : 1.5);
+    p.vy = spark ? 1.3 + Math.random() : 0.18 + Math.random() * 0.18;
+    p.size = 0.58 + Math.random() * 0.2 + this.driftHeat * 0.5 + intensity * 0.15;
     p.turn = Math.random() * Math.PI * 2;
-    p.opacity = spark ? 1 : dirt ? 0.42 : 0.46;
+    p.opacity = spark ? 1 : dirt ? 0.52 : 0.64 + this.driftHeat * 0.18;
     p.spark = spark;
-    this.smoke.setColorAt(i, spark ? new THREE.Color(0xffc56d) : dirt ? this.dust : new THREE.Color(0xd9dfe2));
+    this.smoke.setColorAt(i, spark ? new THREE.Color(0xffc56d) : dirt ? this.dust : new THREE.Color(0xf1f4ef));
   }
 
   clear() {
@@ -217,6 +229,7 @@ export class RaceFx {
     this.alpha.fill(0);
     this.smoke.geometry.attributes.fxAlpha.needsUpdate = true;
     this.timer = 0;
+    this.driftHeat = 0;
     this.lastX = this.lastZ = NaN;
   }
 }

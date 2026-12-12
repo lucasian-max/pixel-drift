@@ -4,9 +4,9 @@ import { createServer } from 'vite';
 import * as THREE from 'three';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
-let TyreTrails, renderedGroundAt;
+let TyreTrails, RaceFx, renderedGroundAt;
 try {
-  ({ TyreTrails, renderedGroundAt } = await server.ssrLoadModule('/src/raceFx.ts'));
+  ({ TyreTrails, RaceFx, renderedGroundAt } = await server.ssrLoadModule('/src/raceFx.ts'));
 } finally { await server.close(); }
 
 const pose = (z = 0) => ({ x: 0, z, heading: 0, groundY: 2, trackIndex: 0, speed: 20,
@@ -88,4 +88,38 @@ test('long drifts reuse a fixed geometry allocation', () => {
   assert.equal(positions.length, 1536 * 18);
   assert.equal(visibleVertices(trails), 1536 * 6);
   assert.ok(positions.every(Number.isFinite));
+});
+
+test('sustained smoke stays bounded, clears immediately and never masks the road ahead', () => {
+  // Canvas drawing is irrelevant to particle placement; WebGL is checked in UI.
+  const original = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {} }) }) };
+  try {
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+    const fx = new RaceFx(scene, surface, 'coast');
+    const smoke = scene.getObjectByName('race-smoke');
+    const matrices = smoke.instanceMatrix.array;
+    const alphas = smoke.geometry.attributes.fxAlpha.array;
+    for (let i = 0; i < 240; i++) fx.update(1 / 60, pose(-i / 3), camera, true);
+    assert.ok(alphas.some(a => a > 0.2), 'sustained drift must remain visibly smoky');
+    assert.equal(smoke.count, 128);
+    assert.equal(smoke.instanceMatrix.array, matrices, 'must reuse the instance allocation');
+    const turned = { ...pose(-239 / 3), vz: 20 };
+    fx.update(1 / 60, turned, camera, false);
+    const matrix = new THREE.Matrix4();
+    let checked = 0;
+    for (let i = 0; i < alphas.length; i++) {
+      smoke.getMatrixAt(i, matrix);
+      if (matrix.elements[14] > turned.z + 1) {
+        assert.equal(alphas[i], 0, 'old smoke hides the new direction after turning');
+        checked++;
+      }
+    }
+    assert.ok(checked > 0);
+    fx.clear();
+    assert.ok(alphas.every(a => a === 0), 'reset while paused must hide smoke immediately');
+  } finally {
+    if (original === undefined) delete globalThis.document;
+    else globalThis.document = original;
+  }
 });
