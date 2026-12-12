@@ -580,7 +580,9 @@ export class PixelUI {
     this.instrument(tx, ty, tw, th, undefined, CREAM);
     c.fillStyle = compact && time < this.bestUntil ? ACCENT : INK;
     c.fillRect(tx + 1, ty + 1, tw - 2, 13);
-    const lapLabel = 'LAP ' + Math.min(99, state.laps + 1).toString().padStart(2, '0')
+    // A finished room still draws this instrument behind the results panel.
+    const lapNumber = state.room ? Math.min(state.laps + 1, state.lapsToFinish ?? 3) : state.laps + 1;
+    const lapLabel = 'LAP ' + Math.min(99, lapNumber).toString().padStart(2, '0')
       + (state.room ? ` / ${state.lapsToFinish ?? 3}` : '');
     this.text(compact && time < this.bestUntil ? 'NEW BEST' : lapLabel,
       tx + 8, ty + 3, { size: 8, weight: 700, color: CREAM });
