@@ -45,8 +45,8 @@ test('Tunnel, a non-drifting gap and a reset never connect distant ribbons', () 
 
 test('off-road tyres do not paint asphalt marks; old marks fade completely', () => {
   const trails = new TyreTrails({ ...surface, roadAt: x => x < 0 });
-  trails.update(0, pose());
-  trails.update(0, pose(-0.5));
+  trails.update(0, { ...pose(), onRoad: false });
+  trails.update(0, { ...pose(-0.5), onRoad: false });
   assert.equal(visibleVertices(trails), 6, 'only the left tyre is on the road');
   trails.update(15, null);
   assert.equal(visibleVertices(trails), 0);

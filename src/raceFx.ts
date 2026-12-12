@@ -46,7 +46,7 @@ export class TyreTrails {
       this.alpha.fill(this.strength[i] * Math.min(1, this.life[i] / 3), i * 6, i * 6 + 6);
     }
     this.mesh.geometry.attributes.fxAlpha.needsUpdate = true;
-    if (!car || !car.drifting || !car.onRoad || Math.abs(car.speed) < 5) { this.last = null; return; }
+    if (!car || !car.drifting || Math.abs(car.speed) < 5) { this.last = null; return; }
     const rx = Math.cos(car.heading), rz = -Math.sin(car.heading);
     const bx = car.x + Math.sin(car.heading) * 1.5, bz = car.z + Math.cos(car.heading) * 1.5;
     const points = [-1, 1].map(side => {
