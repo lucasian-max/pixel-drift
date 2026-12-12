@@ -84,7 +84,7 @@ export class GhostFx {
       this.arrivalMat.color.setHex(DUST.hot);
       this.light.color.setHex(DUST.amber);
     }
-    const pulse = on ? 0.52 + Math.sin(t * 16) * 0.16 : 0;
+    const pulse = on ? (this.p.orbs ? 0.12 : this.p.zap ? 0.18 : 0.52) + Math.sin(t * 16) * (this.p.blink ? 0.16 : 0.04) : 0;
     this.ringMat.opacity = f > 0 ? Math.max(pulse, 0.95 * f) : pulse;
     this.ring.scale.setScalar(f > 0 ? 0.5 + (1 - f) * 1.5 : on ? 1.3 + Math.sin(t * 9) * 0.14 : 1);
     const burst = this.p.blink && f > 0 ? f : 0;
@@ -98,9 +98,9 @@ export class GhostFx {
     if (this.orbs.visible) {
       for (let i = 0; i < this.orbMeshes.length; i++) {
         const a = t * 2.2 + (i / this.orbMeshes.length) * Math.PI * 2;
-        const r = 1.75 + Math.sin(t * 3 + i * 2) * 0.14;
+        const r = 1.65;
         const orb = this.orbMeshes[i];
-        orb.position.set(Math.cos(a) * r, 0.86 + Math.sin(t * 4 + i) * 0.22, Math.sin(a) * r);
+        orb.position.set(Math.cos(a) * r, 0.76, Math.sin(a) * r);
         orb.rotation.set(t * 1.7 + i, t * 2.1 + i, 0);
         orb.visible = true;
       }
@@ -110,8 +110,8 @@ export class GhostFx {
     if (this.bolts.visible && this.boltTimer <= 0) {
       this.boltTimer = 0.045;
       writeBolts(this.boltSegs, t);
-      this.boltMat.opacity = 0.65 + Math.random() * 0.35;
-      this.boltMat.color.setHex(Math.random() > 0.35 ? 0xfff08a : 0xffe14a);
+      this.boltMat.opacity = 0.85 + Math.random() * 0.15;
+      this.boltMat.color.setHex(0xffbe22);
     }
     if (!on && f === 0) this.bolts.visible = false;
   }

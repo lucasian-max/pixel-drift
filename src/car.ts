@@ -37,7 +37,6 @@ export class Car {
   variant = 0;
   driftScore = 0;
   onImpact?: (strength: number) => void;
-  private skidTimer = 0;
   powerTime = 0;
   powerCd = 0;
   private fxLight!: THREE.PointLight;
@@ -91,6 +90,7 @@ export class Car {
     this.tilt.add(this.model);
     this.ghostOn = false;
     this.glowOn = false;
+    this.tilt.rotation.z = 0;
   }
 
   setVariant(v: number) {
@@ -179,6 +179,8 @@ export class Car {
     this.groundY = 0;
     this.trackIndex = 0;
     this.pitch = 0;
+    this.tilt.rotation.z = 0;
+    this.model.rotation.x = 0;
     this.powerTime = 0;
     this.powerCd = 0;
     this.powerCharge = 0;
@@ -200,6 +202,8 @@ export class Car {
     this.driftScore = 0;
     this.drifting = false;
     this.pitch = 0;
+    this.tilt.rotation.z = 0;
+    this.model.rotation.x = 0;
     this.groundY = groundY;
     this.aiming = false;
     this.sync();
@@ -279,15 +283,6 @@ export class Car {
       }
     } else this.driftScore = Math.max(0, this.driftScore - dt * 26);
 
-    // skid marks + dust from the rear wheels
-    this.skidTimer -= dt;
-    if (this.drifting && this.skidTimer <= 0) {
-      this.skidTimer = 0.028;
-      const bx = this.x + fx * -1.05, bz = this.z + fz * -1.05;
-      world.addSkid(bx + rx * 0.55, bz + rz * 0.55, this.heading, this.slip / 8);
-      world.addSkid(bx - rx * 0.55, bz - rz * 0.55, this.heading, this.slip / 8);
-    }
-
     const wasPowered = this.powerTime > 0;
     this.groundY = world.groundAt ? world.groundAt(this.x, this.z, this.heading, this.trackIndex) : 0;
     if (world.groundAt) {
@@ -325,7 +320,15 @@ export class Car {
     for (const b of brakes) {
       const mat = b.material as THREE.MeshLambertMaterial;
       mat.emissiveIntensity = lit ? 3.2 : 0.5;
+      const core = b.getObjectByName('brake-core');
+      if (core) core.visible = lit;
     }
+    // Weight transfer is presentation only: never feed these angles into the sim.
+    const settle = 1 - Math.exp(-dt * 9);
+    const roll = THREE.MathUtils.clamp(this.steerAngle * vLong * 0.006, -0.045, 0.045);
+    this.tilt.rotation.z += (roll - this.tilt.rotation.z) * settle;
+    const dive = Math.abs(vLong) > 2 ? (c.throttle < 0 ? -0.025 : c.throttle > 0 ? 0.009 : 0) : 0;
+    this.model.rotation.x += (dive - this.model.rotation.x) * settle;
     const t = performance.now() * 0.001;
     this.model.position.y = Math.sin(t * 46) * 0.0016 * Math.min(1, Math.abs(vLong) / 8);
   }
@@ -368,7 +371,7 @@ export class Car {
       this.arrivalRingMat.color.setHex(DUST.hot);
       this.fxLight.color.setHex(DUST.amber);
     }
-    const pulse = on ? 0.34 + Math.sin(t * 16) * 0.10 : 0;
+    const pulse = on ? (p.orbs ? 0.12 : p.zap ? 0.18 : 0.34) + Math.sin(t * 16) * (p.blink ? 0.10 : 0.04) : 0;
     this.fxRingMat.opacity = flash > 0 ? Math.max(pulse, 0.95 * flash) : pulse;
     this.fxRing.scale.setScalar(
       flash > 0 ? 0.5 + (1 - flash) * 1.5 : on ? 1 + Math.sin(t * 9) * 0.10 : 1,
@@ -391,9 +394,9 @@ export class Car {
     if (this.fxOrbs.visible) {
       for (let i = 0; i < this.fxOrbMeshes.length; i++) {
         const a = t * 2.2 + (i / this.fxOrbMeshes.length) * Math.PI * 2;
-        const r = 1.75 + Math.sin(t * 3 + i * 2) * 0.14;
+        const r = 1.65;
         const orb = this.fxOrbMeshes[i];
-        orb.position.set(Math.cos(a) * r, 0.86 + Math.sin(t * 4 + i) * 0.22, Math.sin(a) * r);
+        orb.position.set(Math.cos(a) * r, 0.76, Math.sin(a) * r);
         orb.rotation.set(t * 1.7 + i, t * 2.1 + i, 0);
         orb.visible = true;
       }
@@ -405,8 +408,8 @@ export class Car {
     if (this.fxBolts.visible && this.fxTimer <= 0) {
       this.fxTimer = 0.045;
       writeBolts(this.fxBoltSegs, t);
-      this.fxBoltMat.opacity = 0.65 + Math.random() * 0.35;
-      this.fxBoltMat.color.setHex(Math.random() > 0.35 ? 0xfff08a : 0xffe14a);
+      this.fxBoltMat.opacity = 0.85 + Math.random() * 0.15;
+      this.fxBoltMat.color.setHex(0xffbe22);
     }
   }
 
