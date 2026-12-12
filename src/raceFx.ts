@@ -83,10 +83,14 @@ export class TyreTrails {
         if (!this.world.roadAt(a.x, a.z) || !this.world.roadAt(b.x, b.z) || Math.abs(a.y - b.y) > 0.6) continue;
         const oldRx = Math.cos(last.heading) * 0.11, oldRz = -Math.sin(last.heading) * 0.11;
         const dx = rx * 0.11, dz = rz * 0.11;
+        const a0 = renderedGroundAt(this.world, car, a.x - oldRx, a.z - oldRz) + 0.022;
+        const a1 = renderedGroundAt(this.world, car, a.x + oldRx, a.z + oldRz) + 0.022;
+        const b0 = renderedGroundAt(this.world, car, b.x - dx, b.z - dz) + 0.022;
+        const b1 = renderedGroundAt(this.world, car, b.x + dx, b.z + dz) + 0.022;
         const i = this.cursor++ % this.capacity;
         this.positions.set([
-          a.x - oldRx, a.y, a.z - oldRz, b.x - dx, b.y, b.z - dz, a.x + oldRx, a.y, a.z + oldRz,
-          a.x + oldRx, a.y, a.z + oldRz, b.x - dx, b.y, b.z - dz, b.x + dx, b.y, b.z + dz,
+          a.x - oldRx, a0, a.z - oldRz, b.x - dx, b0, b.z - dz, a.x + oldRx, a1, a.z + oldRz,
+          a.x + oldRx, a1, a.z + oldRz, b.x - dx, b0, b.z - dz, b.x + dx, b1, b.z + dz,
         ], i * 18);
         this.life[i] = 14;
         this.strength[i] = Math.min(0.85, 0.25 + car.slip / 12);
@@ -210,6 +214,8 @@ export class RaceFx {
   clear() {
     this.trails.clear();
     for (const p of this.particles) p.life = 0;
+    this.alpha.fill(0);
+    this.smoke.geometry.attributes.fxAlpha.needsUpdate = true;
     this.timer = 0;
     this.lastX = this.lastZ = NaN;
   }
