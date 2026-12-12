@@ -689,18 +689,21 @@ export class PixelUI {
       });
     }
 
-    if (state.warning) this.drawToast(state.warning, 78);
+    // A full-length player name can reach into the compact drift column.
+    // Keep messages below that instrument, with PB/countdown in their own row.
+    const messageY = compact ? 136 : 78;
+    if (state.warning) this.drawToast(state.warning, messageY);
     else if (state.offTrack) {
       this.drawOffChip(time);
     } else if (state.notice) {
-      this.drawNotice(state.notice, 78);
+      this.drawNotice(state.notice, messageY);
     }
 
     if (time < this.bestUntil) {
       const bbw = 118, bbh = 22;
       const bx = Math.round(this.w / 2 - bbw / 2);
-      // Leave the y=78 warning lane clear when a signed-out PB also asks the
-      // player to sign in. The power banner occupies the old y=50 slot here.
+      // The power banner occupies the old y=50 slot on compact boards;
+      // messages have their own lane below the drift instrument.
       const by = compact ? 104 : 50;
       pxRect(c, bx, by, bbw, bbh, ACCENT);
       pxBorder(c, bx, by, bbw, bbh, (time * 10) % 2 < 1 ? 'rgba(242,238,225,1)' : 'rgba(242,238,225,0.3)');
@@ -837,12 +840,12 @@ export class PixelUI {
        lap block it reads in the same corner column as everything else the race
        keeps about itself, and the top of the screen stays track */
     if (state.room) this.drawRoomChip(state, 66, 'left');
-    if (state.toast) this.drawToast(state.toast, 78);
+    if (state.toast) this.drawToast(state.toast, messageY);
     if ((state.countdown ?? 0) > 0) {
       const n = Math.ceil(state.countdown!);
       const cx = Math.round(this.w / 2);
-      // Share the PB feedback slot below the warning lane, not the power or
-      // join-toast lane. A countdown cannot coincide with a completed lap.
+      // Share the PB feedback slot, not the power or join-toast lane.
+      // A countdown cannot coincide with a completed lap.
       const cy = compact ? 104 : 48;
       pxRect(c, cx - 26, cy, 52, 22, 'rgba(16,19,22,0.85)');
       pxBorder(c, cx - 26, cy, 52, 22, LINE);
