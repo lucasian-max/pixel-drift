@@ -1273,24 +1273,30 @@ export class PixelUI {
 
   private drawNotice(text: string, y: number, right = this.w) {
     const c = this.ctx;
-    if (right < this.w) text = this.fit(text, right - 38, 8, 700);
+    const rows = right < this.w ? this.wrap(text, right - 38, 8, 700) : [text];
     this.font(8, 700);
-    const w = Math.ceil(c.measureText(text).width) + 22;
+    const w = Math.ceil(Math.max(...rows.map((row) => c.measureText(row).width))) + 22;
+    const h = 16 + (rows.length - 1) * 10;
     const x = Math.round(right / 2 - w / 2);
-    pxRect(c, x, y, w, 16, CREAM);
-    pxBorder(c, x, y, w, 16, INK);
-    this.text(text, right / 2, y + 4, { size: 8, weight: 700, color: INK, align: 'center' });
+    pxRect(c, x, y, w, h, CREAM);
+    pxBorder(c, x, y, w, h, INK);
+    rows.forEach((row, i) => this.text(row, right / 2, y + 4 + i * 10,
+      { size: 8, weight: 700, color: INK, align: 'center' }));
   }
 
   private drawToast(text: string, y: number, right = this.w) {
     const c = this.ctx;
-    if (right < this.w) text = this.fit(text, right - 34, 8, 700);
+    // Preserve rejection reasons after long usernames; ellipsizing the end
+    // hides the most useful part of the message on a short, narrow board.
+    const rows = right < this.w ? this.wrap(text, right - 34, 8, 700) : [text];
     this.font(8, 700);
-    const w = Math.ceil(c.measureText(text).width) + 18;
+    const w = Math.ceil(Math.max(...rows.map((row) => c.measureText(row).width))) + 18;
+    const h = 15 + (rows.length - 1) * 10;
     const x = Math.round((right - w) / 2);
-    pxRect(c, x, y, w, 15, ACCENT);
-    pxBorder(c, x, y, w, 15, 'rgba(242,238,225,0.85)');
-    this.text(text, right / 2, y + 4, { size: 8, weight: 700, color: CREAM, align: 'center' });
+    pxRect(c, x, y, w, h, ACCENT);
+    pxBorder(c, x, y, w, h, 'rgba(242,238,225,0.85)');
+    rows.forEach((row, i) => this.text(row, right / 2, y + 4 + i * 10,
+      { size: 8, weight: 700, color: CREAM, align: 'center' }));
   }
 
   /* OFF TRACK: a chip docked in the left HUD column under the mute chip — the
