@@ -3,7 +3,7 @@ import { CAR_COLLISION_RADIUS } from './car';
 import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
-import { drawScenery, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
+import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -163,8 +163,8 @@ export const MAPS: MapDef[] = [
       grass: '#4f7c46', tones: ['#5b8c4e', '#3d6636', '#6fa05d', '#33582f', '#7fb367'],
       bladeA: '#8cc274', bladeB: '#356031',
       sand: '#c9bd8b', water: '#2f6f86', waterLt: 'rgba(96,170,186,0.55)',
-      shoulder: '#6b6350', asphalt: '#43434b', grainA: '#6a6a76', grainB: '#2b2b33',
-      line: 'rgba(232,226,206,0.85)', kerbA: '#d8d2bc', kerbB: '#c8463c',
+      shoulder: '#8e7659', asphalt: '#3d454d', grainA: '#66717a', grainB: '#29343b',
+      line: '#eae3c4', kerbA: '#e9deb4', kerbB: '#397884',
     },
     // the open sea down the east side, its waterline 8 m off the pit straight
     lake: { x: 92, z: -22, rx: 20, rz: 54 },
@@ -254,8 +254,8 @@ export const MAPS: MapDef[] = [
       grass: '#dfe6ea', tones: ['#eef3f6', '#c9d5dc', '#f7fafc', '#b6c6d0', '#ffffff'],
       bladeA: '#ffffff', bladeB: '#a9bcc8',
       sand: '#b9c6cd', water: '#8fc9dc', waterLt: 'rgba(205,240,248,0.65)',
-      shoulder: '#93a2ab', asphalt: '#4a4f57', grainA: '#737a84', grainB: '#2f333a',
-      line: 'rgba(250,252,255,0.85)', kerbA: '#f2f6f8', kerbB: '#3f6fb0',
+      shoulder: '#a3b8ca', asphalt: '#414e63', grainA: '#67788b', grainB: '#2a3446',
+      line: '#e4f5ff', kerbA: '#eef9ff', kerbB: '#527bc3',
     },
     lake: { x: 7, z: 7, rx: 17, rz: 9 },
     trees: 'pine', density: 1.0, tint: '#f3fbff', snow: true, snowGear: true,
@@ -353,8 +353,8 @@ export const MAPS: MapDef[] = [
       grass: '#315b42', tones: ['#3c6e4e', '#244632', '#4c825f', '#1b3727', '#5d9572'],
       bladeA: '#7fb38a', bladeB: '#1c3a29',
       sand: '#b9b08c', water: '#2b6f72', waterLt: 'rgba(110,190,185,0.5)',
-      shoulder: '#6b6653', asphalt: '#41434a', grainA: '#646671', grainB: '#282a30',
-      line: 'rgba(248,246,232,0.88)', kerbA: '#f2eee2', kerbB: '#c8463c',
+      shoulder: '#855a6f', asphalt: '#453a4b', grainA: '#65546c', grainB: '#302733',
+      line: '#ffe3eb', kerbA: '#ffdce7', kerbB: '#a54f77',
     },
     lake: { x: 37, z: -39, rx: 9, rz: 6 },
     trees: 'sakura', density: 1.15, tint: '#ffe2ef', petals: true,
@@ -430,8 +430,8 @@ export const MAPS: MapDef[] = [
       grass: '#c2a06a', tones: ['#cdad74', '#b08f5c', '#dcc191', '#9c7c4e', '#e6cfa2'],
       bladeA: '#d8c48d', bladeB: '#a8823f',
       sand: '#e0c894', water: '#3f8fa0', waterLt: 'rgba(120,190,190,0.5)',
-      shoulder: '#8d7448', asphalt: '#4a4640', grainA: '#6f6759', grainB: '#2f2b26',
-      line: 'rgba(240,232,206,0.85)', kerbA: '#e8d7ab', kerbB: '#b4553a',
+      shoulder: '#a76547', asphalt: '#4d3c35', grainA: '#776052', grainB: '#352822',
+      line: '#ffe1a7', kerbA: '#f2bc76', kerbB: '#ad5338',
     },
     trees: 'palm', density: 0.9, windRipples: true,
     props: { trees: 170, rocks: 76, buildings: 0, lampStride: 52, rockScale: 1.4 },
@@ -506,8 +506,8 @@ export const MAPS: MapDef[] = [
       grass: '#557a3a', tones: ['#608549', '#476b35', '#759a53', '#3a5b2c', '#8aad60'],
       bladeA: '#a9c76b', bladeB: '#36542c',
       sand: '#e0cb9a', water: '#1f6d84', waterLt: 'rgba(138,214,220,0.52)',
-      shoulder: '#7c6a4e', asphalt: '#43444c', grainA: '#6c6d77', grainB: '#2c2d34',
-      line: 'rgba(240,236,216,0.86)', kerbA: '#f2eee4', kerbB: '#c8463c',
+      shoulder: '#805543', asphalt: '#383f40', grainA: '#596360', grainB: '#262e31',
+      line: '#f2eed6', kerbA: '#eacc60', kerbB: '#338654',
     },
     // The big lake meets the Descida do Lago and the opposite straight;
     // the smaller lakes mark Junção and the run out of the Senna S.
@@ -1381,6 +1381,13 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
     }
   }
 
+  const surface = sceneryStyle(map.id);
+  if (surface) {
+    for (const side of [-1, 1]) {
+      const verge = offsetPath(track, side * (ROAD_HALF + 0.86));
+      dotted(g, verge, surface.verge, 0.69 * PPU, surface.vergeDash * PPU, 1.8 * PPU);
+    }
+  }
   strokePath(g, track, map.palette.shoulder, (ROAD_HALF * 2 + 1.6) * PPU);
   strokePath(g, track, map.palette.asphalt, ROAD_HALF * 2 * PPU);
 
@@ -1409,7 +1416,6 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       } else run.push(path[i]);
     }
   };
-  const surface = sceneryStyle(map.id);
   for (const side of [1, -1]) {
     if (surface) {
       markRoad(offsetPath(track, side * (ROAD_HALF - 1.05)), (run, closed) =>
@@ -3485,42 +3491,72 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   }
   group.add(instancedStack(markerTex, defs[markerSprite], markers, tint));
 
+  const life = sceneryExists(map.id) ? createSceneryLife(map.id, HALF) : undefined;
   if (sceneryExists(map.id)) {
     const biome = map.id;
-    const dimensions = sceneryDimensions[biome];
     const scenery = new THREE.Group();
     scenery.name = 'scenery';
+    const dressing = new THREE.Group();
+    dressing.name = 'scenery-dressing';
+    const landmarks: { i: number; side: number; offset: number }[] = [];
+    const place = (i: number, side: number, offset: number, scale: number, variant: number, accent = false) => {
+      const dimensions = accent ? dressingSize : sceneryDimensions[biome];
+      const r = dimensions.r * scale, h = dimensions.h * scale;
+      const p = track[i], q = track[(i + 4) % track.length];
+      const { x, z } = edgeAt(track, i, side * (ROAD_HALF + offset));
+      const rPad = CAR_COLLISION_RADIUS + 1.5;
+      if (!free(x, z, r, rPad) || inLake(x, z, r)) return false;
+      if (visualObstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r)) return false;
+      if (colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + r + 0.5)) return false;
+      if (markers.some((p) => Math.hypot(p.x - x, p.z - z) < markerRadius + r)) return false;
+      const base = terrainHeight(x, z);
+      const bounds = { x, z, r, base, top: base + h };
+      if (boards.some((b) => boardCrowdsProp(b, bounds))) return false;
+      const prop = new THREE.Group();
+      prop.position.set(x, base, z);
+      prop.rotation.y = Math.atan2(side * (q.z - p.z), -side * (q.x - p.x));
+      prop.scale.setScalar(scale);
+      (accent ? dressing : scenery).add(prop);
+      const draw = accent ? drawDressing : drawScenery;
+      draw(biome, (...args) => addBox(prop, ...args), variant);
+      if (!accent) landmarks.push({ i, side, offset });
+      colliders.push({ x, z, r });
+      shadows.push({ x, z, rot: prop.rotation.y, scale: r });
+      return true;
+    };
     for (const [k, fraction] of [0, 0.21, 0.42, 0.63, 0.84].entries()) {
-      const place = (i: number, side: number, offset: number, scale: number) => {
-        const r = dimensions.r * scale, h = dimensions.h * scale;
-        const p = track[i], q = track[(i + 4) % track.length];
-        const { x, z } = edgeAt(track, i, side * (ROAD_HALF + offset));
-        const rPad = CAR_COLLISION_RADIUS + 1.5;
-        if (!free(x, z, r, rPad) || inLake(x, z, r)) return false;
-        if (visualObstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r)) return false;
-        if (colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + r + 0.5)) return false;
-        const base = terrainHeight(x, z);
-        const bounds = { x, z, r, base, top: base + h };
-        if (boards.some((b) => boardCrowdsProp(b, bounds))) return false;
-        const prop = new THREE.Group();
-        prop.position.set(x, base, z);
-        prop.rotation.y = Math.atan2(side * (q.z - p.z), -side * (q.x - p.x));
-        prop.scale.setScalar(scale);
-        scenery.add(prop);
-        drawScenery(biome, (...args) => addBox(prop, ...args), k);
-        colliders.push({ x, z, r });
-        shadows.push({ x, z, rot: prop.rotation.y, scale: r });
-        return true;
-      };
       const target = cum[si] + lapLen * fraction + 5;
       const slots = [0, -3, 3, -6, 6, -9, 9, -12, 12];
       const trySlots = (offsets: number[], scale: number) => slots.some((along) => {
         const i = indexAt(target + along), side = k % 2 ? -1 : 1;
-        return offsets.some((offset) => place(i, side, offset, scale) || place(i, -side, offset, scale));
+        return offsets.some((offset) => place(i, side, offset, scale, k) || place(i, -side, offset, scale, k));
       });
       if (k % 2 === 0 || !trySlots([10, 12, 15, 18], 1.45)) trySlots([7.5, 9.5, 11.5, 14], 1);
     }
-    group.add(scenery);
+    if (biome === 'coast') {
+      for (const { i, side, offset } of landmarks) {
+        for (const [variant, lead] of [[0, 5.5], [1, -5.5], [2, 0]]) {
+          [lead, lead + 1.5, lead - 1.5].some((ahead) => {
+            const spot = indexAt(cum[i] + ahead);
+            return [offset - 4.5, offset, offset + 4.5].some((out) => place(spot, side, out, 1, variant, true));
+          });
+        }
+      }
+    }
+    const count = Math.ceil(lapLen / 6);
+    for (let k = 0; k < count; k++) {
+      const target = cum[si] + lapLen * k / count;
+      const side = k % 2 ? -1 : 1;
+      for (const s of [side, -side]) {
+        const variant = (k + (s === side ? 0 : 1) + Math.floor(k / 4)) % 3;
+        const scale = (k % 3 === 1 ? 0.84 : 1);
+        [0, 1.8, -1.8].some((delta) => {
+          const i = indexAt(target + delta + (s === side ? 0 : 2.7));
+          return [5.5, 7.4, 9.5].some((offset) => place(i, s, offset, scale, variant, true));
+        });
+      }
+    }
+    group.add(scenery, dressing);
   }
 
   group.add(shadowPatch(shadowTex, shadows, 2.6));
@@ -3541,6 +3577,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   // Everything above drew boxes one mesh at a time. Collapse them now: one
   // instanced mesh per colour for the whole furniture layer of the map.
   bakeBoxes(group);
+  if (life) group.add(life.group);
 
   return {
     group, colliders, roadAt, kerbAt, start, addSkid, clearSkid,
@@ -3553,6 +3590,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     bridgeColliders: bridge ? bridgeColliders : undefined,
     update(racer) {
       updateArch?.(racer);
+      life?.update(racer);
       if (skidDirty) {
         skidTex.needsUpdate = true;
         skidDirty = false;

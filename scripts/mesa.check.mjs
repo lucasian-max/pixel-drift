@@ -34,7 +34,7 @@ globalThis.requestAnimationFrame = queueMicrotask;
 
 const { buildWorld, MAPS } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
-const { drawScenery, sceneryDimensions } = await import('../src/scenery.ts');
+const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions } = await import('../src/scenery.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
@@ -184,5 +184,35 @@ test('scenery is bounded and its solid footprints clear the racing line on all f
         assert.ok(y + height / 2 <= h + 1e-8, id);
       }, i);
     }
+    const dressing = race.group.getObjectByName('scenery-dressing');
+    assert.ok(dressing.children.length >= race.track.length / 20, id);
+    for (const { position: { x, z }, scale: { x: scale } } of dressing.children) {
+      const gap = Math.min(...race.track.map((p) => Math.hypot(x - p.x, z - p.z)));
+      assert.ok(gap >= race.roadHalf + CAR_COLLISION_RADIUS + dressingSize.r * scale + 1.5, id);
+      assert.ok(race.colliders.some((p) => p.x === x && p.z === z && p.r === dressingSize.r * scale), id);
+    }
+    for (let i = 0; i < 3; i++) {
+      drawDressing(id, (w, height, d, _, bx, y, bz) => {
+        assert.ok(Math.hypot(Math.abs(bx) + w / 2, Math.abs(bz) + d / 2) <= dressingSize.r, id);
+        assert.ok(y + height / 2 <= dressingSize.h + 1e-8, id);
+      }, i);
+    }
+    const life = race.group.getObjectByName('scenery-life');
+    assert.equal(life.visible, false, id);
+    race.update(race.start);
+    assert.equal(life.visible, true, id);
+    race.update();
+    assert.equal(life.visible, false, id);
   }
+});
+
+test('ambient scenery drifts without adding colliders', () => {
+  const scene = createSceneryLife('mesa', 86);
+  const [mesh] = scene.group.children;
+  const first = new Matrix4(), next = new Matrix4();
+  scene.update({ x: 0, z: 0 }, 0);
+  mesh.getMatrixAt(0, first);
+  scene.update({ x: 0, z: 0 }, 1);
+  mesh.getMatrixAt(0, next);
+  assert.notEqual(first.elements[12], next.elements[12]);
 });
