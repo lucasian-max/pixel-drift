@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { Matrix4, Raycaster, Scene, Vector3 } from 'three';
+import { Matrix4, OrthographicCamera, Raycaster, Scene, Vector3 } from 'three';
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -35,7 +35,7 @@ globalThis.requestAnimationFrame = queueMicrotask;
 
 const { buildWorld, MAPS } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
-const { buildBreakerYard } = await import('../src/breakerYard.ts');
+const { breakerDockCamera, buildBreakerYard } = await import('../src/breakerYard.ts');
 const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions } = await import('../src/scenery.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
@@ -280,6 +280,43 @@ test('Breaker Yard leaves the approaching corner visible during a sustained ship
   assert.equal(impacts, 0);
   assert.ok(longest >= 120 * 4.5, `drift broke after ${(longest / 120).toFixed(2)} seconds`);
   console.log(`Breaker Yard: collision-free lap, ${(longest / 120).toFixed(2)} s continuous on-road drift`);
+});
+
+test('Breaker Yard frames both the hull and the road ahead along the ship slide', async () => {
+  const race = await buildWorld(new Scene(), 'breaker');
+  const yard = race.group.getObjectByName('breaker-yard');
+  const hull = yard.getObjectByName('breaker-hull');
+  const track = race.track;
+  race.group.updateMatrixWorld(true);
+  assert.deepEqual(breakerDockCamera(360, track[360], 0), { zoom: 0, offset: 0 });
+  assert.deepEqual(breakerDockCamera(740, track[740], 0), { zoom: 0, offset: 0 });
+  for (const i of [460, 500, 547, 592, 650]) {
+    const p = track[i], ahead = track[i + 20], next = track[i + 2];
+    const yaw = Math.atan2(p.x - next.x, p.z - next.z);
+    const pitch = 50 * Math.PI / 180;
+    const { zoom, offset } = breakerDockCamera(i, p, yaw);
+    const h = 14 * (1.34 + zoom) / 2, w = h * 16 / 9;
+    const camera = new OrthographicCamera(-w, w, h, -h, 0.1, 600);
+    const focus = new Vector3(
+      p.x - 6.9 * Math.sin(yaw) + offset * Math.cos(yaw), 0,
+      p.z - 6.9 * Math.cos(yaw) - offset * Math.sin(yaw),
+    );
+    camera.position.copy(focus).add(new Vector3(
+      Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch),
+    ).multiplyScalar(140));
+    camera.lookAt(focus);
+    camera.updateMatrixWorld(true);
+    const road = new Vector3(ahead.x, 0, ahead.z).project(camera);
+    assert.ok(Math.abs(road.x) < 1 && Math.abs(road.y) < 1, `road ahead out of frame at ${i}`);
+    const ray = new Raycaster();
+    let hits = 0;
+    for (let x = -0.9; x < 1; x += 0.2) for (let y = -0.9; y < 1; y += 0.2) {
+      ray.setFromCamera({ x, y }, camera);
+      const hit = ray.intersectObject(yard, true)[0];
+      if (hit?.object.parent === hull) hits++;
+    }
+    assert.ok(hits >= 9, `only ${hits}% of hull samples visible at ${i}`);
+  }
 });
 
 test('scenery is bounded and its solid footprints clear the racing line on all five tracks', async () => {

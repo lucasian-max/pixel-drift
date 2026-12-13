@@ -31,6 +31,7 @@ import { installDevKit } from './devkit';
 import { assetPath } from './assets';
 import { createGamePixBridge, inviteRoomCode, type GamePixSdk } from './gamepix';
 import { chaseZoomOut } from './chaseCamera';
+import { breakerDockCamera } from './breakerYard';
 import { startTelemetry, trackEvent } from './telemetry';
 
 const gamePixBuild = import.meta.env.MODE === 'gamepix';
@@ -1679,14 +1680,15 @@ async function boot() {
     }
 
     const chaseZoom = raceChase ? chaseZoomOut(track, idx, car.onRoad ? car.speed : 0) : 0;
-    const wantZoom = 1 + Math.min(0.14, Math.abs(car.speed) * 0.0048) + chaseZoom;
+    const dockFrame = raceChase && mapId === 'breaker' ? breakerDockCamera(idx, car, camYaw) : undefined;
+    const wantZoom = 1 + Math.min(0.14, Math.abs(car.speed) * 0.0048) + chaseZoom + (dockFrame?.zoom ?? 0);
     speedZoom += (wantZoom - speedZoom) * (1 - Math.exp(-dt * 2.5));
     layout();
 
     desired.set(
-      overview ? 0 : car.x + car.vx * 0.3,
+      overview ? 0 : car.x + car.vx * 0.3 + Math.cos(camYaw) * (dockFrame?.offset ?? 0),
       overview ? 0 : car.groundY * 0.7,
-      overview ? 0 : car.z + car.vz * 0.3,
+      overview ? 0 : car.z + car.vz * 0.3 - Math.sin(camYaw) * (dockFrame?.offset ?? 0),
     );
     focus.lerp(desired, 1 - Math.exp(-dt * 7));
     const cx = Math.sin(camYaw) * Math.cos(PITCH) * CAM_DIST;

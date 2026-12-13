@@ -7,12 +7,25 @@ type XYZ = [number, number, number];
 const amber = 0xe8a545, dark = 0x2b3940, steel = 0x627178, rust = 0xa64c36;
 const cream = 0xd8ceb0, bolt = 0x343b40;
 const shipX = 57;
+const shipZ = 6;
+const sternZ = 36;
 const cargo = [0xb0523d, 0x428880, 0xd09b49, 0x465c80, 0x9b6148];
 const reefer = cargo.length;
 const railGate: Point = { x: -63.7, z: -5.7 };
 const weaveCrane = { x: -13, z: -58.5, span: 12, top: 10.8 };
 const workLights = [[-70, -6, 9, 5], [-15, -44, 10, 5], [60, -32, 9, 5],
-  [81, 10, 7, 10], [73, 34, 9, 7], [16, 54, 11, 5]];
+  [71, -20, 7, 8], [76, 0, 7, 10], [76, 18, 7, 9], [68, 33, 8, 7],
+  [60, 42, 10, 6], [16, 54, 11, 5]];
+
+export function breakerDockCamera(index: number, car: Point, yaw: number) {
+  const blend = THREE.MathUtils.smoothstep(index, 401, 460)
+    * (1 - THREE.MathUtils.smoothstep(index, 650, 707));
+  const side = (shipX - car.x) * Math.cos(yaw) - (shipZ - car.z) * Math.sin(yaw);
+  return {
+    zoom: 0.59 * blend,
+    offset: THREE.MathUtils.clamp(side * 0.52, -10, 10) * blend,
+  };
+}
 const stacks: [number, number, number, number, number][] = [
   [-72, -33, 2, 0, 1], [-53, -58, 2, 1, 0], [-38, -63, 3, 0, 0],
   [-25, -60, 2, 2, 0], [-9, -56, 3, 3, 0], [4, -66, 2, 0, 0],
@@ -275,12 +288,16 @@ export function paintBreakerRoad(g: CanvasRenderingContext2D, half: number, ppu:
 export function buildBreakerYard(track: readonly Point[], roadHalf: number, colliders: Collider[]) {
   const yard = new THREE.Group();
   yard.name = 'breaker-yard';
+  const hull = new THREE.Group();
+  hull.name = 'breaker-hull';
+  yard.add(hull);
   type Instance = { matrix: THREE.Matrix4; color: number };
-  const items: Instance[] = [], rounds: Instance[] = [];
+  const items: Instance[] = [], hullItems: Instance[] = [], rounds: Instance[] = [];
+  let boxes = items;
   const transform = new THREE.Object3D();
   const axis = new THREE.Vector3(0, 1, 0);
   const a3 = new THREE.Vector3(), b3 = new THREE.Vector3();
-  const save = (color: number, batch = items) => {
+  const save = (color: number, batch = boxes) => {
     transform.updateMatrix();
     batch.push({ matrix: transform.matrix.clone(), color });
   };
@@ -354,19 +371,20 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   }
 
   const stations = [[-25, 0.6], [-20, 3.6], [-14, 6.9], [-8, 8.9], [-2, 9.7],
-    [4, 10], [10, 10], [16, 10], [22, 9.65], [28, 8.45], [32, 5.7]];
+    [4, 10], [10, 10], [16, 10], [22, 9.65], [28, 9.1], [32, 8.1], [sternZ, 6]];
   const hullBands = [[0.24, 1.35], [0.59, 2.15], [0.86, 4], [0.98, 6.7], [1, 8.5]];
   const hullPoint = (z: number, breadth: number, k: number, side: number): XYZ =>
     [shipX + side * breadth * hullBands[k][0], hullBands[k][1] + Math.max(0, -z - 14) * 0.11, z];
-  const plate = (polygons: XYZ[][], color: number) => {
+  const plate = (polygons: XYZ[][], color: number, parent = yard) => {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(
       polygons.flatMap(([a, b, c, d]) => [...a, ...b, ...c, ...a, ...c, ...d]), 3,
     ));
     geometry.computeVertexNormals();
     const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }));
-    yard.add(mesh);
+    parent.add(mesh);
   };
+  boxes = hullItems;
   const panels: XYZ[][][] = [[], [], [], [], []];
   for (const side of [-1, 1]) {
     for (const [i, [z, breadth]] of stations.entries()) {
@@ -377,15 +395,17 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
       const last = hullBands.map((_, k) => hullPoint(prevZ, prevBreadth, k, side));
       for (const k of [0, 2, 4]) beam(last[k], ribs[k], 0.28, k === 4 ? 0xbc8d65 : dark);
       for (let k = 1; k < ribs.length; k++) {
-        const installed = i >= 6 || (i >= 3 && k === 1) || (i === 2 && k === 4) || (i === 5 && k === 2);
+        const installed = (i >= 6 && !(i === 8 && k >= 3)) || (i >= 3 && k === 1)
+          || (i === 2 && k === 4) || (i === 5 && k === 2);
         if (installed) panels[k].push([last[k - 1], ribs[k - 1], ribs[k], last[k]]);
       }
-      if (i >= 6) panels[0].push([last[4], ribs[4], [shipX, ribs[4][1], z], [shipX, last[4][1], prevZ]]);
+      if (i >= 6 && i !== 8) panels[0].push([last[4], ribs[4], [shipX, ribs[4][1], z], [shipX, last[4][1], prevZ]]);
     }
   }
-  for (let k = 0; k < panels.length; k++) plate(panels[k], [0x687266, rust, 0x843e32, 0x3e565a, 0x526866][k]);
+  for (let k = 0; k < panels.length; k++) plate(panels[k], [0x74827b, rust, 0x923f2e, 0x476568, 0x60817d][k], hull);
   plate(hullBands.slice(1).map((_, i) =>
-    [hullPoint(32, 5.7, i, -1), hullPoint(32, 5.7, i, 1), hullPoint(32, 5.7, i + 1, 1), hullPoint(32, 5.7, i + 1, -1)]), dark);
+    [hullPoint(sternZ, 6, i, -1), hullPoint(sternZ, 6, i, 1),
+      hullPoint(sternZ, 6, i + 1, 1), hullPoint(sternZ, 6, i + 1, -1)]), 0x476568, hull);
   const bowEnd = 4;
   const bow = stations.filter(([z]) => z <= bowEnd);
   const bowStart = bow[0][0];
@@ -402,7 +422,7 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
     colliders.push({ x: shipX, z, r });
   }
   for (const [z, breadth] of stations) {
-    if (z >= bowEnd) colliders.push({ x: shipX, z, r: breadth + 0.55 });
+    if (z >= bowEnd && z < sternZ) colliders.push({ x: shipX, z, r: Math.min(breadth + 0.55, sternZ - z) });
     box(Math.max(1.8, breadth * 1.34), 0.33, 0.75, rust, shipX, 0.2, z);
     box(Math.max(1.1, breadth * 0.46), 1.28, 0.68, steel, shipX, 0.82, z);
     if (z <= 4) {
@@ -412,7 +432,8 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
       beam([shipX, 1.5, z], right, 0.18, rust);
     }
   }
-  box(0.42, 0.38, 56.8, rust, shipX, 1.64, 3.4);
+  for (const x of [-4, -2, 0, 2, 4]) colliders.push({ x: shipX + x, z: sternZ - 2, r: 2 });
+  box(0.42, 0.38, sternZ - bowStart, rust, shipX, 1.64, (sternZ + bowStart) / 2);
   box(10, 2.05, 6.6, cream, shipX, 9.55, 24);
   box(11.2, 1.12, 5.65, cream, shipX, 11.0, 24.5);
   box(11.35, 0.36, 5.85, dark, shipX, 11.7, 24.5);
@@ -429,18 +450,43 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
     box(12.3, 0.14, 3.05, dark, shipX, 8.92, z);
     for (const x of [-5.4, 0, 5.4]) box(0.22, 0.06, 2.8, cream, shipX + x, 9.02, z);
   }
-  for (const side of [-1, 1]) {
-    const x = shipX + side * 11.7;
-    for (const z of [-9, -4, 1, 6, 11, 16]) {
-      box(0.21, 6.8, 0.21, steel, x, 3.4, z);
-      if (z === 16) continue;
-      box(1.38, 0.16, 5, 0x9a7655, x, 3.2, z + 2.5);
-      box(1.38, 0.16, 5, 0x9a7655, x, 5.9, z + 2.5);
-      beam([x, 0.4, z], [x, 3.15, z + 5], 0.12, steel);
-      beam([x, 3.35, z + 5], [x, 6.65, z], 0.12, steel);
-      for (const y of [3.9, 6.7]) box(0.14, 0.12, 5, amber, x + side * 0.68, y, z + 2.5);
+  boxes = items;
+  const dockWall: Point[] = [{ x: 64, z: -18 }, { x: 70, z: -10 }, { x: 72, z: -4 },
+    { x: 73, z: 5 }, { x: 73, z: 15 },
+    { x: 71, z: 23 }, { x: 66, z: 31 }, { x: 60, z: 37 }, { x: 50, z: 41 }];
+  for (let i = 1; i < dockWall.length; i++) {
+    const a = dockWall[i - 1], b = dockWall[i];
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    const yaw = Math.atan2(a.z - b.z, b.x - a.x);
+    const count = Math.ceil(length / 1.55), step = length / count;
+    for (let j = 0; j < count; j++) {
+      const t = (j + 0.5) / count, x = THREE.MathUtils.lerp(a.x, b.x, t), z = THREE.MathUtils.lerp(a.z, b.z, t);
+      const r = Math.hypot(step, 0.86) / 2;
+      if (dist(x, z) < roadHalf + r + 2) continue;
+      colliders.push({ x, z, r });
+      box(step - 0.025, 0.58, 0.8, 0x505c59, x, 0.29, z, yaw);
+      box(step - 0.025, 0.16, 0.86, 0xb4a185, x, 0.65, z, yaw);
+      box(step * 0.30, 0.08, 0.87, amber, x, 0.75, z, yaw);
+      if (j !== 1) continue;
+      cylinder(0.29, 0.54, dark, x, 1, z);
+      cylinder(0.42, 0.13, rust, x, 1.31, z);
     }
-    reserve(x, 3.5, 25, 1.65, true);
+  }
+  const welds = [[62.3, 3.35, -14], [68.9, 3.35, 5], [68.9, 3.35, 19], [57, 3.35, 37.4]] as const;
+  for (const [x, y, z] of welds) {
+    const stern = z > sternZ;
+    const w = stern ? 3.65 : 1.65, d = stern ? 1.65 : 3.65;
+    if (!reserve(x, z, w, d, !stern, 2)) continue;
+    box(w, 0.20, d, 0x977956, x, y - 1.4, z);
+    for (const u of [-1, 1]) for (const v of [-1, 1]) {
+      const px = x + u * (w / 2 - 0.13), pz = z + v * (d / 2 - 0.13);
+      box(0.17, y - 0.48, 0.17, steel, px, (y - 0.48) / 2, pz);
+      if (v < 0) beam([px, 0.18, pz], [px, y - 1.48, z + d / 2 - 0.13], 0.11, steel);
+    }
+    box(0.47, 0.48, 0.42, dark, x, y - 0.72, z);
+    box(0.41, 0.40, 0.36, 0xb9a15f, x, y - 0.29, z);
+    box(0.34, 0.32, 0.35, 0x395965, x - 0.26, y - 0.04, z);
+    box(0.60, 0.76, 0.48, rust, x + (stern ? 1.05 : 0), y - 0.96, z + (stern ? 0 : 0.96));
   }
 
   const crane = (x: number, z: number, span: number, top: number) => {
@@ -473,7 +519,7 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
     for (const d of [-0.55, 0.55]) beam([trolley + d, top - 2.05, z], [trolley + d, top - 5.1, z], 0.045, dark);
     box(1.8, 0.27, 0.52, rust, trolley, top - 5.15, z);
   };
-  crane(55, 18, 30, 16);
+  crane(56, 18, 32, 16);
   crane(-22, -69, 33, 12.8);
   crane(27, -73, 29, 11.5);
   crane(weaveCrane.x, weaveCrane.z, weaveCrane.span, weaveCrane.top);
@@ -698,11 +744,11 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
       new THREE.MeshLambertMaterial({ map, alphaTest: 0.45 }));
     mesh.position.set(x, y, z);
     mesh.rotation.y = yaw;
-    yard.add(mesh);
+    hull.add(mesh);
   };
   label('B-17', 5.8, 1.55, 66.84, 5.4, 10, Math.PI / 2);
   label('B-17', 5.8, 1.55, 47.16, 5.4, 10, -Math.PI / 2);
-  label('B-17', 5.8, 1.55, 57, 5.9, 32.04, 0);
+  label('B-17', 8.2, 2.14, shipX, 5.9, sternZ + 0.04, 0);
 
   const rail = trackFrame(track, railGate);
   const beacons: THREE.MeshBasicMaterial[] = [];
@@ -743,15 +789,17 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
 
   const material = new THREE.MeshLambertMaterial();
   const color = new THREE.Color();
-  const batch = (geometry: THREE.BufferGeometry, instances: Instance[]) => {
+  const batch = (geometry: THREE.BufferGeometry, instances: Instance[], parent = yard) => {
     const mesh = new THREE.InstancedMesh(geometry, material, instances.length);
     instances.forEach((item, i) => {
       mesh.setMatrixAt(i, item.matrix);
       mesh.setColorAt(i, color.setHex(item.color));
     });
-    yard.add(mesh);
+    parent.add(mesh);
   };
-  batch(new THREE.BoxGeometry(1, 1, 1), items);
+  const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
+  batch(boxGeometry, items);
+  batch(boxGeometry, hullItems, hull);
   batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 10), rounds);
   const actor = (name: string, x: number, y: number, z: number) => {
     const group = new THREE.Group();
@@ -838,7 +886,6 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
     return { cloud, position };
   };
   const sparkCount = 13;
-  const welds = [[62.7, 4.7, -15], [68.5, 3.7, 4], [68, 3.9, 15]] as const;
   const sparks = particles('breaker-welding-sparks', sparkCount * welds.length, 2, 0xffae49, 0.94);
   const arcs = particles('breaker-welding-arcs', welds.length, 10, 0xc1f8ff, 0.95, glow);
   const steam = particles('breaker-stack-steam', 14, 17, 0xb4c9c8, 0.23, glow);
@@ -858,8 +905,10 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
       for (let j = 0; j < sparkCount; j++) {
         const age = (phase * 2.2 + j / sparkCount) % 1;
         const spread = Math.sin(j * 2.4) * age;
-        sparks.position.setXYZ(i * sparkCount + j, x + age * (0.5 + (j % 4) * 0.32),
-          active ? y + age * (0.65 + (j % 3) * 0.28) - age * age * 1.72 : -5, z + spread * 1.2);
+        const fall = age * (0.5 + (j % 4) * 0.32);
+        const stern = z > sternZ;
+        sparks.position.setXYZ(i * sparkCount + j, x + (stern ? spread * 1.2 : fall),
+          active ? y + age * (0.65 + (j % 3) * 0.28) - age * age * 1.72 : -5, z + (stern ? fall : spread * 1.2));
       }
     }
     for (let i = 0; i < steam.position.count; i++) {
