@@ -35,6 +35,7 @@ globalThis.requestAnimationFrame = queueMicrotask;
 const { buildWorld, MAPS, trackLayouts } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
 const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions } = await import('../src/scenery.ts');
+const { corners } = await import('../src/interlagos.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
@@ -210,14 +211,22 @@ test('Interlagos corner scenery stays beyond runoff and existing collision footp
   const race = await buildWorld(new Scene(), 'interlagos');
   const character = race.group.getObjectByName('interlagos-character');
   assert.equal(trackLayouts().interlagos, '7a9611ecedc2a9fa');
-  assert.deepEqual(character.children.map(({ name }) => name), [
-    'Senna tribute', 'Lago marshal post', 'Infield feira', 'Junção hillside',
-    'Represa fishing boat', 'Represa fishing boat', 'Represa fishing boat',
-  ]);
+  assert.deepEqual(character.children.filter((model) => model.getObjectByName('Painted corner sign'))
+    .map(({ name }) => name), corners.map(([label]) => label));
+  assert.equal(character.children.filter(({ name }) => name === 'Represa fishing boat').length, 3);
+  for (const [name, minimum] of [
+    ['Junção hillside', 475], ['Senna terrace', 350], ['Senna photographers', 30],
+    ['Senna tribute', 10], ['Lago marshal post', 15], ['Infield food stalls', 75],
+    ['Infield fan bus', 20], ['Infield fan cars', 45], ['Infield fan club', 95],
+    ['Infield supporters', 95], ['Infield fence banners', 25],
+  ]) assert.ok(character.getObjectByName(name)?.count >= minimum, name);
+  assert.ok(race.group.getObjectByName('São Paulo skyline').count > 100);
+  assert.ok(race.group.getObjectByName('Interlagos flowering groves').children.length > 0);
   assert.ok(race.group.getObjectByName('Arquibancada crowd').count > 100);
   const matrix = new Matrix4();
   const size = new Vector3();
   const center = new Vector3();
+  const vertical = new Vector3();
   race.group.updateMatrixWorld(true);
   for (const model of character.children) {
     for (let i = 0; i < model.count; i++) {
@@ -225,7 +234,8 @@ test('Interlagos corner scenery stays beyond runoff and existing collision footp
       matrix.premultiply(model.matrixWorld);
       center.setFromMatrixPosition(matrix);
       size.setFromMatrixScale(matrix);
-      const radius = Math.hypot(size.x, size.z) / 2;
+      vertical.setFromMatrixColumn(matrix, 1);
+      const radius = Math.hypot(Math.hypot(matrix.elements[0], matrix.elements[2]) + Math.hypot(vertical.x, vertical.z), size.z) / 2;
       assert.ok(race.track.every((p) => Math.hypot(p.x - center.x, p.z - center.z) > race.roadHalf + 5.5 + radius), model.name);
       assert.ok(race.colliders.every((p) => Math.hypot(p.x - center.x, p.z - center.z) > p.r + radius), model.name);
     }

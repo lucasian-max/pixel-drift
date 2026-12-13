@@ -4,7 +4,7 @@ import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef }
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
-import { brazilFlag, buildInterlagosModel, interlagosBoat, interlagosSetPieces } from './interlagos';
+import { blossom, brazilFlag, buildInterlagosModel, cornerBoard, corners, interlagosBoat, interlagosCornerDressing, interlagosSetPieces, skyline } from './interlagos';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -3195,7 +3195,20 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   group.add(instancedStack(map.snow ? snowTex : pineTex, map.snow ? defs.snowpine : defs.pine, pines, tint));
   group.add(instancedStack(sakuraTex, defs.sakura, sakuras, tint));
   group.add(instancedStack(palmTex, defs.palm, palms, tint));
-  group.add(instancedStack(rockTex, defs.rock, rocks, tint));
+  const gardenRocks = character ? rocks.filter(({ x, z }, i) => i % 4 !== 0
+    && nearbyRoad(x, z, ROAD_HALF + 23) && !nearbyRoad(x, z, ROAD_HALF + 6.4)) : [];
+  group.add(instancedStack(rockTex, defs.rock, rocks.filter((rock) => !gardenRocks.includes(rock)), tint));
+  if (character && characterGeometry && characterMaterial && gardenRocks.length) {
+    const garden = new THREE.Group();
+    garden.name = 'Interlagos flowering groves';
+    for (let j = 0; j < gardenRocks.length; j += 8) {
+      garden.add(buildInterlagosModel('Ipê and jacaranda', (put) => {
+        for (const [i, { x, z }] of gardenRocks.slice(j, j + 8).entries())
+          blossom((w, h, d, color, dx, y, dz, tilt) => put(w, h, d, color, x + dx, y, z + dz, tilt), (j + i) % 3, 0.8);
+      }, characterGeometry, characterMaterial));
+    }
+    group.add(garden);
+  }
   if (fenceTex) group.add(instancedStack(fenceTex, defs.snowFence, snowFences, tint));
   group.add(instancedStack(tyreTex, defs.tyres, tyres, tint));
   group.add(instancedStack(bldA, defs.bldA, buildings[0], tint));
@@ -3593,35 +3606,72 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const sites: { x: number; z: number; r: number }[] = [];
     const touches = (x: number, z: number, r: number, objects: typeof sites) =>
       objects.some((o) => Math.hypot(o.x - x, o.z - z) < r + o.r + 0.5);
-    for (const { name, sample, side, radius, draw } of interlagosSetPieces) {
+    const sitesAt = (sample: number, side: number, gaps: number[]) => {
       const home = track[sample];
-      for (const ahead of [0, -4, 4, -8, 8, -12, 12]) {
-        const i = sample + ahead;
-        let placed = false;
-        for (const s of [side, -side]) {
-          for (const gap of [8, 10, 12, 14, 16]) {
-            const { x, z } = edgeAt(track, i, s * (ROAD_HALF + gap));
-            if (!free(x, z, radius, 6) || inLake(x, z, radius + 0.5)) continue;
-            if (touches(x, z, radius, colliders) || touches(x, z, radius, visualObstacles) || touches(x, z, radius, sites)) continue;
-            const model = buildInterlagosModel(name, draw, characterGeometry, characterMaterial);
-            model.position.set(x, terrainHeight(x, z), z);
-            model.rotation.y = Math.atan2(home.x - x, home.z - z);
-            sites.push({ x, z, r: radius });
-            character.add(model);
-            placed = true;
-            break;
-          }
-          if (placed) break;
-        }
-        if (placed) break;
+      return [0, -4, 4, -8, 8, -12, 12, -17, 17].flatMap((ahead) =>
+        [side, -side].flatMap((s) => gaps.map((gap) => {
+          const { x, z } = edgeAt(track, sample + ahead, s * (ROAD_HALF + gap));
+          return [x, z, Math.atan2(home.x - x, home.z - z)] as const;
+        })));
+    };
+    const fitting = (x: number, z: number, r: number) =>
+      Math.abs(x) < HALF - 2 && Math.abs(z) < HALF - 2
+      && !nearbyRoad(x, z, ROAD_HALF + 6 + r) && !inLake(x, z, r + 0.5)
+      && !touches(x, z, r, colliders) && !touches(x, z, r, visualObstacles);
+    const place = ({ name, sample, side, radius, draw, origin }: (typeof interlagosSetPieces)[number]) => {
+      const candidates = origin
+        ? [origin, ...[0, -3, 3, -6, 6].flatMap((dz) => [2, 4, 6, 8].map((dx) => [origin[0] + dx, origin[1] + dz, origin[2]] as const))]
+        : sitesAt(sample, side, [8, 10, 12, 14, 16, 19, 22]).flatMap(([x, z, rot]) =>
+          name === 'Infield fan bus' ? [[x, z, rot], [x, z, rot + Math.PI / 2]] : [[x, z, rot]]);
+      for (const [x, z, rot] of candidates) {
+        if (touches(x, z, radius, sites)) continue;
+        const c = Math.cos(rot), s = Math.sin(rot);
+        let clear = true;
+        draw((w, h, d, _color, bx, _by, bz, tilt = 0) => {
+          if (clear) clear = fitting(x + c * bx + s * bz, z - s * bx + c * bz,
+            Math.hypot(w * Math.abs(Math.cos(tilt)) + h * Math.abs(Math.sin(tilt)), d) / 2);
+        });
+        if (!clear) continue;
+        const model = buildInterlagosModel(name, draw, characterGeometry, characterMaterial);
+        model.position.set(x, terrainHeight(x, z), z);
+        model.rotation.y = rot;
+        sites.push({ x, z, r: radius });
+        character.add(model);
+        break;
       }
     }
+    interlagosSetPieces.forEach(place);
+    for (const [variant, [label, sample, color]] of corners.entries()) {
+      const hero = label === 'S do Senna';
+      const radius = hero ? 3.85 : 2.48;
+      const home = track[sample];
+      for (const [x, z] of sitesAt(sample, hero ? 1 : -1, [7, 9, 11, 13, 15, 17, 20, 22, 25])) {
+        if (!fitting(x, z, radius) || touches(x, z, radius, sites)) continue;
+        const sign = cornerBoard(label, color, hero, variant);
+        const plinth = buildInterlagosModel(label, (box) => {
+          box(hero ? 7.41 : 4.78, 0.27, hero ? 2.62 : 1.53, 0xa18d70, 0, 0.14, 0);
+          for (const dx of hero ? [-3.25, 3.25] : [-2.02, 2.02])
+            box(0.12, hero ? 1.82 : 1.19, 0.16, color, dx, hero ? 0.94 : 0.61, -0.27);
+        }, characterGeometry, characterMaterial);
+        plinth.position.set(x, 0, z);
+        plinth.rotation.y = Math.atan2(home.x - x, home.z - z);
+        plinth.add(sign);
+        sites.push({ x, z, r: radius });
+        character.add(plinth);
+        break;
+      }
+    }
+    interlagosCornerDressing.forEach(place);
     for (const [x, z, angle] of [[-15.2, -35.5, 0.21], [-20.5, -37.7, -0.51], [-25.4, -37.1, -0.82]]) {
       const boat = buildInterlagosModel('Represa fishing boat', interlagosBoat, characterGeometry, characterMaterial);
       boat.position.set(x, 0, z);
       boat.rotation.y = angle;
       character.add(boat);
     }
+    const city = buildInterlagosModel('São Paulo skyline', skyline, characterGeometry, characterMaterial);
+    city.position.set(110, -0.4, 0);
+    city.rotation.y = -Math.PI / 2;
+    group.add(city);
   }
 
   group.add(shadowPatch(shadowTex, shadows, 2.6));
