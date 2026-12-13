@@ -4,6 +4,7 @@ import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef }
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
+import { brazilFlag, buildInterlagosModel, interlagosBoat, interlagosSetPieces } from './interlagos';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -2222,12 +2223,20 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
   };
 
+  const character = map.id === 'interlagos' ? new THREE.Group() : undefined;
+  const characterGeometry = character && new THREE.BoxGeometry(1, 1, 1);
+  const characterMaterial = character && new THREE.MeshBasicMaterial();
+  if (character) {
+    character.name = 'interlagos-character';
+    group.add(character);
+  }
+
   if (map.grandstands) {
     let ccx = 0, ccz = 0;
     for (const p of track) { ccx += p.x; ccz += p.z; }
     ccx /= track.length; ccz /= track.length;
     const standStart = startIndex(track, map);
-    const seatColours = [0xe0513f, 0xf2eee1, 0x2b6d7a];
+    const seatColours = character ? [0x25724e, 0xdbb342, 0x42617a] : [0xe0513f, 0xf2eee1, 0x2b6d7a];
     const headingAt = (i: number) => {
       const p = track[i % track.length], q = track[(i + 1) % track.length];
       return Math.atan2(q.z - p.z, q.x - p.x);
@@ -2265,6 +2274,26 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       addBox(g, 0.40, 1.35, 13.6, 0x2b2d33, side * 3.0, 0.68, 0);
       addBox(g, 0.14, 0.70, 7.0, 0xe0513f, side * -3.0, 1.45, 0);
       addBox(g, 0.10, 0.18, 13.4, 0xf2eee1, side * 3.0, 1.40, 0);
+      if (characterGeometry && characterMaterial) {
+        const crowd = buildInterlagosModel('Arquibancada crowd', (box) => {
+          const shirts = [0xffcf36, 0x39b868, 0xffe9be, 0x2c70b7, 0xec8348];
+          for (let row = 0; row < 4; row++) {
+            for (let seat = 0; seat < 16; seat++) {
+              if (seat === 8 || (seat * 37 + row * 13 + k * 7) % 11 < 2) continue;
+              const rx = side * (-1.9 + row * 1.2);
+              const y = 0.775 + row * 0.46, z = (seat - 7.5) * 0.77;
+              box(0.28, 0.34, 0.39, shirts[(seat * 7 + row * 3 + k) % shirts.length], rx, y + 0.17, z);
+              box(0.22, 0.23, 0.23, (seat + row) % 2 ? 0xeec49a : 0xa16442, rx, y + 0.45, z);
+            }
+          }
+          for (const z of [-4.2, 3.8]) {
+            const flag = (w: number, h: number, d: number, color: number, fx: number, fy: number, fz: number) =>
+              box(d, h, w, color, side * (2.56 - fz), fy, z + fx);
+            brazilFlag(flag, 0, 2.82, 0, k % 2 ? -1 : 1);
+          }
+        }, characterGeometry, characterMaterial);
+        g.add(crowd);
+      }
       group.add(g);
       colliders.push({ x, z, r: 7.0 });
     };
@@ -3558,6 +3587,41 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       }
     }
     group.add(scenery, dressing);
+  }
+
+  if (character && characterGeometry && characterMaterial) {
+    const sites: { x: number; z: number; r: number }[] = [];
+    const touches = (x: number, z: number, r: number, objects: typeof sites) =>
+      objects.some((o) => Math.hypot(o.x - x, o.z - z) < r + o.r + 0.5);
+    for (const { name, sample, side, radius, draw } of interlagosSetPieces) {
+      const home = track[sample];
+      for (const ahead of [0, -4, 4, -8, 8, -12, 12]) {
+        const i = sample + ahead;
+        let placed = false;
+        for (const s of [side, -side]) {
+          for (const gap of [8, 10, 12, 14, 16]) {
+            const { x, z } = edgeAt(track, i, s * (ROAD_HALF + gap));
+            if (!free(x, z, radius, 6) || inLake(x, z, radius + 0.5)) continue;
+            if (touches(x, z, radius, colliders) || touches(x, z, radius, visualObstacles) || touches(x, z, radius, sites)) continue;
+            const model = buildInterlagosModel(name, draw, characterGeometry, characterMaterial);
+            model.position.set(x, terrainHeight(x, z), z);
+            model.rotation.y = Math.atan2(home.x - x, home.z - z);
+            sites.push({ x, z, r: radius });
+            character.add(model);
+            placed = true;
+            break;
+          }
+          if (placed) break;
+        }
+        if (placed) break;
+      }
+    }
+    for (const [x, z, angle] of [[-15.2, -35.5, 0.21], [-20.5, -37.7, -0.51], [-25.4, -37.1, -0.82]]) {
+      const boat = buildInterlagosModel('Represa fishing boat', interlagosBoat, characterGeometry, characterMaterial);
+      boat.position.set(x, 0, z);
+      boat.rotation.y = angle;
+      character.add(boat);
+    }
   }
 
   group.add(shadowPatch(shadowTex, shadows, 2.6));

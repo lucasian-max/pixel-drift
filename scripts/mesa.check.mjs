@@ -32,7 +32,7 @@ globalThis.document = {
 };
 globalThis.requestAnimationFrame = queueMicrotask;
 
-const { buildWorld, MAPS } = await import('../src/world.ts');
+const { buildWorld, MAPS, trackLayouts } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
 const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions } = await import('../src/scenery.ts');
 const world = await buildWorld(new Scene(), 'mesa');
@@ -203,6 +203,32 @@ test('scenery is bounded and its solid footprints clear the racing line on all f
     assert.equal(life.visible, true, id);
     race.update();
     assert.equal(life.visible, false, id);
+  }
+});
+
+test('Interlagos corner scenery stays beyond runoff and existing collision footprints', async () => {
+  const race = await buildWorld(new Scene(), 'interlagos');
+  const character = race.group.getObjectByName('interlagos-character');
+  assert.equal(trackLayouts().interlagos, '7a9611ecedc2a9fa');
+  assert.deepEqual(character.children.map(({ name }) => name), [
+    'Senna tribute', 'Lago marshal post', 'Infield feira', 'Junção hillside',
+    'Represa fishing boat', 'Represa fishing boat', 'Represa fishing boat',
+  ]);
+  assert.ok(race.group.getObjectByName('Arquibancada crowd').count > 100);
+  const matrix = new Matrix4();
+  const size = new Vector3();
+  const center = new Vector3();
+  race.group.updateMatrixWorld(true);
+  for (const model of character.children) {
+    for (let i = 0; i < model.count; i++) {
+      model.getMatrixAt(i, matrix);
+      matrix.premultiply(model.matrixWorld);
+      center.setFromMatrixPosition(matrix);
+      size.setFromMatrixScale(matrix);
+      const radius = Math.hypot(size.x, size.z) / 2;
+      assert.ok(race.track.every((p) => Math.hypot(p.x - center.x, p.z - center.z) > race.roadHalf + 5.5 + radius), model.name);
+      assert.ok(race.colliders.every((p) => Math.hypot(p.x - center.x, p.z - center.z) > p.r + radius), model.name);
+    }
   }
 });
 
