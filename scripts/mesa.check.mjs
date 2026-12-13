@@ -34,7 +34,8 @@ globalThis.requestAnimationFrame = queueMicrotask;
 
 const { buildWorld, MAPS } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
-const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions } = await import('../src/scenery.ts');
+const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions, sceneryExists } = await import('../src/scenery.ts');
+const { LAST_TRAIN_ID, RAIL_Z, onRailBridge, passTerrainHeight } = await import('../src/lastTrain.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
@@ -167,8 +168,8 @@ test('Interlagos paints gravel aprons and outer kerbs beneath the full road', as
   assert.ok(operations.findLastIndex(runoff) < shoulder);
 });
 
-test('scenery is bounded and its solid footprints clear the racing line on all five tracks', async () => {
-  for (const { id } of MAPS) {
+test('shared biome scenery is bounded and its solid footprints clear the racing line', async () => {
+  for (const { id } of MAPS.filter(({ id }) => sceneryExists(id))) {
     const race = await buildWorld(new Scene(), id);
     const scenery = race.group.getObjectByName('scenery');
     const { r, h } = sceneryDimensions[id];
@@ -204,6 +205,37 @@ test('scenery is bounded and its solid footprints clear the racing line on all f
     race.update();
     assert.equal(life.visible, false, id);
   }
+});
+
+test('Last Train Pass climbs to the switchbacks and takes the road over a moving train', async () => {
+  const race = await buildWorld(new Scene(), LAST_TRAIN_ID);
+  const heightAt = (x, z) => race.groundAt(x, z, 0);
+  const high = Math.max(...race.track.map(({ x, z }) => heightAt(x, z)));
+  assert.ok(high - heightAt(race.start.x, race.start.z) > 12);
+  const crossing = race.track.filter(({ x, z }) => onRailBridge(x, z));
+  assert.ok(crossing.length > 10);
+  const center = crossing.reduce((a, b) => Math.abs(a.z - RAIL_Z) < Math.abs(b.z - RAIL_Z) ? a : b);
+  assert.ok(heightAt(center.x, center.z) - passTerrainHeight(center.x, center.z) > 5);
+  assert.ok(race.roadAt(center.x, center.z));
+  assert.ok(Math.abs(race.deckSurfaceAt(center.x, center.z) - heightAt(center.x, center.z)) < 0.03);
+  assert.ok(race.bridgeColliders.every(({ x, z }) => !race.roadAt(x, z)));
+  assert.equal(race.group.getObjectsByProperty('name', 'last-train-chevron').length, 16);
+
+  const train = race.group.getObjectByName('last-train-locomotive');
+  const startingX = train.position.x;
+  race.update(race.start, 12);
+  assert.ok(train.position.x > startingX + 50);
+  race.update(race.start, 26);
+  const waitingX = train.position.x;
+  race.update(race.start, 40);
+  assert.equal(train.position.x, waitingX, 'waits for a racer approaching the bridge');
+  race.update({ x: 87, z: -3 }, 40);
+  race.update(center, 43);
+  assert.equal(train.position.z, RAIL_Z);
+  assert.ok(train.position.y + 3 < heightAt(center.x, center.z), 'locomotive clears the bridge deck');
+  assert.ok(train.position.x > center.x && train.position.x - 22 < center.x, 'coaches pass beneath the road');
+  race.update(race.start, 0);
+  assert.equal(train.position.x, startingX, 'starts another race for the next lap');
 });
 
 test('ambient scenery drifts without adding colliders', () => {

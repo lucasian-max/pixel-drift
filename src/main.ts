@@ -6,6 +6,7 @@ if (location.protocol === 'http:' && location.hostname !== 'localhost' && locati
 }
 
 import { buildWorld, MAPS } from './world';
+import { LAST_TRAIN_ID } from './lastTrain';
 import { createWormAimRing } from './wormFx';
 import { Music, trackForMap } from './music';
 import { Car } from './car';
@@ -369,6 +370,7 @@ async function boot() {
 
   const wantedMap = params.get('map');
   const mapId = MAPS.some((m) => m.id === wantedMap) ? wantedMap! : 'coast';
+  const railPass = mapId === LAST_TRAIN_ID;
   const sessionReady = account.refresh(mapId);   // session + this map's leaderboard
   const world = await buildWorld(scene, mapId);
   gamePix?.loading(75);
@@ -398,12 +400,17 @@ async function boot() {
   const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const aimNdc = new THREE.Vector2();
   const aimPoint = new THREE.Vector3();
+  const aimSurfaces = railPass
+    ? ['terrain-surface', 'last-train-bridge-deck'].flatMap(name => world.group.getObjectByName(name) ?? [])
+    : [];
   const aimAt = (cx: number, cy: number) => {
     const r = gameCanvas.getBoundingClientRect();
     if (!r.width || !r.height) return;
     aimNdc.set(((cx - r.left) / r.width) * 2 - 1, -(((cy - r.top) / r.height) * 2 - 1));
     aimRay.setFromCamera(aimNdc, camera);
-    aimRay.ray.intersectPlane(aimPlane, aimPoint);
+    const hit = aimSurfaces.length ? aimRay.intersectObjects(aimSurfaces, false)[0] : undefined;
+    if (hit) aimPoint.copy(hit.point);
+    else aimRay.ray.intersectPlane(aimPlane, aimPoint);
   };
   /** the aimed point, clamped to the power's blink radius around the car */
   const clampedAim = () => {
@@ -462,7 +469,8 @@ async function boot() {
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 600);
   const PITCH = THREE.MathUtils.degToRad(50);
   const CAM_DIST = 140;
-  let viewHeight = params.has('overview') ? 96 : 14;
+  const roadViewHeight = railPass ? 25 : 14;
+  let viewHeight = overview ? 96 : roadViewHeight;
   let viewTween: { from: number; to: number; t: number } | null = null;
   const tweenView = (to: number) => { viewTween = { from: viewHeight, to, t: 0 }; };
   let speedZoom = 1;
@@ -769,7 +777,9 @@ async function boot() {
   /* honest lap floors: track metres (server/track-data.json) at the validator's
      top speed of 72 u/s, minus the same 0.85 mercy as the circuit gate. Any
      stored best below them predates the gate and is ignored on load */
-  const LAP_FLOOR: Record<string, number> = { coast: 5070, alpine: 5000, sakura: 5490, mesa: 4740, interlagos: 11650 };
+  const LAP_FLOOR: Record<string, number> = {
+    coast: 5070, alpine: 5000, sakura: 5490, mesa: 4740, interlagos: 11650, [LAST_TRAIN_ID]: 9050,
+  };
   const localBest = (map: string) => {
     try {
       return readLocalBest(localStorage, map, clientLayouts[map], LAP_FLOOR[map] ?? 0);
@@ -896,7 +906,7 @@ async function boot() {
       focus.set(car.x, 0, car.z);
       camYaw = car.heading;   // leave the studio angle: back to behind the car
       acc = 0;
-      tweenView(14);
+      tweenView(roadViewHeight);
       layout();
     }
   };
@@ -1255,7 +1265,7 @@ async function boot() {
     car.reset(world);
     if (roomParam) {
       const p = gridPoint(world.start, mySlot);
-      car.place(p.x, p.z, world.start.heading);
+      car.place(p.x, p.z, world.start.heading, railPass ? world.groundAt?.(p.x, p.z, world.start.heading) : 0);
     }
     finished = false;
     countdownUntil = 0;
@@ -1369,7 +1379,7 @@ async function boot() {
     /* leaving the map is silence: the song went with the race, so it stops
        here and does not come back until the next one begins */
     music.stop();
-    tweenView(overview ? 96 : 14);
+    tweenView(overview ? 96 : roadViewHeight);
     void account.refresh(mapId);        // fresh board, like boot
   };
 
@@ -1671,7 +1681,8 @@ async function boot() {
       x: car.x, z: car.z, heading: car.heading, speed: car.speed, u, lap: laps,
       variant: car.variant, groundY: car.groundY,
     });
-    world.update(running && !overview && !garage ? car : undefined);
+    world.update(running && !overview && !garage ? car : undefined,
+      railPass ? (running ? lapTime : (now % 52) + 9) : undefined);
 
     if (!input.paused && !devFrozen) {
       // Break the tyre ribbon while aiming, including placements shorter than 4m.
@@ -1691,7 +1702,7 @@ async function boot() {
     focus.lerp(desired, 1 - Math.exp(-dt * 7));
     const cx = Math.sin(camYaw) * Math.cos(PITCH) * CAM_DIST;
     const cz = Math.cos(camYaw) * Math.cos(PITCH) * CAM_DIST;
-    camera.position.set(focus.x + cx, Math.sin(PITCH) * CAM_DIST, focus.z + cz);
+    camera.position.set(focus.x + cx, Math.sin(PITCH) * CAM_DIST + (railPass && !overview && !garage ? focus.y : 0), focus.z + cz);
     camera.lookAt(focus.x, focus.y, focus.z);
 
     shadowDummy.position.set(car.x + 0.1, car.groundY + 0.016, car.z + 0.12);

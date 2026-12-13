@@ -34,6 +34,7 @@ const MAP_ACCENTS: Record<string, string> = {
   sakura: '#d4547e',      // Sakura Circuit: petal pink, the blossom tint given weight
   mesa: '#d0803a',        // Mirage Mesa: baked dust between the terracotta kerbs and the sand sky
   interlagos: '#2f9e55',  // Interlagos: the flag green its kerbs and boards fly
+  'last-train': '#d59158',
 };
 const mapAccent = (id: string | undefined) => (id && MAP_ACCENTS[id]) || ACCENT;
 export { mapAccent };
