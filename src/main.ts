@@ -468,9 +468,9 @@ async function boot() {
   const ghost = new GhostReplay(scene);
   const shadowDummy = new THREE.Object3D();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 600);
-  const PITCH = THREE.MathUtils.degToRad(50);
+  const PITCH = THREE.MathUtils.degToRad(railPass ? 39 : 50);
   const CAM_DIST = 140;
-  const roadViewHeight = railPass ? 25 : 14;
+  const roadViewHeight = railPass ? 30 : 14;
   let viewHeight = overview ? 96 : roadViewHeight;
   let viewTween: { from: number; to: number; t: number } | null = null;
   const tweenView = (to: number) => { viewTween = { from: viewHeight, to, t: 0 }; };
@@ -1695,9 +1695,12 @@ async function boot() {
     speedZoom += (wantZoom - speedZoom) * (1 - Math.exp(-dt * 2.5));
     layout();
 
+    const cameraGround = railPass
+      ? renderedGroundAt(world, car, car.x + car.vx * 0.3, car.z + car.vz * 0.3)
+      : car.groundY;
     desired.set(
       overview ? 0 : car.x + car.vx * 0.3,
-      overview ? 0 : car.groundY * 0.7,
+      overview ? 0 : cameraGround * (railPass ? 1 : 0.7),
       overview ? 0 : car.z + car.vz * 0.3,
     );
     focus.lerp(desired, 1 - Math.exp(-dt * 7));
@@ -1732,6 +1735,7 @@ async function boot() {
     ui.draw({
       car, lapTime: started ? lapTime : 0, bestTime, started: running,
       paused: input.paused, laps: net.connected ? net.myLap : laps,
+      altitude: railPass ? Math.round(car.groundY) : undefined,
       room: roomParam || undefined, racers: net.count, roomCap: net.cap,
       roomPeers: roomParam && !running ? net.peerNames() : undefined,
       roomError: roomParam && !isRoomCode(roomParam) ? 'INVALID ROOM CODE' : net.full ? 'ROOM IS FULL'
@@ -1830,7 +1834,7 @@ async function boot() {
     garageBandTop = ui.garageBandTop;
     /* off the map the car is silent too: no idle murmur under the title, the
        same silent treatment a pause gets */
-    sound.update(car, controls.throttle, input.paused || devFrozen || !running);
+    sound.update(car, controls.throttle, input.paused || devFrozen || !running, world.trainSound);
   };
   if (gamePix) {
     await gamePix.loaded();

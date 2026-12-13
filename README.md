@@ -58,7 +58,7 @@ cool idea that I wanted to pursue.
 | ![coast](docs/coast.png) | ![ice](docs/alpine.png) |
 | **Sakura Circuit** - a Japanese-themed figure-eight with sakura trees, torii and an overpass | **Mirage Mesa** - a curvy and technical desert themed map |
 | ![sakura](docs/sakura.png) | ![mesa](docs/mesa.png) |
-| **Interlagos** - a São Paulo style circuit | **Last Train Pass** - illuminated mountain switchbacks and a railway overpass |
+| **Interlagos** - a São Paulo style circuit | **Last Train Pass** - climb from Lantern Valley to the snow line, then cross over the night train on the final bend |
 | ![interlagos](docs/interlagos.png) | ![Racing above the train on Last Train Pass](docs/screenshots/last-train-pass/overpass.png) |
 
 

@@ -4,6 +4,7 @@ import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef }
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
 import { buildLastTrainScenery, LAST_TRAIN_ID, lastTrainMap, paintPassGround, passDeckHeight, passDriveHeight, passTerrainHeight } from './lastTrain';
+import type { RailSound } from './passRail';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
 
 /* All five are set from the active map in buildWorld. A map may widen its
@@ -39,6 +40,7 @@ export interface World {
   track: { x: number; z: number }[];
   groundAt?: (x: number, z: number, heading: number, trackIdx?: number) => number;
   deckSurfaceAt?: (x: number, z: number) => number | undefined;
+  trainSound?: RailSound;
   bridgeColliders?: Collider[];
 }
 
@@ -3603,6 +3605,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     track,
     groundAt,
     deckSurfaceAt: railPass ? passDeckHeight : undefined,
+    trainSound: railway?.sound,
     bridgeColliders: railway?.colliders ?? (bridge ? bridgeColliders : undefined),
     update(racer, lapSeconds) {
       if (lapSeconds !== undefined) railway?.update(lapSeconds, racer);

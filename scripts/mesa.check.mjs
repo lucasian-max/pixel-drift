@@ -37,6 +37,7 @@ const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
 const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions, sceneryExists } = await import('../src/scenery.ts');
 const { LAST_TRAIN_ID, RAIL_Z, onRailBridge, passTerrainHeight } = await import('../src/lastTrain.ts');
 const { createWormAimRing } = await import('../src/wormFx.ts');
+const { trainMix } = await import('../src/trainAudio.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
@@ -226,41 +227,67 @@ test('Last Train Pass climbs to the switchbacks and takes the road over a moving
   }
 
   const train = race.group.getObjectByName('last-train-locomotive');
-  const startingX = train.position.x;
-  race.update(race.start, 12);
-  assert.ok(train.position.x > startingX + 50);
-  race.update(race.start, 26);
-  const waitingX = train.position.x;
-  race.update(race.start, 40);
-  assert.equal(train.position.x, waitingX, 'waits for a racer approaching the bridge');
-  race.update({ x: 87, z: -3 }, 40);
-  race.update(center, 43);
-  assert.equal(train.position.z, RAIL_Z);
-  assert.ok(train.position.y + 3 < heightAt(center.x, center.z), 'locomotive clears the bridge deck');
-  assert.ok(train.position.x > center.x && train.position.x - 22 < center.x, 'coaches pass beneath the road');
   const headlight = race.group.getObjectByName('last-train-headlight');
-  assert.ok(headlight.visible && headlight.position.x > train.position.x + 3.3);
-  for (const speed of [18, 32]) {
-    const approach = { x: 72, z: 31, speed };
-    race.update(race.start, 0);
-    race.update(approach, 24);
-    race.update(center, 24 + (approach.z - center.z) * 1.055 / speed);
-    const tail = race.group.getObjectByName('last-train-coach-4');
-    assert.ok(tail.visible && tail.position.x < center.x && train.position.x > center.x,
-      'the train spans the crossing at different approach speeds');
+  const tail = race.group.getObjectByName('last-train-coach-4');
+  const zones = [[-69, -79], [19, -37], [-64, -6], [37, 45], [87, -56]];
+  const nearest = ([x, z]) => race.track.reduce((a, p) =>
+    Math.hypot(p.x - x, p.z - z) < Math.hypot(a.x - x, a.z - z) ? p : a);
+  const elevations = zones.map(near => {
+    const p = nearest(near);
+    return heightAt(p.x, p.z);
+  });
+  for (let i = 1; i < 4; i++) assert.ok(elevations[i] - elevations[i - 1] > 9);
+  assert.ok(elevations[3] - heightAt(race.start.x, race.start.z) > 45);
+  assert.ok(elevations[3] - elevations[4] > 30);
+  assert.equal(race.group.getObjectsByProperty('name', 'last-train-tunnel').length, 2);
+  assert.ok(race.group.getObjectByName('last-train-terraces').children.length);
+
+  for (const braking of [false, true]) {
+    const start = race.track.indexOf(nearest([race.start.x, race.start.z]));
+    const end = race.track.indexOf(center);
+    const n = race.track.length - 1;
+    let time = 0, before = race.track[start], crossed = false, samples = 0, movingNearby = 0;
+    const previous = new Vector3();
+    for (let tick = 0; tick < n; tick++) {
+      const i = (start + tick) % n, p = race.track[i];
+      const speed = braking && p.x > 70 && p.z < -2 && p.z > -60 ? 6 : 32;
+      time += Math.hypot(p.x - before.x, p.z - before.z) / speed;
+      race.update({ ...p, speed, trackIndex: i }, time);
+      if (tick > 0) {
+        samples++;
+        if (train.position.distanceTo(previous) > 0.01 && Math.hypot(train.position.x - p.x, train.position.z - p.z) < 31) movingNearby++;
+      }
+      if (i === end) {
+        assert.ok(Math.abs(train.position.z - RAIL_Z) < 0.5);
+        assert.ok(train.position.y + 3 < heightAt(center.x, center.z), 'locomotive clears the bridge deck');
+        assert.ok(train.position.x < center.x && tail.position.x > center.x,
+          `the train spans the crossing${braking ? ' after braking to 6 m/s' : ' at race speed'}`);
+        assert.ok(race.trainSound.underBridge);
+        crossed = true;
+        break;
+      }
+      previous.copy(train.position);
+      before = p;
+    }
+    assert.ok(crossed);
+    assert.ok(movingNearby / samples > 0.8, 'the locomotive moves beside the racer for most of the climb');
+    assert.ok(race.trainSound.horn >= 3);
   }
   race.update(race.start, 0);
-  race.update({ x: 72, z: 31, speed: 32 }, 24);
-  race.update({ x: 86, z: -4, speed: 6 }, 26);
-  const beforeBraking = train.position.x;
-  race.update({ x: 88, z: -43, speed: 6 }, 33);
-  race.update(center, 35);
-  const tail = race.group.getObjectByName('last-train-coach-4');
-  assert.ok(train.position.x > beforeBraking, 'the train continues moving while the racer brakes');
-  assert.ok(tail.visible && tail.position.x < center.x && train.position.x > center.x,
-    'the train still spans the crossing after the racer brakes to 6 m/s');
-  race.update(race.start, 0);
-  assert.equal(train.position.x, startingX, 'starts another race for the next lap');
+  assert.ok(Math.hypot(train.position.x - race.start.x, train.position.z - race.start.z) < 25);
+  assert.ok(headlight.visible);
+});
+
+test('a train behind the tunnel mouth is muffled but audible from outside the race camera', () => {
+  const car = { x: 0, groundY: 8, z: 0, heading: 0, vx: 0, vz: 0 };
+  const train = { x: 70, y: 10, z: -20, vx: -17, vz: 0,
+    speed: 17, distance: 140, underBridge: false, inTunnel: true, horn: 1 };
+  const hidden = trainMix(train, car);
+  const outside = trainMix({ ...train, inTunnel: false }, car);
+  assert.ok(hidden.gain > 0.06 && hidden.gain < outside.gain);
+  assert.ok(hidden.cutoff < outside.cutoff && hidden.doppler > 1 && hidden.pan > 0);
+  assert.ok(trainMix({ ...train, vx: 17 }, car).doppler < 1);
+  assert.equal(trainMix({ ...train, x: 150 }, car).gain, 0);
 });
 
 test('Tunnel aim uses the hit height and samples the surface at the radius limit', () => {
