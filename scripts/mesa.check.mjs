@@ -191,6 +191,15 @@ test('Breaker Yard paints its work zones over the asphalt and animates the dock 
   const sparks = dock.group.getObjectByName('breaker-welding-sparks').geometry.attributes.position;
   const firstSpark = sparks.getX(0);
   const firstLoadX = load.position.x, firstCarrierZ = carrier.position.z;
+  const yard = race.group.getObjectByName('breaker-yard');
+  race.group.updateMatrixWorld(true);
+  for (const dx of [-6, 6]) for (const dz of [-2.2, 2.2]) {
+    const x = firstLoadX + dx, z = load.position.z + dz;
+    const ray = new Raycaster(new Vector3(x, 0.4, z + 1.4), new Vector3(0, 0, -1), 0, 1.5);
+    assert.ok(ray.intersectObject(yard, true).length > 0, `visible crane foot at ${x}, ${z}`);
+    assert.ok(race.colliders.some((c) => Math.hypot(x - c.x, z - c.z) < c.r),
+      `crane foot is solid at ${x}, ${z}`);
+  }
   dock.update(0.37);
   assert.notEqual(load.position.x, firstLoadX);
   assert.notEqual(hook.rotation.z, 0);

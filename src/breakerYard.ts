@@ -10,6 +10,7 @@ const shipX = 57;
 const cargo = [0xb0523d, 0x428880, 0xd09b49, 0x465c80, 0x9b6148];
 const reefer = cargo.length;
 const railGate: Point = { x: -63.7, z: -5.7 };
+const weaveCrane = { x: -13, z: -58.5, span: 12, top: 10.8 };
 const workLights = [[-70, -6, 9, 5], [-15, -44, 10, 5], [60, -32, 9, 5],
   [81, 10, 7, 10], [73, 34, 9, 7], [16, 54, 11, 5]];
 const stacks: [number, number, number, number, number][] = [
@@ -475,7 +476,7 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   crane(55, 18, 30, 16);
   crane(-22, -69, 33, 12.8);
   crane(27, -73, 29, 11.5);
-  crane(-15, -54, 12, 10.8);
+  crane(weaveCrane.x, weaveCrane.z, weaveCrane.span, weaveCrane.top);
 
   const floodlight = (x: number, z: number, yaw: number) => {
     if (!reserve(x, z, 1.15, 1.15)) return;
@@ -769,7 +770,7 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
     save(color, parts);
     actorParts.set(parent, parts);
   };
-  const load = actor('breaker-swing-load', -15, 9.8, -54);
+  const load = actor('breaker-swing-load', weaveCrane.x, weaveCrane.top - 1, weaveCrane.z);
   for (const u of [-1.55, 1.55]) actorBox(load, 0.046, 3.35, 0.046, bolt, u, -1.69, 0);
   actorBox(load, 4.8, 0.21, 1.85, amber, 0, -3.36, 0);
   actorBox(load, 4.7, 1.66, 1.89, 0x3f7e86, 0, -4.3, 0);
@@ -842,7 +843,7 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   const arcs = particles('breaker-welding-arcs', welds.length, 10, 0xc1f8ff, 0.95, glow);
   const steam = particles('breaker-stack-steam', 14, 17, 0xb4c9c8, 0.23, glow);
   const update = (time: number) => {
-    load.position.x = -15 + Math.sin(time * 0.47) * 2.1;
+    load.position.x = weaveCrane.x + Math.sin(time * 0.47) * 2.1;
     load.rotation.z = Math.sin(time * 1.24) * 0.11;
     hook.rotation.z = Math.sin(time * 1.42) * 0.12;
     hook.rotation.x = Math.sin(time * 1.21) * 0.09;
