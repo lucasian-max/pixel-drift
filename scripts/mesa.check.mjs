@@ -35,7 +35,7 @@ globalThis.requestAnimationFrame = queueMicrotask;
 
 const { buildWorld, MAPS } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
-const { breakerDockCamera, buildBreakerYard } = await import('../src/breakerYard.ts');
+const { breakerDockCamera, breakerDockOffset, buildBreakerYard } = await import('../src/breakerYard.ts');
 const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions } = await import('../src/scenery.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
@@ -294,8 +294,9 @@ test('Breaker Yard frames both the hull and the road ahead along the ship slide'
     const p = track[i], ahead = track[i + 20], next = track[i + 2];
     const yaw = Math.atan2(p.x - next.x, p.z - next.z);
     const pitch = 50 * Math.PI / 180;
-    const { zoom, offset } = breakerDockCamera(i, p, yaw);
+    const { zoom, offset: dockOffset } = breakerDockCamera(i, p, yaw);
     const h = 14 * (1.34 + zoom) / 2, w = h * 16 / 9;
+    const offset = breakerDockOffset(dockOffset, w);
     const camera = new OrthographicCamera(-w, w, h, -h, 0.1, 600);
     const focus = new Vector3(
       p.x - 6.9 * Math.sin(yaw) + offset * Math.cos(yaw), 0,
@@ -316,6 +317,18 @@ test('Breaker Yard frames both the hull and the road ahead along the ship slide'
       if (hit?.object.parent === hull) hits++;
     }
     assert.ok(hits >= 9, `only ${hits}% of hull samples visible at ${i}`);
+
+    const phoneWidth = h * 390 / 844;
+    const phoneOffset = breakerDockOffset(dockOffset, phoneWidth);
+    const shift = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(phoneOffset - offset);
+    camera.left = -phoneWidth;
+    camera.right = phoneWidth;
+    camera.position.add(shift);
+    camera.lookAt(focus.add(shift));
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    const car = new Vector3(p.x, 0, p.z).project(camera);
+    assert.ok(Math.abs(car.x) <= 0.5, `portrait chase puts the car near or beyond the edge at ${i}`);
   }
 });
 

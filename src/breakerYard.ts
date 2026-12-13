@@ -26,6 +26,11 @@ export function breakerDockCamera(index: number, car: Point, yaw: number) {
     offset: THREE.MathUtils.clamp(side * 0.52, -10, 10) * blend,
   };
 }
+
+export function breakerDockOffset(offset: number, halfWidth: number) {
+  const limit = halfWidth * 0.45;
+  return THREE.MathUtils.clamp(offset, -limit, limit);
+}
 const stacks: [number, number, number, number, number][] = [
   [-72, -33, 2, 0, 1], [-53, -58, 2, 1, 0], [-38, -63, 3, 0, 0],
   [-25, -60, 2, 2, 0], [-9, -56, 3, 3, 0], [4, -66, 2, 0, 0],
