@@ -1324,7 +1324,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
 
   if (map.id === 'interlagos') {
     const path = (points: number[][], color: string, width: number) =>
-      strokePath(g, points.map(([x, z]) => ({ x: (x + HALF_G) * PPU, z: (z + HALF_G) * PPU })), color, width * PPU, false);
+      strokePath(g, points.map(([x, z]) => ({ x, z })), color, width * PPU, false);
     path([[33, 90], [35, 96], [39, 101], [42, 108], [37, 114], [31, 117], [23, 121]], '#9e7651', 4.6);
     path([[35, 96], [43, 95], [48, 98], [50, 106], [47, 115], [40, 117]], '#97694c', 10.2);
     path([[33, 90], [35, 96], [39, 101], [42, 108], [37, 114], [31, 117], [23, 121]], '#b3a28a', 1.75);

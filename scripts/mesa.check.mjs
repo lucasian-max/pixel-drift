@@ -13,12 +13,16 @@ registerHooks({
 // Keep the real scene, collision generation and physics; stub only texture I/O.
 const noop = () => {};
 let paintOrder;
+let path;
 const paint = new Proxy({
   createRadialGradient: () => ({ addColorStop: noop }),
   createLinearGradient: () => ({ addColorStop: noop }),
   measureText: () => ({ width: 0 }),
   fill() { paintOrder?.push({ color: this.fillStyle }); },
-  stroke() { paintOrder?.push({ color: this.strokeStyle, width: this.lineWidth }); },
+  beginPath() { if (paintOrder) path = []; },
+  moveTo(x, y) { if (paintOrder) path.push([x, y]); },
+  lineTo(x, y) { if (paintOrder) path.push([x, y]); },
+  stroke() { paintOrder?.push({ color: this.strokeStyle, width: this.lineWidth, points: path }); },
 }, {
   get: (target, key) => target[key] ?? noop,
 });
@@ -151,8 +155,9 @@ test('Mirage Mesa completes an on-road lap with production car physics and no im
 test('Interlagos paints gravel aprons and outer kerbs beneath the full road', async () => {
   const operations = [];
   paintOrder = operations;
+  let race;
   try {
-    await buildWorld(new Scene(), 'interlagos');
+    race = await buildWorld(new Scene(), 'interlagos');
   } finally {
     paintOrder = undefined;
   }
@@ -160,6 +165,15 @@ test('Interlagos paints gravel aprons and outer kerbs beneath the full road', as
   const shoulder = operations.findIndex(({ color }) => color === palette.shoulder);
   const asphalt = operations.findIndex(({ color }) => color === palette.asphalt);
   assert.ok(asphalt > shoulder && shoulder > 0);
+  const terrain = race.group.getObjectByName('terrain-surface');
+  const { width } = terrain.material.map.image;
+  const span = terrain.geometry.parameters.width;
+  for (const color of ['#9e7651', '#97694c', '#b3a28a', '#c2a07c']) {
+    const { points } = operations.slice(0, shoulder).find((op) => op.color === color);
+    assert.ok(points.length >= 2 && points.every(([x, z]) =>
+      x / width * span - span / 2 >= 23 && x / width * span - span / 2 <= 51
+      && z / width * span - span / 2 >= 89 && z / width * span - span / 2 <= 122), color);
+  }
   const outerKerbWidth = operations.find(({ color }) => color === '#efe9d8')?.width;
   assert.ok(outerKerbWidth > 0);
   const runoff = ({ color, width }) => color === '#b9ae8e' || color === '#efe9d8'
