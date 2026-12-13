@@ -5,6 +5,7 @@ import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosit
 import { layoutId } from './layout-id.mjs';
 import { buildCoastQuirks, paintCoastGround } from './coast-quirks';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
+import { animateWater, SHORE_ROTATION, SWASH_WIDTH, waterRadii } from './water';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -728,7 +729,8 @@ function dotted(ctx: CanvasRenderingContext2D, pts: P2[], color: string, width: 
   ctx.restore();
 }
 
-function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean): HTMLCanvasElement {
+function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean,
+  waterMask: CanvasRenderingContext2D | undefined): HTMLCanvasElement {
   const cv = document.createElement('canvas');
   cv.width = cv.height = PX;
   const g = cv.getContext('2d')!;
@@ -851,7 +853,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
      runs by the water a sandy shoulder carries the beach right up to the verge. */
   if (map.marsh) {
     const water = [map.lake, ...(map.lakes ?? [])].filter((l) => !!l) as NonNullable<MapDef['lake']>[];
-    const ca = Math.cos(0.35), sa = Math.sin(0.35);
+    const ca = Math.cos(SHORE_ROTATION), sa = Math.sin(SHORE_ROTATION);
     const inWater = (x: number, z: number, pad = 0) => water.some((l) => {
       const dx = x - l.x, dz = z - l.z;
       const u = dx * ca + dz * sa, v = -dx * sa + dz * ca;
@@ -861,12 +863,12 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       track.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r);
     const C = 3;   // one art pixel, in texture pixels
     const snap = (v: number) => Math.floor(v / C) * C;
-    const disc = (wx: number, wz: number, r: number, color: string) => {
+    const disc = (wx: number, wz: number, r: number, color: string, ctx = g) => {
       const cx = (wx + HALF_G) * PPU, cy = (wz + HALF_G) * PPU, rp = r * PPU;
-      g.fillStyle = color;
+      ctx.fillStyle = color;
       for (let y = snap(cy - rp); y <= cy + rp; y += C) {
         for (let x = snap(cx - rp); x <= cx + rp; x += C) {
-          if ((x + C / 2 - cx) ** 2 + (y + C / 2 - cy) ** 2 <= rp * rp) g.fillRect(x, y, C, C);
+          if ((x + C / 2 - cx) ** 2 + (y + C / 2 - cy) ** 2 <= rp * rp) ctx.fillRect(x, y, C, C);
         }
       }
     };
@@ -926,6 +928,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       const width = (i: number) => w * (1 - (i / Math.max(1, path.length)) * 0.55);
       path.forEach((p, i) => disc(p.x, p.z, width(i) + 0.5, '#6f6a4c'));
       path.forEach((p, i) => disc(p.x, p.z, width(i), map.palette.water));
+      if (waterMask) path.forEach((p, i) => disc(p.x, p.z, width(i), '#000', waterMask));
       path.forEach((p, i) => {
         if (i % 3) return;
         disc(p.x, p.z, width(i) * 0.35, '#4f8fa0');
@@ -1044,13 +1047,21 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
   for (const lake of [map.lake, ...(map.lakes ?? [])]) {
     if (!lake) continue;
     const lx = (lake.x + HALF_G) * PPU, ly = (lake.z + HALF_G) * PPU;
+    const [rx, rz] = waterRadii(lake);
+    if (waterMask) {
+      const swash = map.id === 'coast' ? SWASH_WIDTH : 0;
+      waterMask.fillStyle = '#fff';
+      waterMask.beginPath();
+      waterMask.ellipse(lx, ly, (rx + swash) * PPU, (rz + swash) * PPU, SHORE_ROTATION, 0, Math.PI * 2);
+      waterMask.fill();
+    }
     g.fillStyle = map.palette.sand;
     g.beginPath();
     g.ellipse(lx, ly, lake.rx * PPU, lake.rz * PPU, 0.35, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = map.palette.water;
     g.beginPath();
-    g.ellipse(lx, ly, (lake.rx - 2) * PPU, (lake.rz - 1.8) * PPU, 0.35, 0, Math.PI * 2);
+    g.ellipse(lx, ly, rx * PPU, rz * PPU, SHORE_ROTATION, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = map.palette.waterLt;
     g.beginPath();
@@ -1080,11 +1091,13 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       g.ellipse(lx, ly, (lake.rx - 2) * 0.58 * PPU, (lake.rz - 1.8) * 0.58 * PPU, 0.35, 0, Math.PI * 2);
       g.fill();
       g.restore();
-      g.strokeStyle = 'rgba(226,246,244,0.42)';
-      g.lineWidth = 1.6;
-      g.beginPath();
-      g.ellipse(lx, ly, (lake.rx - 2) * PPU, (lake.rz - 1.8) * PPU, 0.35, 0, Math.PI * 2);
-      g.stroke();
+      if (map.id !== 'coast') {
+        g.strokeStyle = 'rgba(226,246,244,0.42)';
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.ellipse(lx, ly, rx * PPU, rz * PPU, SHORE_ROTATION, 0, Math.PI * 2);
+        g.stroke();
+      }
       for (let i = 0; i < 170; i++) {
         const t = rnd() * Math.PI * 2;
         const p = at(Math.cos(t) * (lake.rx - 2) * (0.94 + rnd() * 0.05),
@@ -1099,36 +1112,6 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
         g.fillStyle = rnd() > 0.5 ? 'rgba(246,234,200,0.5)' : 'rgba(150,128,92,0.4)';
         g.fillRect(p.x | 0, p.y | 0, 1, 1);
       }
-    }
-
-    /* The quay's surf: where the pylon wall stands the waterline carries a
-       broad cream band inside it — surf breaking on a working shore — and only
-       along the arc the circuit runs beside. */
-    if (map.pylonWall) {
-      const ca2 = Math.cos(0.35), sa2 = Math.sin(0.35);
-      const nearRoad = (x: number, z: number, r: number) =>
-        track.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r);
-      const surf = (f: number, w: number, color: string) => {
-        g.strokeStyle = color;
-        g.lineWidth = w;
-        g.beginPath();
-        let pen = false;
-        for (let s = 0; s <= 64; s++) {
-          const t = (s / 64) * Math.PI * 2;
-          const wx = lake.x + Math.cos(t) * (lake.rx - 2) * f * ca2
-            - Math.sin(t) * (lake.rz - 1.8) * f * sa2;
-          const wz = lake.z + Math.cos(t) * (lake.rx - 2) * f * sa2
-            + Math.sin(t) * (lake.rz - 1.8) * f * ca2;
-          if (!nearRoad(wx, wz, ROAD_HALF + 17)) { pen = false; continue; }
-          const px = (wx + HALF_G) * PPU, py = (wz + HALF_G) * PPU;
-          pen ? g.lineTo(px, py) : g.moveTo(px, py);
-          pen = true;
-        }
-        g.stroke();
-      };
-      surf(0.965, 3.6, 'rgba(238,247,243,0.30)');
-      surf(0.925, 2.2, 'rgba(244,250,246,0.34)');
-      surf(0.885, 1.6, 'rgba(226,246,244,0.30)');
     }
 
     /* Interlagos runs between its lakes, so the arcs the racing line can see
@@ -1394,6 +1377,11 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
   }
   strokePath(g, track, map.palette.shoulder, (ROAD_HALF * 2 + 1.6) * PPU);
   strokePath(g, track, map.palette.asphalt, ROAD_HALF * 2 * PPU);
+  if (waterMask) {
+    waterMask.globalCompositeOperation = 'destination-out';
+    strokePath(waterMask, track, '#fff', (ROAD_HALF * 2 + 1.6) * PPU);
+    waterMask.globalCompositeOperation = 'source-over';
+  }
 
   g.globalAlpha = 1;
   for (let i = 0; i < 24000; i++) {
@@ -1458,7 +1446,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
 
   if (map.coastQuirks) {
     const water = [map.lake, ...(map.lakes ?? [])].filter((l) => !!l) as NonNullable<MapDef['lake']>[];
-    paintCoastGround(g, track, water, ROAD_HALF, (x, z) => [(x + HALF_G) * PPU, (z + HALF_G) * PPU], PPU);
+    paintCoastGround(g, track, water, ROAD_HALF, (x, z) => [(x + HALF_G) * PPU, (z + HALF_G) * PPU], PPU, waterMask);
   }
 
   markRoad(track, (run, closed) =>
@@ -1798,11 +1786,18 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     return false;
   };
 
+  const lakes = [map.lake, ...(map.lakes ?? [])].filter(lake => lake !== undefined);
+  let waterMask: CanvasRenderingContext2D | undefined;
+  if (lakes.length && !map.snowGear) {
+    const mask = document.createElement('canvas');
+    mask.width = mask.height = PX;
+    waterMask = mask.getContext('2d')!;
+  }
   const canvas = paintGround(track, map, (i) => {
     const p = track[i];
     return !!bridge && onUpperBranch(i)
       && Math.abs((p.x - bridge.cx) * bridge.dirx + (p.z - bridge.cz) * bridge.dirz) < bridge.ramp;
-  });
+  }, waterMask);
   const groundTex = new THREE.CanvasTexture(canvas);
   groundTex.magFilter = THREE.NearestFilter;
   groundTex.minFilter = THREE.NearestFilter;
@@ -1814,10 +1809,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const pos = groundGeo.attributes.position;
     for (let i = 0; i < pos.count; i++) pos.setZ(i, terrainHeight(pos.getX(i), -pos.getY(i)));
   }
-  const ground = new THREE.Mesh(
-    groundGeo,
-    new THREE.MeshBasicMaterial({ map: groundTex, toneMapped: false }),
-  );
+  const groundMat = new THREE.MeshBasicMaterial({ map: groundTex, toneMapped: false });
+  const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.name = 'terrain-surface';
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = 0;
@@ -2389,9 +2382,12 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
 
   const coastQuirks = map.coastQuirks ? buildCoastQuirks({
     group, track, roadHalf: ROAD_HALF, half: HALF,
-    water: [map.lake, ...(map.lakes ?? [])].filter((l) => !!l) as NonNullable<MapDef['lake']>[],
+    water: lakes,
     cum, indexAt, nearestIndex, nearbyRoad, colliders, taken, shadows, addBox,
   }) : undefined;
+  const updateWater = waterMask
+    ? animateWater(groundMat, waterMask.canvas, GX, lakes, map.id === 'coast', coastQuirks?.moorings ?? [])
+    : undefined;
 
   /* Cacti: a desert garden in three species, built from the same flat box and
      colour vocabulary as the buttes below rather than from a light. Every prop
@@ -3607,7 +3603,11 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     update(racer) {
       updateArch?.(racer);
       life?.update(racer);
-      coastQuirks?.update(performance.now() / 1000);
+      if (updateWater || coastQuirks) {
+        const now = performance.now() / 1000;
+        updateWater?.(now);
+        coastQuirks?.update(now);
+      }
       if (skidDirty) {
         skidTex.needsUpdate = true;
         skidDirty = false;

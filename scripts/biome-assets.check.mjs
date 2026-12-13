@@ -6,7 +6,30 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
+import { MeshBasicMaterial } from 'three';
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition } from '../src/trackside.ts';
+import { animateWater } from '../src/water.ts';
+
+test('water shader uses carved-out lake radii and actual mooring transforms', () => {
+  const material = new MeshBasicMaterial();
+  const mask = {};
+  const update = animateWater(material, mask, 216,
+    [{ x: 92, z: -22, rx: 20, rz: 54 }], true, [{ x: 74.2, z: -13.4, rotation: Math.PI / 2 }]);
+  const shader = { uniforms: {}, fragmentShader: '#include <map_fragment>' };
+  material.onBeforeCompile(shader);
+
+  assert.equal(shader.uniforms.waterMask.value.image, mask);
+  assert.deepEqual(shader.uniforms.waterShores.value[0].toArray(), [92, -22, 18, 52.2]);
+  const [x, z, sin, cos] = shader.uniforms.waterMoorings.value[0].toArray();
+  assert.deepEqual([x, z, sin], [74.2, -13.4, 1]);
+  assert.ok(Math.abs(cos) < 1e-10);
+  assert.match(shader.fragmentShader, /waterColor\(diffuseColor\.rgb, vMapUv\)/);
+
+  update(1.5);
+  assert.equal(shader.uniforms.waterPhase.value, Math.PI / 2);
+  update(7.5);
+  assert.equal(shader.uniforms.waterPhase.value, Math.PI / 2);
+});
 
 const pixels = (png) => {
   const chunks = [];

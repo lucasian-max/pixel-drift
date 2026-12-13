@@ -671,6 +671,7 @@ export function buildCoastQuirks(ctx: CoastQuirkContext) {
   statics.name = 'coast-quirks';
   const movers: { obj: THREE.Object3D; motion: Motion; phase: number; base: THREE.Euler; y: number }[] = [];
   const placed: string[] = [], skipped: string[] = [];
+  const moorings: { x: number; z: number; rotation: number }[] = [];
 
   const clearOf = (x: number, z: number, r: number) =>
     !colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + r + 0.15)
@@ -749,6 +750,7 @@ export function buildCoastQuirks(ctx: CoastQuirkContext) {
     holder.add(mesh);
     live.add(holder);
     movers.push({ obj: mesh, motion: { kind: 'bob', amp: 0.08, roll: 0.07, speed: 1.2 + rnd() * 0.5 }, phase: rnd() * 6.28, base: mesh.rotation.clone(), y: 0 });
+    moorings.push({ x: holder.position.x, z: holder.position.z, rotation: holder.rotation.y });
     placed.push(`boat ${boat.kind}`);
   }
 
@@ -756,7 +758,7 @@ export function buildCoastQuirks(ctx: CoastQuirkContext) {
   live.userData.coastQuirks = { placed, skipped };
 
   return {
-    placed, skipped,
+    placed, skipped, moorings,
     update(time: number) {
       for (const m of movers) {
         const t = time * (m.motion as { speed: number }).speed + m.phase;
@@ -781,7 +783,8 @@ export function buildCoastQuirks(ctx: CoastQuirkContext) {
    beach, a wrack line of weed at the tide mark, tyre tracks from the boat
    trailers and a concrete slipway down to the water. */
 export function paintCoastGround(g: CanvasRenderingContext2D, track: P2[], water: Water[],
-  roadHalf: number, toPx: (x: number, z: number) => [number, number], ppu: number) {
+  roadHalf: number, toPx: (x: number, z: number) => [number, number], ppu: number,
+  waterMask?: CanvasRenderingContext2D) {
   const rnd = seeded(902);
   const nearRoad = (x: number, z: number, r: number) =>
     track.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r);
@@ -853,6 +856,13 @@ export function paintCoastGround(g: CanvasRenderingContext2D, track: P2[], water
   // the slipway by the jetty: a concrete ramp with trailer tracks down to it
   const slip = { x: 68.5, z: 9 };
   const [sx, sy] = toPx(slip.x, slip.z);
+  if (waterMask) {
+    waterMask.save();
+    waterMask.translate(sx, sy);
+    waterMask.rotate(-0.1);
+    waterMask.clearRect(-1.5 * ppu, -1.4 * ppu, 9 * ppu, 2.8 * ppu);
+    waterMask.restore();
+  }
   g.save();
   g.translate(sx, sy);
   g.rotate(-0.1);
