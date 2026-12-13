@@ -1,4 +1,4 @@
-import { BoxGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, MathUtils, Matrix4, MeshBasicMaterial, Object3D, Vector3 } from 'three';
+import { BoxGeometry, Color, DynamicDrawUsage, EqualDepth, Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, MeshBasicMaterial, Object3D, Vector3 } from 'three';
 
 type Box = (g: Group, w: number, h: number, d: number, color: number, x: number, y: number, z: number) => Object3D;
 type Clear = (x: number, z: number, radius: number) => boolean;
@@ -10,12 +10,12 @@ const pink = [0xd66d9c, 0xf79fbb, 0xffcad8, 0xffe4e6];
 const green = [0x376447, 0x54885a, 0x86a770];
 
 export function createSakuraCanopy(root: Group, track: Point[], roadHalf: number) {
-  const parts: { parent: Group; part: Object3D; color: number }[] = [];
-  const box: Box = (parent, w, h, d, color, x, y, z) => {
+  const parts: { parent: Group; part: Object3D; color: number; gate: boolean }[] = [];
+  const addPart = (gate: boolean): Box => (parent, w, h, d, color, x, y, z) => {
     const part = new Object3D();
     part.position.set(x, y, z);
     part.scale.set(w, h, d);
-    parts.push({ parent, part, color });
+    parts.push({ parent, part, color, gate });
     return part;
   };
   const approach = [42, 70, 100, 126].map((i) => new Vector3(track[i].x, 0.55, track[i].z));
@@ -24,23 +24,22 @@ export function createSakuraCanopy(root: Group, track: Point[], roadHalf: number
     return { start, delta, lengthSquared: delta.lengthSq() };
   });
   const cutaway = { value: 0 };
-  const material = new MeshBasicMaterial({ toneMapped: false });
-  // Cut a corridor in view space, so it follows both the chase view and the
-  // road edges. Screen-door dithering keeps overlapping blossom layers from stacking opacity.
-  material.onBeforeCompile = (shader) => {
+  const sightline = { value: new Vector3() };
+  const colorMaterial = new MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false, depthFunc: EqualDepth });
+  const depthMaterial = new MeshBasicMaterial({ toneMapped: false, transparent: true, colorWrite: false });
+  const fade: MeshBasicMaterial['onBeforeCompile'] = (shader) => {
     Object.assign(shader.uniforms, {
-      sakuraCutaway: cutaway, sakuraApproach: { value: approach },
-      sakuraClearance: { value: roadHalf + 1.2 },
+      sakuraCutaway: cutaway, sakuraApproach: { value: approach }, sakuraSightline: sightline,
+      sakuraRoadHalf: { value: roadHalf },
     });
-    shader.vertexShader = 'varying vec2 sakuraViewPosition;\n' + shader.vertexShader.replace(
-      '#include <project_vertex>', '#include <project_vertex>\nsakuraViewPosition = mvPosition.xy;',
+    const varyings = 'varying vec2 sakuraViewPosition;\nvarying vec2 sakuraBox;\n';
+    shader.vertexShader = 'attribute vec2 sakuraFadeBox;\n' + varyings + shader.vertexShader.replace(
+      '#include <project_vertex>', '#include <project_vertex>\nsakuraViewPosition = mvPosition.xy;\nsakuraBox = sakuraFadeBox;',
     );
-    shader.fragmentShader = `
-      uniform float sakuraCutaway, sakuraClearance;
-      uniform vec3 sakuraApproach[4];
-      varying vec2 sakuraViewPosition;
-    ` + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
-      #include <clipping_planes_fragment>
+    shader.fragmentShader = varyings + `
+      uniform float sakuraCutaway, sakuraRoadHalf;
+      uniform vec3 sakuraApproach[4], sakuraSightline;
+    ` + shader.fragmentShader.replace('#include <alphatest_fragment>', `
       if (sakuraCutaway > 0.0) {
         vec2 a = (viewMatrix * vec4(sakuraApproach[0], 1.0)).xy;
         float distanceToRoad = 1000.0;
@@ -52,33 +51,52 @@ export function createSakuraCanopy(root: Group, track: Point[], roadHalf: number
           distanceToRoad = min(distanceToRoad, length(p - segment * t));
           a = b;
         }
-        float fade = sakuraCutaway * (1.0 - smoothstep(sakuraClearance, sakuraClearance + 1.6, distanceToRoad));
-        vec2 pixel = mod(floor(gl_FragCoord.xy), 4.0);
-        float threshold = (mod(pixel.x * 5.0 + pixel.y * 12.0, 16.0) + 0.5) / 16.0;
-        if (fade > threshold) discard;
+        vec2 fromCar = sakuraViewPosition - (viewMatrix * vec4(sakuraSightline, 1.0)).xy;
+        float carClear = smoothstep(2.05, 4.7, length(fromCar * vec2(1.0, 0.9)));
+        float shoulder = smoothstep(sakuraRoadHalf - 2.9, sakuraRoadHalf + 4.2, distanceToRoad + sakuraBox.y);
+        float canopy = mix(0.18, 1.0, shoulder);
+        float opacity = mix(canopy, 0.24, sakuraBox.x) * carClear;
+        diffuseColor.a *= mix(1.0, opacity, sakuraCutaway);
+        if (diffuseColor.a <= 0.0) discard;
       }
+      #include <alphatest_fragment>
     `);
   };
+  colorMaterial.onBeforeCompile = depthMaterial.onBeforeCompile = fade;
 
   return {
-    box,
+    box: addPart(false),
+    gateBox: addPart(true),
     finish() {
-      const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), material, parts.length);
+      const geometry = new BoxGeometry(1, 1, 1);
+      const fadeBoxes = new InstancedBufferAttribute(new Float32Array(parts.length * 2), 2);
+      geometry.setAttribute('sakuraFadeBox', fadeBoxes);
+      const mesh = new InstancedMesh(geometry, colorMaterial, parts.length);
       mesh.name = 'sakura-canopy';
       const matrix = new Matrix4(), color = new Color();
-      parts.forEach(({ parent, part, color: hex }, i) => {
+      parts.forEach(({ parent, part, color: hex, gate }, i) => {
         parent.updateWorldMatrix(true, false);
         part.updateMatrix();
         mesh.setMatrixAt(i, matrix.multiplyMatrices(parent.matrixWorld, part.matrix));
         mesh.setColorAt(i, color.setHex(hex));
+        fadeBoxes.setXY(i, Number(gate), 0.65 * Math.sin(matrix.elements[12] * 1.9 + matrix.elements[14] * 1.2));
       });
-      root.add(mesh);
+      // Blend only the nearest canopy surface, after petals and road decals,
+      // so the layers of blossoms do not build back up to full opacity.
+      const depth = new InstancedMesh(geometry, depthMaterial, parts.length);
+      depth.name = 'sakura-canopy-depth';
+      depth.instanceMatrix = mesh.instanceMatrix;
+      depth.instanceColor = mesh.instanceColor;
+      depth.renderOrder = 2;
+      mesh.renderOrder = 3;
+      root.add(depth, mesh);
     },
     update(racer?: Point) {
       if (!racer) {
         cutaway.value = 0;
         return;
       }
+      sightline.value.set(racer.x, 0.65, racer.z);
       let distance = Infinity;
       for (const { start, delta, lengthSquared } of segments) {
         const x = racer.x - start.x, z = racer.z - start.z;

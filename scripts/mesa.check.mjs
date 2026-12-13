@@ -192,13 +192,20 @@ test('scenery is bounded and its solid footprints clear the racing line on all f
       race.update();
       const canopy = race.group.getObjectByName('sakura-canopy');
       assert.ok(canopy.isInstancedMesh);
-      const shader = { uniforms: {}, vertexShader: '#include <project_vertex>', fragmentShader: '#include <clipping_planes_fragment>' };
+      const depth = race.group.getObjectByName('sakura-canopy-depth');
+      assert.equal(depth.instanceMatrix, canopy.instanceMatrix);
+      assert.ok(depth.renderOrder < canopy.renderOrder);
+      assert.equal(depth.material.colorWrite, false);
+      assert.equal(canopy.material.depthWrite, false);
+      const shader = { uniforms: {}, vertexShader: '#include <project_vertex>', fragmentShader: '#include <alphatest_fragment>' };
       canopy.material.onBeforeCompile(shader);
       const strength = () => shader.uniforms.sakuraCutaway.value;
       assert.equal(strength(), 0);
       const approach = race.track[85];
       race.update(approach);
       assert.equal(strength(), 1);
+      assert.equal(shader.uniforms.sakuraSightline.value.x, approach.x);
+      assert.equal(shader.uniforms.sakuraSightline.value.z, approach.z);
       for (const side of [-1, 1]) {
         const edge = race.roadHalf * side / Math.sqrt(2);
         race.update({ x: approach.x + edge, z: approach.z - edge });

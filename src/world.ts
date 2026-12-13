@@ -2902,7 +2902,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const postOffset = ROAD_HALF + 2.7;
     g.scale.set(postOffset / 2.2, t.scale, t.scale);
     const red = 0xc8463c, ink = 0x1d1f24;
-    const upperTorii = sakuraCanopy?.box ?? addBox;
+    const upperTorii = sakuraCanopy?.gateBox ?? addBox;
     for (const x of [-2.2, 2.2]) {
       addBox(g, 0.55, 0.65, 0.55, red, x, 0.325, 0);
       upperTorii(g, 0.55, 5.35, 0.55, red, x, 3.325, 0);
