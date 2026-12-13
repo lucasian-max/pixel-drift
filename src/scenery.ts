@@ -108,7 +108,7 @@ type Box = (w: number, h: number, d: number, color: number, x: number, y: number
 const lifeStyle = {
   coast: { colors: [0xf9efd3, 0xd5e1df, 0x738e96], count: 9, speed: 1.05, height: 3.4, width: 0.52, depth: 0.17, opacity: 0.86 },
   alpine: { colors: [0xe6f3ff, 0xf8fcff, 0xc8e0f2], count: 52, speed: 0.22, height: 3.1, width: 0.13, depth: 0.16, opacity: 0.72 },
-  sakura: { colors: [0xffb3cf, 0xf088b1, 0xffdce3], count: 38, speed: 0.27, height: 2.4, width: 0.14, depth: 0.13, opacity: 0.86 },
+  sakura: { colors: [0xffb3cf, 0xf088b1, 0xffdce3], count: 160, speed: 0.72, height: 6.8, width: 0.23, depth: 0.18, opacity: 0.90 },
   mesa: { colors: [0xf8c482, 0xd7aa72, 0xe1ad71], count: 42, speed: 0.68, height: 0.65, width: 0.50, depth: 0.19, opacity: 0.34 },
   interlagos: { colors: [0xf0e577, 0xb5f190, 0xe7f4c9], count: 22, speed: 0.35, height: 1.6, width: 0.10, depth: 0.15, opacity: 0.68 },
 };
@@ -154,8 +154,10 @@ export function createSceneryLife(biome: SceneryBiome, half: number) {
         const scale = inWorld ? edge * (0.72 + seed.phase * 0.42) : 0;
         for (let wing = 0; wing < wings; wing++) {
           const side = wing ? -1 : 1;
-          stamp.position.set(x + (wings === 2 ? side * 0.22 : 0), 0.26 + fall * style.height, z);
-          stamp.rotation.set(0, wings === 2 ? side * 0.4 : phase, wings === 2 ? side * Math.sin(phase * 2.9) * 0.55 : 0);
+          stamp.position.set(x + (wings === 2 ? side * 0.22 : biome === 'sakura' ? Math.sin(phase) * 0.8 : 0),
+            0.26 + fall * style.height, z);
+          stamp.rotation.set(biome === 'sakura' ? Math.sin(phase * 2.1) * 0.9 : 0,
+            wings === 2 ? side * 0.4 : phase, wings === 2 ? side * Math.sin(phase * 2.9) * 0.55 : 0);
           stamp.scale.set(style.width * scale, 1, style.depth * scale);
           stamp.updateMatrix();
           mesh.setMatrixAt(i * wings + wing, stamp.matrix);

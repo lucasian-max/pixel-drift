@@ -180,8 +180,19 @@ test('scenery is bounded and its solid footprints clear the racing line on all f
         assert.ok(Math.min(...race.track.map((p) => Math.hypot(x - p.x, z - p.z))) > race.roadHalf + 1, name);
         assert.ok(!race.colliders.some((c) => c.x === x && c.z === z), name);
       }
+      const stalls = sakuraDistricts.children.filter(({ name }) => name.startsWith('Hanami market'));
+      assert.ok(stalls.length >= 6, `only ${stalls.length} market stalls fit`);
+      const crossings = race.group.getObjectByName('Hanami lantern crossings');
+      assert.ok(crossings.children.length >= 3);
+      const moving = race.group.getObjectByName('sakura-moving-scenery');
+      assert.ok(moving.isInstancedMesh);
+      const before = moving.instanceMatrix.array.slice();
+      race.update(race.start);
+      assert.notDeepEqual(moving.instanceMatrix.array, before);
+      race.update();
     } else {
       assert.equal(sakuraDistricts, undefined, id);
+      assert.equal(race.group.getObjectByName('sakura-moving-scenery'), undefined, id);
     }
     const scenery = race.group.getObjectByName('scenery');
     const { r, h } = sceneryDimensions[id];

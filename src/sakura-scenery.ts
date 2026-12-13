@@ -1,14 +1,15 @@
-import { Group, type Object3D } from 'three';
+import { BoxGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshBasicMaterial, Object3D, Vector3 } from 'three';
 
 type Box = (g: Group, w: number, h: number, d: number, color: number, x: number, y: number, z: number) => Object3D;
 type Clear = (x: number, z: number, radius: number) => boolean;
+type Point = { x: number; z: number };
 
 const ink = 0x263c40, wood = 0x6e3c35, red = 0xb94340, cream = 0xffe5b3;
 const gold = 0xcd9250, stone = 0x77847e;
 const pink = [0xd66d9c, 0xf79fbb, 0xffcad8, 0xffe4e6];
 const green = [0x376447, 0x54885a, 0x86a770];
 
-export function dressSakuraCircuit(root: Group, box: Box, clear: Clear, lake: { x: number; z: number }) {
+export function dressSakuraCircuit(root: Group, box: Box, clear: Clear, lake: Point, track: Point[]) {
   const districts = new Group();
   districts.name = 'sakura-districts';
   root.add(districts);
@@ -27,6 +28,31 @@ export function dressSakuraCircuit(root: Group, box: Box, clear: Clear, lake: { 
     box(g, 0.49, 0.22, 0.49, cream, x, y, z);
     for (const dy of [-0.31, 0.31]) box(g, 0.34, 0.09, 0.34, ink, x, y + dy, z);
   };
+  const actors: { node: Group; move: (time: number) => void }[] = [];
+  const moving = (parent: Group, x: number, y: number, z: number, move: (g: Group, time: number) => void) => {
+    const node = new Group();
+    node.position.set(x, y, z);
+    parent.add(node);
+    actors.push({ node, move: (time) => move(node, time) });
+    return node;
+  };
+  const parts: { node: Group; local: Matrix4; color: number }[] = [];
+  const movingBox: Box = (node, w, h, d, color, x, y, z) => {
+    const part = new Object3D();
+    part.position.set(x, y, z);
+    part.scale.set(w, h, d);
+    parts.push({ node, local: part.matrix, color });
+    part.updateMatrix();
+    return part;
+  };
+  const from = new Vector3(), to = new Vector3(), delta = new Vector3(), up = new Vector3(0, 1, 0);
+  const beam = (g: Group, a: number[], b: number[], w: number, color: number) => {
+    from.set(a[0], a[1], a[2]);
+    to.set(b[0], b[1], b[2]);
+    delta.subVectors(to, from);
+    const o = box(g, w, delta.length(), w, color, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+    o.quaternion.setFromUnitVectors(up, delta.normalize());
+  };
   const roof = (g: Group, x: number, y: number, z: number, w: number, d: number) => {
     for (let i = 0; i < 4; i++) {
       box(g, w - i * 0.22, 0.16, d * (1 - i * 0.22), ink, x, y + i * 0.15, z);
@@ -34,45 +60,154 @@ export function dressSakuraCircuit(root: Group, box: Box, clear: Clear, lake: { 
     for (const end of [-1, 1]) box(g, 0.34, 0.36, 0.22, red, x + end * (w / 2 - 0.32), y + 0.51, z);
   };
 
-  // High, stepped blossom crowns frame the torii approach; only the crowns reach toward the road.
-  for (const [i, [x, z, lean]] of [[22, 34, -1], [29, 37, -1], [30, 19, 1], [36, 24, 1]].entries()) {
-    if (!clear(x, z, 0.9)) continue;
-    const g = district('Torii approach · cherry crown', x, z, -0.35);
-    box(g, 0.51, 5.5, 0.58, wood, 0, 2.75, 0).rotation.z = -lean * 0.09;
-    box(g, 0.48, 3.7, 0.44, wood, 0.8, 4.5, lean * 0.8).rotation.x = lean * 0.67;
-    for (let k = 0; k < 8; k++) {
-      const wing = (k % 4) - 1.5;
-      const rear = k < 4 ? 0 : 1;
-      const px = wing * 1.44 + (i % 2) * 0.42;
-      const pz = lean * (0.7 + rear * 2.55 + (k % 2) * 0.58);
-      const py = 5.65 + (k % 3) * 0.43 - rear * 0.27;
-      box(g, 2.45, 0.86, 2.35, pink[0], px, py, pz);
-      box(g, 2.26, 0.86, 2.12, pink[1 + k % 2], px - 0.13, py + 0.63, pz);
-      box(g, 1.52, 0.34, 1.44, pink[2 + k % 2], px - 0.31, py + 1.14, pz - 0.2);
+  // Trunks stay on the banks; alternating branches overhang from above the car and leave gaps in the canopy.
+  let seed = 1419;
+  const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  for (const [i, [x, z, yaw]] of [[22, 34, 2.55], [29, 37, 2.55], [30, 19, -0.6], [36, 24, -0.6]].entries()) {
+    if (!clear(x, z, 0.95)) continue;
+    const g = district('Torii approach · arching cherry tree', x, z, yaw);
+    const fork = [0, 3.8, 0.35], elbow = [0.2, 5.1, 1.8];
+    beam(g, [0, 0, 0], fork, 0.64, 0x563632);
+    beam(g, [-0.25, 0.08, 0.15], [-0.32, 2.6, 0.29], 0.21, wood);
+    beam(g, fork, elbow, 0.45, wood);
+    beam(g, fork, [-1.65, 5.7, -0.45], 0.34, wood);
+    for (const [k, [cx, cy, cz, r]] of [
+      [-1.7, 5.85, -0.7, 1.4], [1.65, 6.2, 0.45, 1.55], [-1.9, 6.5, 2.25, 1.65],
+      [0.3, 6.8, 2, 1.7], [1.8, 6.55, 3.5, 1.45], [-0.95, 6.85, 4.65, 1.6],
+      [0.65, 6.15 + i % 2 * 0.25, 5.8, 1.55],
+    ].entries()) {
+      beam(g, elbow, [cx, cy - 0.2, cz], 0.21, wood);
+      for (let iz = -3; iz <= 3; iz++) {
+        const dz = iz * 0.44;
+        const width = Math.sqrt(Math.max(0, 1 - (dz / r) ** 2)) * r;
+        const n = Math.floor(width / 0.43);
+        for (let ix = -n; ix <= n; ix++) {
+          const dx = ix * 0.43;
+          const dome = Math.sqrt(Math.max(0, 1 - (dx * dx + dz * dz) / (r * r)));
+          const h = 0.38 + 0.71 * dome + 0.22 * rand();
+          const px = cx + dx, pz = cz + dz, py = cy + 0.32 * dome + (rand() - 0.5) * 0.25;
+          const shade = (ix < 0 && iz > 0) || dome < 0.45 ? 0 : 1;
+          box(g, 0.49, h, 0.49, pink[shade], px, py, pz);
+          box(g, 0.45, 0.18, 0.45, pink[1 + Math.floor(rand() * 3)], px, py + h / 2, pz);
+          if ((ix + iz + k) % 3 === 0) box(g, 0.19, 0.11, 0.24, pink[3], px - 0.06, py + h / 2 + 0.12, pz);
+        }
+      }
     }
   }
 
-  // The west hairpin is a hanami market: awnings, dango trays, and hanging paper lanterns.
-  for (const [i, [x, z, yaw]] of [[-55, 30, 2.7], [-60, 25, -2.3], [-61, 19, -1.8], [-78, 26, 1.5]].entries()) {
-    if (!clear(x, z, 2.3)) continue;
+  const roadside = (i: number, offset: number) => {
+    const p = track[i], a = track[i - 3], b = track[i + 3];
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    const nx = (b.z - a.z) / len, nz = (a.x - b.x) / len;
+    return { x: p.x + nx * offset, z: p.z + nz * offset, yaw: Math.atan2(nx, nz) };
+  };
+  const occupied: { x: number; z: number; r: number }[] = [];
+  const reserve = (x: number, z: number, r: number) => {
+    if (!clear(x, z, r) || occupied.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r)) return false;
+    occupied.push({ x, z, r });
+    return true;
+  };
+  const cloth = [red, 0xcd5779, 0x377c7c, 0xd29145];
+  for (const [i, [at, side]] of [[622, 1], [632, -1], [645, 1], [651, -1], [670, 1], [674, -1], [691, 1], [695, -1]].entries()) {
+    const slot = [7.65, 8.45, 9.25].flatMap((d) => [0, -3, 3].map((di) => roadside(at + di, side * d)))
+      .find(({ x, z }) => reserve(x, z, 2.25));
+    if (!slot) continue;
+    const { x, z } = slot;
+    const yaw = slot.yaw + (side > 0 ? Math.PI : 0);
     const g = district('Hanami market · dango stall', x, z, yaw);
     box(g, 3.55, 0.18, 2.35, stone, 0, 0.09, 0);
     box(g, 3.1, 0.73, 0.86, wood, 0, 0.54, 0.46);
     box(g, 3.24, 0.12, 1.01, gold, 0, 0.96, 0.46);
     for (const px of [-1.42, 1.42]) for (const pz of [-0.75, 0.7]) post(g, px, pz, 2.33);
     for (let k = -4; k <= 4; k++) {
-      const stripe = (k + 4) % 2 === 0 ? (i % 2 ? red : pink[0]) : cream;
-      box(g, 0.40, 0.13, 2.11, stripe, k * 0.40, 2.43, 0);
-      box(g, 0.39, 0.28, 0.10, stripe, k * 0.40, 2.28 - Math.abs(k % 2) * 0.07, 1.02);
+      const stripe = k % 2 === 0 ? cloth[i % cloth.length] : cream;
+      box(g, 0.40, 0.13, 1.78, stripe, k * 0.40, 2.43, -0.19);
+      box(g, 0.39, 0.15, 0.22, stripe, k * 0.40, 2.34, 0.77);
     }
     for (const px of [-0.83, 0, 0.83]) {
       box(g, 0.54, 0.06, 0.47, ink, px, 1.055, 0.46);
       for (let k = 0; k < 3; k++) {
-        box(g, 0.13, 0.13, 0.18, [green[2], cream, pink[1]][k], px + (k - 1) * 0.145, 1.16, 0.47);
+        box(g, 0.16, 0.16, 0.22, [green[2], cream, pink[1]][k], px + (k - 1) * 0.17, 1.17, 0.58);
       }
+    }
+    box(g, 0.52, 0.32, 0.46, cream, -1.19, 1.17, 0.59);
+    box(g, 0.43, 0.1, 0.42, cloth[i % cloth.length], -1.19, 1.38, 0.59);
+    for (const px of [-1.05, -0.35, 0.35, 1.05]) {
+      const curtain = moving(g, px, 2.34, 0.94, (o, t) => { o.rotation.x = 0.24 + Math.sin(t * 3.3 + px + i) * 0.29; });
+      movingBox(curtain, 0.64, 0.57, 0.055, cloth[i % cloth.length], 0, -0.29, 0);
+      movingBox(curtain, 0.21, 0.16, 0.06, cream, 0, -0.27, 0.015);
+      movingBox(curtain, 0.08, 0.26, 0.062, cream, 0, -0.27, 0.015);
     }
     lantern(g, -1.58, 1.96, 0.91, red);
     lantern(g, 1.58, 1.96, 0.91, red);
+  }
+
+  const crowd = new Group();
+  crowd.name = 'Hanami spectators';
+  root.add(crowd);
+  for (let i = 622; i <= 697; i += 3) for (const side of [-1, 1]) {
+    const { x, z, yaw } = roadside(i, side * (5.9 + rand() * 0.8));
+    if (!reserve(x, z, 0.45)) continue;
+    const height = 0.83 + rand() * 0.28, phase = rand() * 6.28;
+    const who = moving(crowd, x, 0, z, (o, t) => {
+      o.position.y = 0.11 + 0.11 * Math.sin(t * 5.4 + phase);
+      o.rotation.z = Math.sin(t * 3.6 + phase) * 0.12;
+    });
+    who.rotation.y = yaw + (side > 0 ? Math.PI : 0);
+    const jacket = cloth[(i + (side > 0 ? 1 : 0)) % cloth.length];
+    for (const px of [-0.13, 0.13]) movingBox(who, 0.19, 0.40, 0.23, ink, px, 0.22, 0);
+    movingBox(who, 0.49, height * 0.58, 0.31, jacket, 0, 0.42 + height * 0.25, 0);
+    movingBox(who, 0.51, 0.11, 0.33, cream, 0, 0.49, 0);
+    movingBox(who, 0.35, 0.35, 0.32, i % 2 ? 0xecae85 : 0xb8795c, 0, 0.57 + height * 0.54, 0.02);
+    movingBox(who, 0.41, 0.14, 0.38, i % 2 ? ink : wood, 0, 0.76 + height * 0.54, -0.02);
+    const arm = moving(who, 0.23, 0.56 + height * 0.32, 0, (o, t) => {
+      o.rotation.z = -1.1 + Math.sin(t * 6 + phase) * 0.55;
+    });
+    movingBox(arm, 0.16, 0.34, 0.17, jacket, 0, 0.15, 0);
+    movingBox(arm, 0.15, 0.14, 0.15, 0xecae85, 0, 0.37, 0);
+    if (i % 2 === 0) movingBox(arm, 0.32, 0.30, 0.07, cream, 0, 0.55, 0);
+  }
+
+  const strings = new Group();
+  strings.name = 'Hanami lantern crossings';
+  root.add(strings);
+  for (const [i, at] of [627, 648, 669, 691].entries()) {
+    const supports = [-1, 1].map((side) => [6.4, 7.1, 8.1, 9.2].map((d) => roadside(at, side * d))
+      .find(({ x, z }) => clear(x, z, 0.35)));
+    const [left, right] = supports;
+    if (!left || !right) continue;
+    const g = new Group();
+    strings.add(g);
+    for (const { x, z, yaw } of [left, right]) {
+      box(g, 0.42, 0.3, 0.42, stone, x, 0.15, z);
+      post(g, x, z, 6.1, red);
+      box(g, 0.32, 0.16, 0.32, gold, x, 6.12, z);
+      const flag = moving(g, x, 4.45, z, (o, t) => {
+        o.rotation.y = yaw + Math.PI / 2 + Math.sin(t * 2.6 + i) * 0.25;
+        o.rotation.x = Math.sin(t * 3.8 + i) * 0.24;
+      });
+      movingBox(flag, 1.00, 1.48, 0.05, cloth[i], 0, -0.77, 0);
+      movingBox(flag, 1.14, 0.085, 0.10, gold, 0, 0, 0);
+      movingBox(flag, 0.34, 0.46, 0.07, cream, 0, -0.66, 0);
+      movingBox(flag, 0.57, 0.23, 0.07, cream, 0, -0.66, 0);
+      movingBox(flag, 0.74, 0.065, 0.075, cream, 0, -1.27, 0);
+    }
+    const wire = (t: number) => [left.x + (right.x - left.x) * t, 6.02 - Math.sin(t * Math.PI) * 0.72,
+      left.z + (right.z - left.z) * t];
+    for (let j = 1; j <= 12; j++) beam(g, wire((j - 1) / 12), wire(j / 12), 0.05, wood);
+    for (let j = 1; j <= 7; j++) {
+      const [x, y, z] = wire(j / 8);
+      const lamp = moving(g, x, y, z, (o, t) => {
+        o.rotation.z = Math.sin(t * 2.8 + j * 0.65 + i) * 0.24;
+        o.rotation.x = Math.sin(t * 2.1 + j) * 0.14;
+      });
+      movingBox(lamp, 0.06, 0.21, 0.06, ink, 0, -0.1, 0);
+      movingBox(lamp, 0.56, 0.61, 0.56, j % 2 ? 0xf97652 : 0xf7b04b, 0, -0.49, 0);
+      movingBox(lamp, 0.62, 0.33, 0.62, j % 2 ? 0xffbb77 : 0xffe4a5, 0, -0.47, 0);
+      movingBox(lamp, 0.34, 0.10, 0.34, cream, 0, -0.18, 0);
+      movingBox(lamp, 0.35, 0.08, 0.35, ink, 0, -0.81, 0);
+      movingBox(lamp, 0.08, 0.21, 0.08, red, 0, -0.94, 0);
+    }
   }
 
   // Bamboo and a woven screen lead out of the east esses.
@@ -104,11 +239,14 @@ export function dressSakuraCircuit(root: Group, box: Box, clear: Clear, lake: { 
     box(g, 3.7, 0.18, 2.75, stone, 0, 0.09, 0);
     for (const px of [-1.4, 1.4]) for (const pz of [-0.88, 0.88]) post(g, px, pz, 3.0, red);
     roof(g, 0, 3.0, 0, 3.85, 2.65);
-    box(g, 0.15, 0.48, 0.15, gold, 0, 2.69, 0);
-    box(g, 0.73, 1.10, 0.71, green[0], 0, 1.93, 0);
-    box(g, 0.97, 0.21, 0.91, gold, 0, 1.42, 0);
-    box(g, 1.09, 0.10, 1.02, ink, 0, 1.31, 0);
-    box(g, 0.19, 0.19, 1.24, wood, 0.74, 1.66, 0.42).rotation.z = 0.11;
+    const bell = moving(g, 0, 2.9, 0, (o, t) => { o.rotation.z = Math.sin(t * 2.3) * 0.26; });
+    movingBox(bell, 0.15, 0.48, 0.15, gold, 0, -0.21, 0);
+    movingBox(bell, 0.73, 1.10, 0.71, green[0], 0, -0.97, 0);
+    movingBox(bell, 0.97, 0.21, 0.91, gold, 0, -1.48, 0);
+    movingBox(bell, 1.09, 0.10, 1.02, ink, 0, -1.59, 0);
+    const striker = moving(g, 0.74, 2.55, 0.42, (o, t) => { o.rotation.x = Math.sin(t * 2.3 + 0.7) * 0.32; });
+    movingBox(striker, 0.08, 0.84, 0.08, gold, 0, -0.42, 0);
+    movingBox(striker, 0.21, 0.22, 1.26, wood, 0, -0.89, 0);
     for (const px of [-1.47, 1.47]) {
       box(g, 0.59, 0.22, 0.58, stone, px, 0.20, 1.29);
       box(g, 0.23, 0.56, 0.24, stone, px, 0.59, 1.29);
@@ -139,16 +277,19 @@ export function dressSakuraCircuit(root: Group, box: Box, clear: Clear, lake: { 
 
   // Koi and water lilies break up the water surface under the existing arched bridge.
   const pond = district('Koi pond · fish and lilies', lake.x, lake.z);
-  for (const [i, [x, z, yaw]] of [[-3.2, 1.5, 0.65], [0.6, 3.3, -0.5], [2.4, -2.4, 1.9],
-    [-2.4, -3.3, 0.9], [5.15, 1.85, -1.42], [-5.2, -1.9, 2.6]].entries()) {
-    const fish = new Group();
-    fish.position.set(x, 0.024, z);
-    fish.rotation.y = yaw;
-    pond.add(fish);
-    box(fish, 0.40, 0.028, 0.80, cream, 0, 0, 0);
-    box(fish, 0.32, 0.029, 0.27, i % 2 ? red : gold, 0.035, 0.004, 0.13);
-    box(fish, 0.52, 0.029, 0.18, i % 2 ? red : gold, 0, 0, -0.42);
-    box(fish, 0.58, 0.019, 0.07, 0x80b7b2, 0, 0, 0.60);
+  for (const [i, [x, z]] of [[-3.2, 1.55], [0.6, 2.55], [2.4, -1.95],
+    [-2.4, -2.7], [4.6, 1.85], [-4.75, -1.9]].entries()) {
+    const fish = moving(pond, x, 0.024, z, (o, t) => {
+      const a = t * (0.58 + i * 0.037) + i * 2.4;
+      o.position.set(x + Math.cos(a) * 0.46, 0.024, z + Math.sin(a) * 0.34);
+      o.rotation.y = Math.atan2(-Math.sin(a) * 0.46, Math.cos(a) * 0.34);
+    });
+    const spot = i % 2 ? red : gold;
+    movingBox(fish, 0.40, 0.028, 0.80, cream, 0, 0, 0);
+    movingBox(fish, 0.32, 0.029, 0.27, spot, 0.035, 0.004, 0.13);
+    const tail = moving(fish, 0, 0, -0.33, (o, t) => { o.rotation.y = Math.sin(t * 8 + i) * 0.40; });
+    movingBox(tail, 0.52, 0.029, 0.18, spot, 0, 0, -0.09);
+    movingBox(fish, 0.58, 0.019, 0.07, 0x80b7b2, 0, 0, -0.75);
   }
   for (const [i, [x, z]] of [[-5.1, 0.8], [-4.1, 1.75], [-2.9, 2.45], [4.1, -1.45], [5.2, -0.45], [2.9, -2.2]].entries()) {
     box(pond, 0.94, 0.046, 0.62, green[0], x, 0.038, z);
@@ -158,4 +299,23 @@ export function dressSakuraCircuit(root: Group, box: Box, clear: Clear, lake: { 
       box(pond, 0.17, 0.11, 0.16, cream, x - 0.04, 0.20, z + 0.04);
     }
   }
+
+  const stage = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ toneMapped: false }), parts.length);
+  stage.name = 'sakura-moving-scenery';
+  stage.frustumCulled = false;
+  stage.instanceMatrix.setUsage(DynamicDrawUsage);
+  const color = new Color();
+  parts.forEach((part, i) => stage.setColorAt(i, color.setHex(part.color)));
+  root.add(stage);
+  const matrix = new Matrix4();
+  const update = (time = performance.now() / 1000) => {
+    for (const { node, move } of actors) {
+      move(time);
+      node.updateWorldMatrix(true, false);
+    }
+    parts.forEach(({ node, local }, i) => stage.setMatrixAt(i, matrix.multiplyMatrices(node.matrixWorld, local)));
+    stage.instanceMatrix.needsUpdate = true;
+  };
+  update(0);
+  return update;
 }

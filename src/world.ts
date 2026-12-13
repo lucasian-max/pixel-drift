@@ -3511,13 +3511,14 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   }
   group.add(instancedStack(markerTex, defs[markerSprite], markers, tint));
 
+  let updateSakura: (() => void) | undefined;
   if (map.id === 'sakura' && map.lake) {
     const clear = (x: number, z: number, r: number) => (
       !nearbyRoad(x, z, ROAD_HALF + 1 + r)
       && !inLake(x, z, r)
       && !colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + r)
     );
-    dressSakuraCircuit(group, addBox, clear, map.lake);
+    updateSakura = dressSakuraCircuit(group, addBox, clear, map.lake, track);
   }
 
   const life = sceneryExists(map.id) ? createSceneryLife(map.id, HALF) : undefined;
@@ -3620,6 +3621,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     update(racer) {
       updateArch?.(racer);
       life?.update(racer);
+      if (racer) updateSakura?.();
       if (skidDirty) {
         skidTex.needsUpdate = true;
         skidDirty = false;
