@@ -414,6 +414,11 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   const bowEnd = 4;
   const bow = stations.filter(([z]) => z <= bowEnd);
   const bowStart = bow[0][0];
+  const bowFootWidth = 1.8;
+  // Catch the nose overhang at the projecting slipway foot, not along the taper.
+  for (const side of [0, -1, 1]) {
+    colliders.push({ x: shipX + side * (bowFootWidth / 2 - 0.25), z: bowStart, r: 0.94 });
+  }
   // Inscribe overlapping circles inside the tapered bow's plan-view outline.
   const bowEdges = bow.slice(1).map(([z, breadth], i) => {
     const [prevZ, prevBreadth] = bow[i];
@@ -428,7 +433,7 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   }
   for (const [z, breadth] of stations) {
     if (z >= bowEnd && z < sternZ) colliders.push({ x: shipX, z, r: Math.min(breadth + 0.55, sternZ - z) });
-    box(Math.max(1.8, breadth * 1.34), 0.33, 0.75, rust, shipX, 0.2, z);
+    box(Math.max(bowFootWidth, breadth * 1.34), 0.33, 0.75, rust, shipX, 0.2, z);
     box(Math.max(1.1, breadth * 0.46), 1.28, 0.68, steel, shipX, 0.82, z);
     if (z <= 4) {
       const left = hullPoint(z, breadth, 4, -1), right = hullPoint(z, breadth, 4, 1);

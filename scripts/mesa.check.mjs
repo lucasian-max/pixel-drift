@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { Matrix4, OrthographicCamera, Raycaster, Scene, Vector3 } from 'three';
+import { Box3, Matrix4, OrthographicCamera, Ray, Raycaster, Scene, Vector3 } from 'three';
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -227,6 +227,35 @@ test('Breaker Yard lets cars pass beside the tapered bow but collide with the sh
   assert.equal(driveTowardBow(57, -28), 0, 'clear runoff ahead of the tip');
   assert.equal(driveTowardBow(61.1, -24), 0, 'clear runoff beside the taper');
   assert.equal(driveTowardBow(57, -26), 1, 'contact with the bow tip');
+});
+
+test('Breaker Yard stops the Pearl GT nose before it clips the bow support', async () => {
+  const race = await buildWorld(new Scene(), 'breaker');
+  const foot = new Box3(new Vector3(56.1, 0.035, -25.375), new Vector3(57.9, 0.365, -24.625));
+  const nose = new Vector3(), boundary = new Vector3(), ray = new Ray();
+  for (const angle of [0, -15, 15, -30, 30, -45, 45, -60, 60]) {
+    const yaw = angle * Math.PI / 180;
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    const back = new Vector3(-dx, 0, -dz);
+    const car = await new Car().init(race);
+    car.place(57 - dx * 5, -25 - dz * 5, Math.atan2(-dx, -dz));
+    car.vx = dx * 8;
+    car.vz = dz * 8;
+    let impacts = 0, penetration = 0;
+    car.onImpact = () => impacts++;
+    for (let tick = 0; tick < 100 && !impacts; tick++) {
+      car.update(1 / 120, { steer: 0, throttle: 0, handbrake: false }, race);
+      car.group.updateMatrixWorld(true);
+      for (let u = -13; u <= 13; u++) {
+        nose.set(u * 0.05, 0.16, -2.34).applyMatrix4(car.group.matrixWorld);
+        if (foot.containsPoint(nose) && ray.set(nose, back).intersectBox(foot, boundary)) {
+          penetration = Math.max(penetration, nose.distanceTo(boundary));
+        }
+      }
+    }
+    assert.equal(impacts, 1, `missing bow contact at ${angle}°`);
+    assert.ok(penetration < 0.02, `Pearl GT nose enters bow support by ${penetration.toFixed(3)} m at ${angle}°`);
+  }
 });
 
 test('Breaker Yard leaves the approaching corner visible during a sustained shipyard drift', async () => {
