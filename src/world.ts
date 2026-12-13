@@ -4,6 +4,7 @@ import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef }
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
+import { dressSakuraCircuit } from './sakura-scenery';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -1403,6 +1404,24 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
   }
 
   g.globalAlpha = 1;
+
+  if (map.id === 'sakura') {
+    const petal = mulberry(4791);
+    for (let i = 0; i < track.length; i++) {
+      const { x, z } = track[i];
+      if (x < 14 || x > 44 || z < 14 || z > 37) continue;
+      const a = track[i], b = track[(i + 1) % track.length];
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < 6; k++) {
+          const p = edgeAt(track, i, side * (ROAD_HALF - petal() ** 1.7 * 2.8));
+          const t = petal();
+          g.fillStyle = petal() < 0.55 ? 'rgba(255,206,221,0.62)' : 'rgba(221,117,158,0.68)';
+          g.fillRect((p.x + (b.x - a.x) * t + HALF_G) * PPU,
+            (p.z + (b.z - a.z) * t + HALF_G) * PPU, 1 + (k % 3), k % 2 + 1);
+        }
+      }
+    }
+  }
 
   const gap = track.findIndex((_, i) => elevated(i));
   const markRoad = (path: P2[], paint: (run: P2[], closed: boolean) => void) => {
@@ -3491,6 +3510,15 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     shadows.push({ ...clear, rot: 0, scale: 0.6 });
   }
   group.add(instancedStack(markerTex, defs[markerSprite], markers, tint));
+
+  if (map.id === 'sakura' && map.lake) {
+    const clear = (x: number, z: number, r: number) => (
+      !nearbyRoad(x, z, ROAD_HALF + 1 + r)
+      && !inLake(x, z, r)
+      && !colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + r)
+    );
+    dressSakuraCircuit(group, addBox, clear, map.lake);
+  }
 
   const life = sceneryExists(map.id) ? createSceneryLife(map.id, HALF) : undefined;
   if (sceneryExists(map.id)) {

@@ -170,6 +170,19 @@ test('Interlagos paints gravel aprons and outer kerbs beneath the full road', as
 test('scenery is bounded and its solid footprints clear the racing line on all five tracks', async () => {
   for (const { id } of MAPS) {
     const race = await buildWorld(new Scene(), id);
+    const sakuraDistricts = race.group.getObjectByName('sakura-districts');
+    if (id === 'sakura') {
+      assert.ok(sakuraDistricts);
+      for (const name of ['Torii approach', 'Hanami market', 'Bamboo walk', 'Pagoda court', 'Pond bank', 'Koi pond']) {
+        assert.ok(sakuraDistricts.children.some((district) => district.name.startsWith(name)), name);
+      }
+      for (const { name, position: { x, z } } of sakuraDistricts.children) {
+        assert.ok(Math.min(...race.track.map((p) => Math.hypot(x - p.x, z - p.z))) > race.roadHalf + 1, name);
+        assert.ok(!race.colliders.some((c) => c.x === x && c.z === z), name);
+      }
+    } else {
+      assert.equal(sakuraDistricts, undefined, id);
+    }
     const scenery = race.group.getObjectByName('scenery');
     const { r, h } = sceneryDimensions[id];
     assert.ok(scenery.children.length >= 3 && scenery.children.length <= 5, id);
