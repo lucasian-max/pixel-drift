@@ -4,6 +4,7 @@ import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef }
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
+import { buildBreakerYard, paintBreakerYard } from './breakerYard';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -554,6 +555,26 @@ export const MAPS: MapDef[] = [
       ],
     },
   },
+  {
+    id: 'breaker', name: 'Breaker Yard', roadHalf: 4.3,
+    world: 196, groundPad: 18, startNear: [-61, 32], sky: '#c2a28a',
+    ctrl: [
+      [-61, 36], [-61, 18], [-63, 0], [-64, -17], [-58, -35], [-45, -46],
+      [-32, -47], [-21, -41], [-11, -41], [0, -49], [12, -51], [23, -44],
+      [33, -39], [44, -38], [59, -33], [72, -22], [81, -7], [83, 9],
+      [79, 25], [70, 39], [57, 49], [41, 54], [24, 55], [8, 53],
+      [-10, 51], [-28, 54], [-45, 54], [-55, 48],
+    ],
+    palette: {
+      grass: '#636763', tones: ['#6a706c', '#545a59', '#757773', '#5d605e', '#83847b'],
+      bladeA: '#8a8a7d', bladeB: '#4d5554',
+      sand: '#9b8c78', water: '#355a60', waterLt: 'rgba(142,177,167,0.45)',
+      shoulder: '#8d8c83', asphalt: '#383e43', grainA: '#555e61', grainB: '#272e33',
+      line: '#e4d9bb', kerbA: '#edbb60', kerbB: '#3b4246',
+    },
+    dressing: { groves: [] },
+    props: { trees: 0, rocks: 0, buildings: 0, lampStride: 1000, rockScale: 1 },
+  },
 ];
 
 // Fill long polygon edges with points so roadAt/minimap see the whole straight.
@@ -737,6 +758,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
   g.fillStyle = map.palette.grass;
   g.fillRect(0, 0, PX, PX);
   paintTerrain(g, PX, PPU, map.id);
+  if (map.id === 'breaker') paintBreakerYard(g, HALF_G, PPU);
 
   const tones = map.palette.tones;
   for (let i = 0; i < 42000; i++) {
@@ -1879,6 +1901,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   };
 
   const colliders: Collider[] = [];
+  if (map.id === 'breaker') group.add(buildBreakerYard(track, ROAD_HALF, colliders));
   const shadows: Placement[] = [];
   const rnd = mulberry(90210);
   const taken: { x: number; z: number; r: number }[] = [];
@@ -3205,6 +3228,11 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       c2.fillStyle = '#ffce00';
       c2.font = 'bold 21px monospace';
       c2.fillText(sector ? 'RETA OPOSTA' : 'INTERLAGOS', 128, 35);
+    } else if (map.id === 'breaker') {
+      c2.fillStyle = '#313b42'; c2.fillRect(0, 10, 256, 38);
+      c2.fillStyle = '#edbb60';
+      c2.font = 'bold 21px monospace';
+      c2.fillText('BREAKER YARD', 128, 35);
     } else {
       c2.font = 'bold 16px monospace';
       c2.fillText('PIXEL DRIFT', 128, 34);

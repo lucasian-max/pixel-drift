@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import { Rooms, ROOM_TTL_MS } from './rooms.mjs';
+import { ROOM_CODE_ALPHABET } from '../src/roomCode.ts';
 
 const DATA = JSON.parse(fs.readFileSync(new URL('./track-data.json', import.meta.url)));
 const track = DATA.coast;
@@ -53,9 +54,9 @@ test('roster owns unique ids and slots; full closes 4005 and a departure frees i
 
 test('every circuit the game ships opens a room; a name off the list does not', () => {
   const rooms = new Rooms(() => 100000);
-  const codes = ['MAPA', 'MAPB', 'MAPC', 'MAPD', 'MAPE'];
   Object.keys(DATA).forEach((id, i) => {
-    const room = rooms.get(codes[i], id);
+    const suffix = ROOM_CODE_ALPHABET[i];
+    const room = rooms.get(`MAP${suffix}`, id);
     assert.equal(room.map, id);
     assert.equal(rooms.summary(room).map, id);
   });
@@ -64,7 +65,7 @@ test('every circuit the game ships opens a room; a name off the list does not', 
   assert.equal(rooms.get('NOPE', 'nowhere'), null);
   assert.equal(rooms.create('nowhere'), null);
   // no map at all falls back to the default circuit rather than an empty room
-  assert.equal(rooms.get('MAPF').map, 'coast');
+  assert.equal(rooms.get('FREE').map, 'coast');
 });
 
 test('a lap is judged against the circuit the room is racing on', () => {

@@ -167,8 +167,62 @@ test('Interlagos paints gravel aprons and outer kerbs beneath the full road', as
   assert.ok(operations.findLastIndex(runoff) < shoulder);
 });
 
+test('Breaker Yard leaves the approaching corner visible during a sustained shipyard drift', async () => {
+  const race = await buildWorld(new Scene(), 'breaker');
+  const yard = race.group.getObjectByName('breaker-yard');
+  const track = race.track.slice(0, -1), n = track.length;
+  race.group.updateMatrixWorld(true);
+  for (let i = 0; i < n; i += 5) {
+    const p = track[i], next = track[(i + 2) % n], ahead = track[(i + 24) % n];
+    const yaw = Math.atan2(p.x - next.x, p.z - next.z);
+    const pitch = 50 * Math.PI / 180;
+    const towardCamera = new Vector3(
+      Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch),
+    );
+    assert.equal(new Raycaster(new Vector3(ahead.x, 0.15, ahead.z), towardCamera, 0, 50)
+      .intersectObject(yard, true).length, 0, `yard blocks the look-ahead at sample ${i}`);
+  }
+
+  const car = new Car();
+  car.variant = 1;
+  await car.init(race);
+  const nearest = () => {
+    let at = 0, best = Infinity;
+    for (let i = 0; i < n; i++) {
+      const d2 = (track[i].x - car.x) ** 2 + (track[i].z - car.z) ** 2;
+      if (d2 < best) { best = d2; at = i; }
+    }
+    return at;
+  };
+  let i = nearest(), progress = 0, impacts = 0, drift = 0, longest = 0;
+  car.onImpact = () => impacts++;
+  for (let tick = 0; tick < 120 * 40 && progress < n; tick++) {
+    const p = track[i];
+    const sweeper = i >= 440 && i <= 675;
+    const pace = i >= 407 && i <= 675 ? 25 : p.x < -53 && p.z > -20 ? 22 : 15;
+    const target = track[(i + (sweeper ? 25 : 13)) % n];
+    const error = Math.atan2(car.x - target.x, car.z - target.z) - car.heading - (sweeper ? 0.15 : 0);
+    car.update(1 / 120, {
+      steer: Math.max(-1, Math.min(1, Math.atan2(Math.sin(error), Math.cos(error)) * 2.4)),
+      throttle: Math.max(-1, Math.min(1, (pace - car.speed) * 0.35)),
+      handbrake: sweeper,
+    }, race);
+    assert.ok(car.onRoad, `left asphalt at (${car.x.toFixed(2)}, ${car.z.toFixed(2)})`);
+    drift = sweeper && car.drifting ? drift + 1 : 0;
+    longest = Math.max(longest, drift);
+    const next = nearest();
+    progress += (next - i + n + n / 2) % n - n / 2;
+    i = next;
+  }
+  assert.ok(progress >= n, 'failed to complete a lap');
+  assert.equal(impacts, 0);
+  assert.ok(longest >= 120 * 4.5, `drift broke after ${(longest / 120).toFixed(2)} seconds`);
+  console.log(`Breaker Yard: collision-free lap, ${(longest / 120).toFixed(2)} s continuous on-road drift`);
+});
+
 test('scenery is bounded and its solid footprints clear the racing line on all five tracks', async () => {
   for (const { id } of MAPS) {
+    if (!Object.hasOwn(sceneryDimensions, id)) continue;
     const race = await buildWorld(new Scene(), id);
     const scenery = race.group.getObjectByName('scenery');
     const { r, h } = sceneryDimensions[id];
