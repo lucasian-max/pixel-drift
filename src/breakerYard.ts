@@ -273,9 +273,23 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   for (let k = 0; k < panels.length; k++) plate(panels[k], [0x687266, rust, 0x843e32, 0x3e565a, 0x526866][k]);
   plate(hullBands.slice(1).map((_, i) =>
     [hullPoint(32, 5.7, i, -1), hullPoint(32, 5.7, i, 1), hullPoint(32, 5.7, i + 1, 1), hullPoint(32, 5.7, i + 1, -1)]), dark);
-  for (const [z, breadth] of stations) {
-    const r = breadth + 0.55;
+  const bowEnd = 4;
+  const bow = stations.filter(([z]) => z <= bowEnd);
+  const bowStart = bow[0][0];
+  // Inscribe overlapping circles inside the tapered bow's plan-view outline.
+  const bowEdges = bow.slice(1).map(([z, breadth], i) => {
+    const [prevZ, prevBreadth] = bow[i];
+    const slope = (breadth - prevBreadth) / (z - prevZ);
+    return { z, breadth, slope, normalLength: Math.hypot(1, slope) };
+  });
+  for (let z = bowStart + 0.5; z < bowEnd; z++) {
+    const r = Math.min(z - bowStart, ...bowEdges.map(
+      (edge) => (edge.breadth + edge.slope * (z - edge.z)) / edge.normalLength,
+    ));
     colliders.push({ x: shipX, z, r });
+  }
+  for (const [z, breadth] of stations) {
+    if (z >= bowEnd) colliders.push({ x: shipX, z, r: breadth + 0.55 });
     box(Math.max(1.8, breadth * 1.34), 0.33, 0.75, rust, shipX, 0.2, z);
     box(Math.max(1.1, breadth * 0.46), 1.28, 0.68, steel, shipX, 0.82, z);
     if (z <= 4) {

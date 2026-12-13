@@ -167,6 +167,27 @@ test('Interlagos paints gravel aprons and outer kerbs beneath the full road', as
   assert.ok(operations.findLastIndex(runoff) < shoulder);
 });
 
+test('Breaker Yard lets cars pass beside the tapered bow but collide with the ship', async () => {
+  const race = await buildWorld(new Scene(), 'breaker');
+  const car = new Car();
+  await car.init(race);
+  const driveTowardBow = (x, z) => {
+    assert.equal(race.roadAt(x, z), false);
+    let impacts = 0;
+    car.x = x;
+    car.z = z;
+    car.heading = Math.PI;
+    car.vx = 0;
+    car.vz = 8;
+    car.onImpact = () => impacts++;
+    car.update(1 / 120, { steer: 0, throttle: 0, handbrake: false }, race);
+    return impacts;
+  };
+  assert.equal(driveTowardBow(57, -28), 0, 'clear runoff ahead of the tip');
+  assert.equal(driveTowardBow(61.1, -24), 0, 'clear runoff beside the taper');
+  assert.equal(driveTowardBow(57, -26), 1, 'contact with the bow tip');
+});
+
 test('Breaker Yard leaves the approaching corner visible during a sustained shipyard drift', async () => {
   const race = await buildWorld(new Scene(), 'breaker');
   const yard = race.group.getObjectByName('breaker-yard');
