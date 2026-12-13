@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-type Box = (w: number, h: number, d: number, color: number, x: number, y: number, z: number, tilt?: number) => void;
+type Box = (w: number, h: number, d: number, color: number, x: number, y: number, z: number, tilt?: number, yaw?: number) => void;
 type Model = (box: Box) => void;
 const ink = 0x263937, cream = 0xffe6ae, yellow = 0xf8c72f, green = 0x078855, blue = 0x244da1;
 
@@ -50,40 +50,73 @@ const lookout: Model = (box) => {
 
 const houses: Model = (box) => {
   const plaster = [0xf4bb74, 0x88c1ad, 0xe48a7b, 0x83a8ce, 0xf4d78c, 0xce9abc, 0xece1ca];
-  for (let row = 0; row < 3; row++) {
-    const z = 3.4 - row * 3.3, floor = 0.45 + row * 1.32;
-    box(15.6, floor, 3.1, [0xb28a71, 0x987661, 0x836a52][row], 0, floor / 2, z);
-    box(15.6, 0.11, 0.83, 0xe1b38c, 0, floor + 0.03, z + 1.06);
-    for (let col = 0; col < 6; col++) {
-      const i = row * 6 + col, x = (col - 2.5) * 2.5 + (row % 2 ? 0.20 : -0.15);
-      const w = 1.54 + i % 4 * 0.18, h = 1.48 + i % 4 * 0.22;
-      box(w, h, 1.65, plaster[i % plaster.length], x, floor + h / 2, z);
+  const plots = [
+    [-6.1, 2.9, 0.25], [-3.9, 3.5, 0.42], [-1.1, 2.9, 0.67], [1.15, 3.7, 0.37], [4.05, 3.55, 0.55], [6.1, 2.75, 0.44],
+    [-6.2, 0.15, 1.23], [-3.6, -0.48, 1.71], [-1.65, 0.55, 1.57], [1.45, -0.25, 1.86], [3.75, 0.45, 1.42], [6.06, -0.08, 1.21],
+    [-5.78, -3.05, 2.4], [-3.56, -3.65, 3.02], [-0.86, -2.85, 2.94], [1.39, -3.65, 3.2], [3.88, -2.69, 2.63], [6.07, -3.04, 2.22],
+  ];
+  for (const [i, [x, z, floor]] of plots.entries()) {
+      const w = 1.1 + i * 7 % 6 * 0.15, d = 1.12 + i * 3 % 7 * 0.11;
+      const storeys = [1, 2, 1, 3, 1, 2][(i * 5 + Math.floor(i / 6)) % 6];
+      const h = 0.70 + storeys * 0.84, yaw = (i * 11 % 13 - 6) * 0.056;
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      const at: Box = (bw, bh, bd, color, dx, y, dz, tilt) =>
+        box(bw, bh, bd, color, x + c * dx + s * dz, y, z - s * dx + c * dz, tilt, yaw);
+      at(w + 0.29, floor, d + 0.52, [0xb28a71, 0x987661, 0x836a52][Math.floor(i / 6)], 0, floor / 2, 0);
+      at(w, h, d, plaster[i % plaster.length], 0, floor + h / 2, 0);
+      for (let level = 1; level < storeys; level++) {
+        const y = floor + 0.7 + level * 0.84;
+        at(w * 0.95, 0.1, 0.49, 0xcdae8d, 0, y - 0.4, d / 2 + 0.17);
+        at(w * 0.94, 0.24, 0.07, 0x45766e, 0, y - 0.24, d / 2 + 0.39);
+        at(w * 0.48, 0.43, 0.06, ink, 0, y, d / 2 + 0.032);
+      }
       for (const side of [-1, 1]) {
-        for (let tile = 0; tile < 8; tile++) {
-          box(w * 0.56, 0.14, 0.24, [0xa4432b, 0xba5437, 0xcd6845][(tile + i) % 3],
-            x + side * w * 0.26, floor + h + 0.16, z + (tile - 3.5) * 0.24, -side * 0.36);
-        }
-        box(0.32, 0.37, 0.07, ink, x + side * w * 0.31, floor + h - 0.44, z + 0.84);
-        box(0.41, 0.09, 0.15, cream, x + side * w * 0.31, floor + h - 0.64, z + 0.87);
+        for (let tile = 0; tile < 5; tile++)
+          at(w * 0.56, 0.14, d / 5 + 0.046, [0xa4432b, 0xba5437, 0xcd6845][(tile + i) % 3],
+            side * w * 0.26, floor + h + 0.13 + (i % 3 === 1 ? side * 0.06 : 0), (tile - 2) * d / 5,
+            i % 3 === 0 ? 0 : i % 3 === 1 ? 0.18 : -side * 0.39);
+        at(0.26, 0.34, 0.07, ink, side * w * 0.3, floor + h - 0.45, d / 2 + 0.035);
+        at(0.34, 0.07, 0.13, cream, side * w * 0.3, floor + h - 0.65, d / 2 + 0.055);
       }
-      box(0.42, 0.78, 0.065, 0x4b6b63, x, floor + 0.39, z + 0.84);
+      at(0.36, 0.75, 0.065, 0x4b6b63, 0, floor + 0.38, d / 2 + 0.032);
       if (i % 3 === 0) {
-        box(0.64, 0.48, 0.64, 0x326997, x, floor + h + 0.47, z - 0.42);
-        box(0.68, 0.09, 0.68, 0x5995bd, x, floor + h + 0.75, z - 0.42);
+        at(0.56, 0.42, 0.56, 0x326997, 0.06, floor + h + 0.42, -0.27);
+        at(0.61, 0.09, 0.61, 0x5995bd, 0.06, floor + h + 0.66, -0.27);
+      } else if (i % 3 === 1) {
+        at(0.05, 0.27, 0.05, ink, 0.35, floor + h + 0.29, -0.34);
+        at(0.34, 0.08, 0.3, 0xb7b8ab, 0.35, floor + h + 0.44, -0.34, -0.58);
       }
-      if (i % 2 === 0) {
-        for (const dx of [-0.91, 0.91]) box(0.07, 0.9, 0.07, ink, x + dx, floor + 0.45, z + 1.39);
-        box(1.82, 0.031, 0.03, cream, x, floor + 0.89, z + 1.39);
+      if (i % 2 === 0 || i === 11) {
+        const front = d / 2 + 0.38;
+        for (const dx of [-0.77, 0.77]) at(0.07, 0.9, 0.07, ink, dx, floor + 0.45, front);
+        at(1.54, 0.031, 0.03, cream, 0, floor + 0.89, front);
         for (let j = 0; j < 4; j++)
-          box(0.27, 0.28 + j % 2 * 0.1, 0.045, plaster[(i + j + 2) % plaster.length],
-            x + (j - 1.5) * 0.36, floor + 0.74, z + 1.41);
+          at(0.23, 0.28 + j % 2 * 0.1, 0.045, plaster[(i + j + 2) % plaster.length],
+            (j - 1.5) * 0.30, floor + 0.74, front + 0.01, (j - 1.5) * 0.07);
       }
-    }
   }
-  box(15.6, 0.55, 0.36, 0x138576, 0, 0.29, 5.13);
-  for (let i = 0; i < 25; i++) {
-    const x = (i - 12) * 0.58;
-    box(0.69, 0.22, 0.05, i % 3 ? cream : yellow, x, 0.28, 5.33, i % 2 ? -0.49 : 0.49);
+  for (const [x, z, y, w, yaw] of [[-4.53, 1.31, 0.52, 5.8, -0.14], [2.33, 1.78, 0.52, 7.72, 0.11],
+    [-4.19, -1.77, 1.36, 6.1, 0.18], [3.22, -1.47, 1.42, 6.8, -0.14]]) {
+    box(w, y, 0.54, 0xb09170, x, y / 2, z, 0, yaw);
+    box(w, 0.07, 0.56, 0xe5b585, x, y + 0.025, z, 0, yaw);
+  }
+  for (const [x, z, y] of [[-2.44, 0.95, 0.5], [2.5, 1.65, 0.54], [-2.13, -1.99, 1.48], [0.39, -1.29, 1.43]])
+    for (let step = 0; step < 6; step++)
+      box(0.52, y + (step + 1) * 0.15, 0.29, step % 2 ? 0xc49d79 : 0xd0a882,
+        x + step * 0.035, (y + (step + 1) * 0.15) / 2, z - step * 0.255);
+  for (const [i, [x, y, z]] of [[-5.1, 0.54, 1.42], [-0.04, 0.53, 1.59], [5.51, 0.54, 1.47],
+    [4.2, 1.44, -1.57], [-3.43, 1.38, -1.89], [0.3, 0, 4.53], [2.48, 0, 4.38]].entries())
+    fan(box, x, y, z, i + 1);
+  for (const [x, z] of [[-3.51, 4.7], [5.59, 4.34]]) {
+    box(0.34, 0.23, 0.52, 0xa76a47, x, 0.22, z);
+    box(0.23, 0.24, 0.22, 0xd79761, x, 0.36, z + 0.29);
+    for (const side of [-1, 1]) box(0.08, 0.17, 0.39, 0x805332, x + side * 0.105, 0.09, z);
+    box(0.07, 0.24, 0.07, 0x805332, x, 0.34, z - 0.31, 0.44);
+  }
+  for (const [x, z, color] of [[-4.45, 5.02, 0x138576], [3.44, 4.85, 0x367784]]) {
+    box(4.65, 0.67, 0.29, color, x, 0.34, z);
+    for (let i = 0; i < 9; i++)
+      box(0.55, 0.24, 0.06, i % 3 ? cream : yellow, x + (i - 4) * 0.47, 0.36, z + 0.16, i % 2 ? -0.49 : 0.49);
   }
 };
 
@@ -125,13 +158,18 @@ function fan(box: Box, x: number, y: number, z: number, i: number, press = false
 }
 
 const terrace: Model = (box) => {
-  for (let row = 0; row < 5; row++) {
-    const y = 0.32 + row * 0.35, z = 1.64 - row * 0.78;
-    box(8.8, y, 0.82, row % 2 ? 0x718e78 : 0x547267, 0, y / 2, z);
-    for (let seat = 0; seat < 19; seat++)
-      if (seat !== 9 && (seat + row * 7) % 13 !== 0) fan(box, (seat - 9) * 0.46, y, z, seat + row * 7);
+  for (let row = 0; row < 6; row++) {
+    const y = 0.31 + row * 0.43, z = 1.76 - row * 0.68;
+    box(8.9, y, 0.68, row % 2 ? 0x718e78 : 0x547267, 0, y / 2, z);
+    for (let seat = 0; seat < 23; seat++)
+      if (seat !== 7 && seat !== 15) fan(box, (seat - 11) * 0.371, y, z + (seat * 7 % 3 - 1) * 0.064, seat * 11 + row * 7);
   }
-  for (const x of [-3.9, 3.9]) brazilFlag(box, x, 3.0, -1.57, x < 0 ? 1 : -1);
+  for (const x of [-3.9, 0.65, 3.9]) brazilFlag(box, x, 3.2, -1.57, x < 0 ? 1 : -1);
+  for (const [i, x] of [-3.04, 0, 3.04].entries()) {
+    box(2.52, 0.65, 0.12, [green, blue, yellow][i], x, 0.66, 2.11);
+    for (let j = -3; j <= 3; j++)
+      box(0.18, j % 2 ? 0.34 : 0.22, 0.045, i === 2 ? green : cream, x + j * 0.3, 0.71, 2.18, 0.19);
+  }
 };
 
 const press: Model = (box) => {
@@ -279,9 +317,9 @@ export const skyline: Model = (box) => {
 };
 
 export const interlagosSetPieces: { name: string; sample: number; side: number; radius: number; draw: Model; origin?: [number, number, number] }[] = [
-  { name: 'Junção hillside', sample: 760, side: 1, radius: 9.5, draw: houses, origin: [45, 96, -Math.PI / 2] },
+  { name: 'Junção hillside', sample: 760, side: 1, radius: 9.5, draw: houses, origin: [45, 96, -1.36] },
+  { name: 'Senna terrace', sample: 385, side: 1, radius: 4.92, draw: terrace, origin: [87.5, 59, -2.65] },
   { name: 'Senna tribute', sample: 378, side: 1, radius: 3.1, draw: helmet },
-  { name: 'Senna terrace', sample: 392, side: 1, radius: 4.9, draw: terrace },
   { name: 'Senna photographers', sample: 385, side: 1, radius: 2.1, draw: press },
   { name: 'Lago marshal post', sample: 517, side: -1, radius: 2.35, draw: lookout },
   { name: 'Infield fence banners', sample: 605, side: 1, radius: 3.45, draw: fence },
@@ -300,9 +338,9 @@ export const interlagosCornerDressing = corners.flatMap(([, sample], i) => [
 export function buildInterlagosModel(name: string, draw: Model, geometry: THREE.BoxGeometry, material: THREE.MeshBasicMaterial) {
   const boxes: { matrix: THREE.Matrix4; color: number }[] = [];
   const prop = new THREE.Object3D();
-  draw((w, h, d, color, x, y, z, tilt = 0) => {
+  draw((w, h, d, color, x, y, z, tilt = 0, yaw = 0) => {
     prop.position.set(x, y, z);
-    prop.rotation.z = tilt;
+    prop.rotation.set(0, yaw, tilt, 'YXZ');
     prop.scale.set(w, h, d);
     prop.updateMatrix();
     boxes.push({ matrix: prop.matrix.clone(), color });

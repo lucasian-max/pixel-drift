@@ -222,14 +222,16 @@ test('Interlagos corner scenery stays beyond runoff and existing collision footp
   }
   assert.equal(character.children.filter(({ name }) => name === 'Represa fishing boat').length, 3);
   for (const [name, minimum] of [
-    ['Junção hillside', 475], ['Senna terrace', 350], ['Senna photographers', 30],
+    ['Junção hillside', 510], ['Senna terrace', 650], ['Senna photographers', 30],
     ['Senna tribute', 10], ['Lago marshal post', 15], ['Infield food stalls', 75],
     ['Infield fan bus', 20], ['Infield fan cars', 45], ['Infield fan club', 95],
     ['Infield supporters', 95], ['Infield fence banners', 25],
   ]) assert.ok(character.getObjectByName(name)?.count >= minimum, name);
   assert.ok(race.group.getObjectByName('São Paulo skyline').count > 100);
   assert.ok(race.group.getObjectByName('Interlagos flowering groves').children.length > 0);
-  assert.ok(race.group.getObjectByName('Arquibancada crowd').count > 100);
+  const mainStands = race.group.getObjectsByProperty('name', 'Arquibancada crowd');
+  assert.equal(mainStands.length, 4);
+  assert.ok(mainStands.every(({ count }) => count >= 300));
   const matrix = new Matrix4();
   const size = new Vector3();
   const center = new Vector3();

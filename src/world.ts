@@ -2278,18 +2278,27 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         const crowd = buildInterlagosModel('Arquibancada crowd', (box) => {
           const shirts = [0xffcf36, 0x39b868, 0xffe9be, 0x2c70b7, 0xec8348];
           for (let row = 0; row < 4; row++) {
-            for (let seat = 0; seat < 16; seat++) {
-              if (seat === 8 || (seat * 37 + row * 13 + k * 7) % 11 < 2) continue;
+            for (let seat = 0; seat < 25; seat++) {
+              if (seat === 8 || seat === 17) continue;
               const rx = side * (-1.9 + row * 1.2);
-              const y = 0.775 + row * 0.46, z = (seat - 7.5) * 0.77;
-              box(0.28, 0.34, 0.39, shirts[(seat * 7 + row * 3 + k) % shirts.length], rx, y + 0.17, z);
-              box(0.22, 0.23, 0.23, (seat + row) % 2 ? 0xeec49a : 0xa16442, rx, y + 0.45, z);
+              const y = 0.775 + row * 0.46, z = (seat - 12) * 0.49;
+              const shirt = shirts[(seat * 7 + row * 3 + k) % shirts.length];
+              const bob = (seat * 11 + row * 5) % 4 * 0.057;
+              box(0.28, 0.34 + bob, 0.39, shirt, rx, y + 0.17 + bob / 2, z);
+              box(0.22, 0.23, 0.23, (seat + row) % 2 ? 0xeec49a : 0xa16442, rx, y + 0.45 + bob, z);
+              if (seat % 6 === row) box(0.14, 0.33, 0.12, shirt, rx - side * 0.06, y + 0.45, z + 0.22);
             }
           }
-          for (const z of [-4.2, 3.8]) {
+          for (const z of [-4.2, -0.45, 3.8]) {
             const flag = (w: number, h: number, d: number, color: number, fx: number, fy: number, fz: number) =>
               box(d, h, w, color, side * (2.56 - fz), fy, z + fx);
             brazilFlag(flag, 0, 2.82, 0, k % 2 ? -1 : 1);
+          }
+          for (const [i, z] of [-4.32, 0, 4.32].entries()) {
+            const colors = [0x0b8053, 0x3969a1, 0xe4b92e];
+            box(0.12, 0.61, 2.15, colors[(i + k) % 3], -side * 3.11, 1.49, z);
+            for (let stripe = -2; stripe <= 2; stripe++)
+              box(0.04, 0.18 + (stripe & 1) * 0.14, 0.22, 0xf6e9bf, -side * 3.18, 1.48, z + stripe * 0.35);
           }
         }, characterGeometry, characterMaterial);
         g.add(crowd);
@@ -3201,10 +3210,18 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   if (character && characterGeometry && characterMaterial && gardenRocks.length) {
     const garden = new THREE.Group();
     garden.name = 'Interlagos flowering groves';
-    for (let j = 0; j < gardenRocks.length; j += 8) {
+    const beds = new Map<string, Placement[]>();
+    for (const rock of gardenRocks) {
+      const key = `${Math.floor(rock.x / 19)}:${Math.floor(rock.z / 19)}`;
+      const bed = beds.get(key) ?? [];
+      bed.push(rock);
+      beds.set(key, bed);
+    }
+    let tree = 0;
+    for (const bed of beds.values()) {
       garden.add(buildInterlagosModel('Ipê and jacaranda', (put) => {
-        for (const [i, { x, z }] of gardenRocks.slice(j, j + 8).entries())
-          blossom((w, h, d, color, dx, y, dz, tilt) => put(w, h, d, color, x + dx, y, z + dz, tilt), (j + i) % 3, 0.8);
+        for (const { x, z } of bed)
+          blossom((w, h, d, color, dx, y, dz, tilt) => put(w, h, d, color, x + dx, y, z + dz, tilt), tree++ % 3, 0.8);
       }, characterGeometry, characterMaterial));
     }
     group.add(garden);
@@ -3619,10 +3636,12 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       && !nearbyRoad(x, z, ROAD_HALF + 6 + r) && !inLake(x, z, r + 0.5)
       && !touches(x, z, r, colliders) && !touches(x, z, r, visualObstacles);
     const place = ({ name, sample, side, radius, draw, origin }: (typeof interlagosSetPieces)[number]) => {
+      const fallback = sitesAt(sample, side, [8, 10, 12, 14, 16, 19, 22]).flatMap(([x, z, rot]) =>
+        name === 'Infield fan bus' ? [[x, z, rot], [x, z, rot + Math.PI / 2]] as const : [[x, z, rot]] as const);
       const candidates = origin
         ? [origin, ...[0, -3, 3, -6, 6].flatMap((dz) => [2, 4, 6, 8].map((dx) => [origin[0] + dx, origin[1] + dz, origin[2]] as const))]
-        : sitesAt(sample, side, [8, 10, 12, 14, 16, 19, 22]).flatMap(([x, z, rot]) =>
-          name === 'Infield fan bus' ? [[x, z, rot], [x, z, rot + Math.PI / 2]] : [[x, z, rot]]);
+          .concat(fallback)
+        : fallback;
       for (const [x, z, rot] of candidates) {
         if (touches(x, z, radius, sites)) continue;
         const c = Math.cos(rot), s = Math.sin(rot);
