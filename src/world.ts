@@ -3,7 +3,7 @@ import { CAR_COLLISION_RADIUS } from './car';
 import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
-import { buildCoastQuirks, paintCoastGround } from './coast-quirks';
+import { buildCoastQuirks, coastLandmarkReserve, paintCoastGround } from './coast-quirks';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
 
 /* All five are set from the active map in buildWorld. A map may widen its
@@ -1891,6 +1891,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   const shadows: Placement[] = [];
   const rnd = mulberry(90210);
   const taken: { x: number; z: number; r: number }[] = [];
+  if (map.coastQuirks) taken.push(...coastLandmarkReserve(track, ROAD_HALF));
 
   const inLake = (x: number, z: number, pad = 1) => {
     for (const lake of [map.lake, ...(map.lakes ?? [])]) {
@@ -3607,7 +3608,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     update(racer) {
       updateArch?.(racer);
       life?.update(racer);
-      coastQuirks?.update(performance.now() / 1000);
+      coastQuirks?.update(performance.now() / 1000, racer);
       if (skidDirty) {
         skidTex.needsUpdate = true;
         skidDirty = false;

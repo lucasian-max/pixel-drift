@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { buildCoastLandmarks, paintCoastLandmarks } from './coast-landmarks';
+export { coastLandmarkReserve } from './coast-landmarks';
+import { CAR_COLLISION_RADIUS } from './car';
+import { C, CA, SA, inSea, merged, normalAt, seeded, signBoard, boatParts, type P2, type Part, type Water } from './coast-kit';
 
 /* Saltmarsh Coast's character: the hand-placed life of a working fishing
    hamlet on a tidal marsh. Every piece is pinned to a stretch of the circuit
@@ -7,8 +11,6 @@ import * as THREE from 'three';
    few that move (boats, the lighthouse beam, the windpump, flags, laundry)
    are one merged mesh each. */
 
-type P2 = { x: number; z: number };
-type Water = { x: number; z: number; rx: number; rz: number };
 type Box = (g: THREE.Group, w: number, h: number, d: number, color: number,
   x: number, y: number, z: number) => THREE.Object3D;
 
@@ -26,98 +28,6 @@ export interface CoastQuirkContext {
   taken: { x: number; z: number; r: number }[];
   shadows: { x: number; z: number; rot: number; scale: number }[];
   addBox: Box;
-}
-
-const TILT = 0.35;
-const CA = Math.cos(TILT), SA = Math.sin(TILT);
-
-/* The painted sea is an ellipse tilted by 0.35 rad with its waterline 2 m
-   (rx) and 1.8 m (rz) inside the sand. pad > 0 grows it, pad < 0 shrinks it. */
-export function inSea(water: Water[], x: number, z: number, pad = 0) {
-  return water.some((l) => {
-    const dx = x - l.x, dz = z - l.z;
-    const u = dx * CA + dz * SA, v = -dx * SA + dz * CA;
-    return (u / (l.rx - 2 + pad)) ** 2 + (v / (l.rz - 1.8 + pad)) ** 2 < 1;
-  });
-}
-
-function normalAt(track: P2[], i: number) {
-  const n = track.length;
-  const a = track[(i - 3 + n) % n], b = track[(i + 3) % n];
-  const dx = b.x - a.x, dz = b.z - a.z;
-  const len = Math.hypot(dx, dz) || 1;
-  return { nx: dz / len, nz: -dx / len, tx: dx / len, tz: dz / len };
-}
-
-// palette: kept small, since the bake makes one draw call per colour
-const C = {
-  white: 0xf1ece0, cream: 0xe6debc, sand: 0xd8c690, ink: 0x2c3438, slate: 0x4c5a63,
-  red: 0xc4473a, rust: 0x9a4a2e, coral: 0xe5786a, pink: 0xeaa3b4, yellow: 0xe9c04f,
-  mint: 0x8fd0b8, teal: 0x2f7f8a, navy: 0x2b4a6e, sky: 0x8cc4dc, orange: 0xe58a3a,
-  timber: 0x8a6440, darkTimber: 0x5b4130, plank: 0xa9865a, concrete: 0x9ea39b,
-  darkConcrete: 0x6e746d, grey: 0x8b9296, salt: 0xf6f3ea, saltShade: 0xd9d6cc,
-  net: 0x3d5a4a, green: 0x4e7a46, glass: 0xf7e7a0, black: 0x22201e,
-};
-
-type Part = [w: number, h: number, d: number, color: number, x: number, y: number, z: number, ry?: number, rz?: number, rx?: number];
-
-const vcMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-const unitBox = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
-
-/* One mesh from many coloured boxes, for the parts that move. */
-function merged(parts: Part[]) {
-  const src = unitBox.attributes.position;
-  const pos = new Float32Array(parts.length * src.count * 3);
-  const col = new Float32Array(parts.length * src.count * 3);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
-  const v = new THREE.Vector3(), c = new THREE.Color();
-  let k = 0;
-  for (const [w, h, d, color, x, y, z, ry = 0, rz = 0, rx = 0] of parts) {
-    m.compose(new THREE.Vector3(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), new THREE.Vector3(w, h, d));
-    c.setHex(color);
-    for (let i = 0; i < src.count; i++, k++) {
-      v.fromBufferAttribute(src, i).applyMatrix4(m);
-      pos.set([v.x, v.y, v.z], k * 3);
-      col.set([c.r, c.g, c.b], k * 3);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  geo.computeBoundingSphere();
-  return new THREE.Mesh(geo, vcMaterial);
-}
-
-/* A hand-painted board: chunky capitals on a coloured plank. */
-function signBoard(text: string, bg: string, fg: string, w: number, h: number) {
-  const cv = document.createElement('canvas');
-  const scale = 16;
-  cv.width = Math.round(w * scale * 2);
-  cv.height = Math.round(h * scale * 2);
-  const g = cv.getContext('2d')!;
-  g.fillStyle = bg;
-  g.fillRect(0, 0, cv.width, cv.height);
-  g.strokeStyle = 'rgba(0,0,0,0.35)';
-  g.lineWidth = 2;
-  g.strokeRect(1, 1, cv.width - 2, cv.height - 2);
-  g.fillStyle = fg;
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  let size = cv.height * 0.62;
-  g.font = `bold ${size}px "Press Start 2P", monospace`;
-  while (g.measureText(text).width > cv.width * 0.9 && size > 6) {
-    size -= 1;
-    g.font = `bold ${size}px "Press Start 2P", monospace`;
-  }
-  g.fillText(text, cv.width / 2, cv.height / 2 + 1);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
-    new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, side: THREE.DoubleSide }));
-  return mesh;
 }
 
 interface Spec {
@@ -141,6 +51,8 @@ interface Spec {
   draw: (b: Builder) => void;
 }
 
+const CAR_REACH = CAR_COLLISION_RADIUS + 0.1;
+
 interface Builder {
   box: (w: number, h: number, d: number, color: number, x: number, y: number, z: number) => THREE.Object3D;
   /** a moving part: parts in the piece's local frame, then how it moves */
@@ -154,17 +66,6 @@ type Motion =
   | { kind: 'bob'; amp: number; roll: number; speed: number }
   | { kind: 'spin'; axis: 'x' | 'y' | 'z'; speed: number }
   | { kind: 'sway'; axis: 'x' | 'y' | 'z'; amp: number; speed: number };
-
-function seeded(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /* ---------------------------------------------------------------- pieces */
 
@@ -187,11 +88,11 @@ const deckchair = (b: Builder, x: number, z: number, stripe: number, ry: number)
 
 const PIECES: Spec[] = [
   /* ---- the beach straight: a beach on the sea side, the village on the other */
-  { name: 'beach huts', near: [59.5, 17], side: -1, offset: 2.9, r: 1.15, draw: hut(C.coral, C.white, C.white) },
-  { name: 'beach huts', near: [59.5, 17], along: 3, side: -1, offset: 2.9, r: 1.15, draw: hut(C.sky, C.white, C.navy) },
-  { name: 'beach huts', near: [59.5, 17], along: 6, side: -1, offset: 2.9, r: 1.15, draw: hut(C.yellow, C.white, C.red) },
-  { name: 'beach huts', near: [59.5, 17], along: 9, side: -1, offset: 2.9, r: 1.15, draw: hut(C.mint, C.white, C.teal) },
-  { name: 'beach huts', near: [59.5, 17], along: 12, side: -1, offset: 2.9, r: 1.15, draw: hut(C.pink, C.white, C.coral) },
+  { name: 'beach huts', near: [59.5, 17], side: -1, offset: 3.05, r: 1.15, draw: hut(C.coral, C.white, C.white) },
+  { name: 'beach huts', near: [59.5, 17], along: 3, side: -1, offset: 3.05, r: 1.15, draw: hut(C.sky, C.white, C.navy) },
+  { name: 'beach huts', near: [59.5, 17], along: 6, side: -1, offset: 3.05, r: 1.15, draw: hut(C.yellow, C.white, C.red) },
+  { name: 'beach huts', near: [59.5, 17], along: 9, side: -1, offset: 3.05, r: 1.15, draw: hut(C.mint, C.white, C.teal) },
+  { name: 'beach huts', near: [59.5, 17], along: 12, side: -1, offset: 3.05, r: 1.15, draw: hut(C.pink, C.white, C.coral) },
   {
     name: 'sandcastle', near: [59.4, -2], side: -1, offset: 2.4, r: 0.8, ghost: true,
     draw: (b) => {
@@ -235,7 +136,7 @@ const PIECES: Spec[] = [
     },
   },
   {
-    name: 'ice cream van', near: [59.2, -10], side: 1, offset: 3.4, r: 1.6, turn: Math.PI / 2,
+    name: 'ice cream van', near: [64.5, -24], side: 1, offset: 3.4, r: 1.6, turn: Math.PI / 2,
     draw: (b) => {
       b.box(2.8, 1.2, 1.4, C.pink, 0, 0.95, 0);
       b.box(2.8, 0.3, 1.42, C.white, 0, 0.55, 0);
@@ -254,62 +155,18 @@ const PIECES: Spec[] = [
 
   /* ---- the hairpin and the harbour */
   {
-    name: 'lighthouse', near: [71, -49], side: -1, offset: 6.5, r: 2.3,
-    draw: (b) => {
-      b.box(4.2, 0.5, 4.2, C.darkConcrete, 0, 0.25, 0);
-      for (let k = 0; k < 8; k++) {
-        const r = 1.35 - k * 0.07;
-        const color = k % 2 ? C.white : C.red;
-        b.box(r * 2, 1.0, r * 1.2, color, 0, 1.0 + k * 1.0, 0);
-        b.box(r * 1.2, 1.0, r * 2, color, 0, 1.0 + k * 1.0, 0);
-      }
-      b.box(2.5, 0.2, 2.5, C.ink, 0, 8.6, 0);
-      for (const s of [-1, 1]) {
-        b.box(2.5, 0.35, 0.06, C.ink, 0, 8.9, s * 1.22);
-        b.box(0.06, 0.35, 2.5, C.ink, s * 1.22, 8.9, 0);
-      }
-      b.box(1.3, 1.1, 1.3, C.glass, 0, 9.3, 0);
-      b.box(1.5, 0.25, 1.5, C.red, 0, 10.0, 0);
-      b.box(0.9, 0.35, 0.9, C.red, 0, 10.3, 0);
-      b.box(0.12, 0.6, 0.12, C.ink, 0, 10.75, 0);
-      b.box(0.5, 0.9, 0.08, C.navy, 0, 1.0, 0.85);
-      b.moving([[5.5, 0.22, 0.5, C.glass, 2.75, 0, 0], [5.5, 0.22, 0.5, C.glass, -2.75, 0, 0]],
-        { kind: 'spin', axis: 'y', speed: 1.1 }, [0, 9.35, 0]);
-      // a gull on the gallery rail
-      b.box(0.36, 0.22, 0.22, C.white, 0.9, 9.18, 1.22);
-      b.box(0.3, 0.06, 0.26, C.grey, 0.86, 9.3, 1.22);
-      b.box(0.1, 0.06, 0.06, C.orange, 1.12, 9.2, 1.22);
-    },
-  },
-  {
     name: 'harbour crane', near: [54, -55.5], side: -1, offset: 3.5, r: 1.6,
     draw: (b) => {
       b.box(1.6, 0.4, 1.6, C.darkConcrete, 0, 0.2, 0);
       b.box(0.4, 4.6, 0.4, C.yellow, 0, 2.5, 0);
       b.box(1.0, 0.9, 1.0, C.yellow, 0, 4.4, 0);
       b.box(0.5, 0.4, 0.06, C.ink, 0, 4.5, 0.52);
-      const jib = b.box(5.5, 0.28, 0.28, C.yellow, 2.4, 5.2, 0);
-      jib.rotation.z = 0.32;
-      b.box(0.04, 3.2, 0.04, C.ink, 4.9, 4.4, 0);
-      b.box(0.9, 0.5, 0.7, C.navy, 4.9, 2.6, 0);
-      b.box(0.9, 0.08, 0.7, C.white, 4.9, 2.88, 0);
-      b.box(0.9, 0.6, 0.6, C.darkConcrete, -0.9, 4.4, 0);
+      b.moving([
+        [5.5, 0.28, 0.28, C.yellow, 2.4, 0, 0, 0, 0.32], [0.04, 3.2, 0.04, C.ink, 4.9, -0.8, 0],
+        [0.9, 0.5, 0.7, C.navy, 4.9, -2.6, 0], [0.9, 0.08, 0.7, C.white, 4.9, -2.32, 0],
+        [0.9, 0.6, 0.6, C.darkConcrete, -0.9, -0.8, 0],
+      ], { kind: 'sway', axis: 'y', amp: 0.9, speed: 0.45 }, [0, 5.2, 0]);
     },
-  },
-  {
-    name: 'fish crates', near: [61, -58.5], along: 3, side: -1, offset: 2.8, r: 1.1,
-    draw: (b) => {
-      for (const [x, z, y, c] of [[-0.4, 0, 0, C.navy], [0.45, 0.1, 0, C.red], [0, -0.05, 0.42, C.navy], [-0.1, 0.7, 0, C.mint]] as const) {
-        b.box(0.8, 0.4, 0.55, c, x, 0.2 + y, z);
-        b.box(0.66, 0.06, 0.42, C.salt, x, 0.42 + y, z);
-        b.box(0.2, 0.04, 0.08, C.grey, x - 0.1, 0.46 + y, z);
-        b.box(0.2, 0.04, 0.08, C.sky, x + 0.15, 0.46 + y, z + 0.1);
-      }
-    },
-  },
-  {
-    name: 'bollards', near: [64.5, -57], side: -1, offset: 1.6, r: 0.35,
-    draw: (b) => { b.box(0.36, 0.55, 0.36, C.ink, 0, 0.28, 0); b.box(0.46, 0.12, 0.46, C.ink, 0, 0.6, 0); },
   },
   {
     name: 'bollards', near: [57, -57], side: -1, offset: 1.6, r: 0.35,
@@ -424,21 +281,55 @@ const PIECES: Spec[] = [
 
   /* ---- the back straight across the saltmarsh */
   {
-    name: 'shipwreck', near: [-16, 20], side: -1, offset: 6.0, r: 3.0, turn: 0.5,
+    // a beached wooden hull lying parallel to the road, listing away from it,
+    // its road-side planking stove in so the ribs show
+    name: 'shipwreck', near: [-16, 20], side: -1, offset: 6.5, r: 3.4,
     draw: (b) => {
-      const tilt = (o: THREE.Object3D) => { o.rotation.z = 0.32; return o; };
-      tilt(b.box(1.8, 0.5, 5.0, C.rust, 0, 0.25, 0));
-      for (const s of [-1, 1]) tilt(b.box(0.18, 1.2, 4.0, C.rust, s * 0.95, 0.7 + s * 0.3, -0.3));
-      tilt(b.box(1.3, 1.0, 1.0, C.rust, 0, 0.8, 2.2));
-      for (let z = -1.8; z <= 1.0; z += 0.7) {
-        for (const s of [-1, 1]) { const rib = b.box(0.14, 1.5, 0.14, C.darkTimber, s * 0.95, 1.2 + s * 0.3, z); rib.rotation.z = 0.32 - s * 0.25; }
+      const roll = -0.28;
+      const put = (w: number, h: number, d: number, c: number, x: number, y: number, z: number, rx = 0, rz = 0) => {
+        const o = b.box(w, h, d, c, x, y * Math.cos(roll) - z * Math.sin(roll) - 0.2, y * Math.sin(roll) + z * Math.cos(roll));
+        o.rotation.set(rx + roll, 0, rz);
+        return o;
+      };
+      const half = (x: number) => x > 0
+        ? 1.6 * Math.max(0, 1 - (x / 4.4) ** 2) ** 0.7
+        : 1.6 * Math.max(0, 1 - (x / 4.9) ** 2) ** 0.3;
+      const strakes = [0x4e6b3a, C.darkTimber, C.timber, C.rust];
+      put(8.8, 0.3, 0.4, C.darkTimber, -0.2, 0.15, 0);
+      let n = 0;
+      for (let x = -4.4; x <= 4.0; x += 0.42, n++) {
+        const hw = half(x);
+        put(0.43, 0.14, Math.max(0.3, hw * 1.2), C.darkTimber, x, 0.32, 0);
+        for (const s of [-1, 1]) {
+          if (n % 2 === 0) put(0.14, 2.1, 0.14, C.darkTimber, x, 1.2, s * hw * 0.92, s * -0.32);
+          for (let j = 0; j < 4; j++) {
+            const broken = s === 1
+              ? (x > -2.2 && x < 1.6 && j >= 1) || b.rnd() < 0.12
+              : j === 3 && b.rnd() < 0.15;
+            if (broken) continue;
+            put(0.44, 0.42, 0.12, strakes[j], x, 0.5 + j * 0.42, s * (hw * 0.62 + j * 0.11), s * -0.3);
+          }
+        }
       }
-      tilt(b.box(1.0, 0.8, 1.1, C.darkTimber, 0.1, 1.1, 0.9));
-      const mast = b.box(0.16, 3.6, 0.16, C.darkTimber, -0.3, 2.2, 0.4);
-      mast.rotation.set(0.25, 0, 0.55);
-      b.box(0.5, 0.3, 0.4, C.net, 1.4, 0.15, -1.6);
-      b.box(0.36, 0.22, 0.22, C.white, 0.6, 1.5, 2.2);
-      b.box(0.3, 0.06, 0.26, C.grey, 0.56, 1.62, 2.2);
+      for (const x of [-1.6, 0.6, 2.3]) put(0.16, 0.16, half(x) * 2, C.timber, x, 1.7, 0);
+      put(0.24, 3.0, 0.24, C.darkTimber, 4.35, 1.5, 0, 0, -0.25);
+      put(1.8, 0.14, 0.14, C.darkTimber, 5.1, 2.6, 0, 0, 0.32);
+      put(0.16, 1.8, 2.8, C.timber, -4.85, 1.05, 0);
+      put(0.18, 0.3, 1.4, C.cream, -4.95, 1.5, 0);
+      put(1.7, 0.12, 2.8, C.plank, -4.0, 1.75, 0);
+      put(1.1, 0.85, 1.4, C.timber, -3.9, 2.2, 0);
+      put(0.06, 0.35, 0.8, C.ink, -3.33, 2.3, 0);
+      put(0.32, 1.3, 0.32, C.darkTimber, 0.4, 2.0, 0);
+      const mast = b.box(0.24, 0.24, 6.0, C.darkTimber, 0.8, 0.35, -4.2);
+      mast.rotation.set(0.08, 0.35, 0);
+      const yard = b.box(2.6, 0.14, 0.14, C.darkTimber, 1.6, 0.25, -6.2);
+      yard.rotation.y = 0.35;
+      b.box(1.6, 0.25, 1.1, C.net, -1.6, 0.12, -3.2);
+      for (const [x, z] of [[-3, 1.4], [-1, 1.6], [2.2, 1.2], [3.1, -1.1], [-2.4, -1.5]]) b.box(0.5, 0.18, 0.4, 0x4e6b3a, x, 0.1, z);
+      b.box(0.36, 0.22, 0.22, C.white, 4.5, 3.05, 0);
+      b.box(0.3, 0.06, 0.26, C.grey, 4.45, 3.17, 0);
+      b.box(0.1, 0.06, 0.06, C.orange, 4.7, 3.07, 0);
+      b.box(0.45, 0.16, 0.32, C.red, 2.4, 0.08, 2.4);
     },
   },
   {
@@ -539,27 +430,6 @@ const PIECES: Spec[] = [
       b.box(0.6, 0.3, 0.6, C.orange, 0.8, 0.15, -0.6);
     },
   },
-  {
-    name: 'crab shack', near: [15, 56], side: -1, offset: 3.6, r: 2.0,
-    draw: (b) => {
-      b.box(3.0, 1.8, 2.2, C.red, 0, 0.9, 0);
-      for (let x = -1.3; x <= 1.3; x += 0.43) b.box(0.06, 1.8, 2.24, C.rust, x, 0.9, 0);
-      b.box(3.3, 0.24, 2.5, C.slate, 0, 1.92, 0);
-      b.box(2.6, 0.24, 1.6, C.slate, 0, 2.15, 0);
-      b.box(1.0, 1.2, 0.06, C.ink, -0.6, 0.65, 1.11);
-      b.box(1.0, 0.5, 0.06, C.cream, 0.7, 1.2, 1.11);
-      // the crab on the roof
-      b.box(1.4, 0.4, 0.9, C.orange, 0, 2.55, 0);
-      b.box(1.0, 0.2, 0.7, C.coral, 0, 2.8, 0);
-      for (const s of [-1, 1]) {
-        b.box(0.4, 0.3, 0.3, C.orange, s * 0.95, 2.75, 0.55);
-        b.box(0.32, 0.36, 0.18, C.orange, s * 1.1, 2.95, 0.75);
-        for (const z of [-0.35, 0, 0.3]) { const l = b.box(0.5, 0.08, 0.1, C.orange, s * 0.85, 2.45, z); l.rotation.z = s * -0.5; }
-        b.box(0.1, 0.18, 0.1, C.ink, s * 0.25, 2.95, 0.42);
-      }
-      b.sign('CRAB', '#f1ece0', '#c4473a', 1.0, 0.4, 0.7, 1.2, 1.35, 0);
-    },
-  },
 
   /* ---- the run home: the caravan park */
   {
@@ -626,44 +496,19 @@ function caravan(b: Builder, stripe: number) {
    own swell. Absolute spots: the water decides, not the circuit. */
 const BOATS: { at: [number, number]; rot: number; kind: 'trawler' | 'dinghy' | 'yacht'; hull: number }[] = [
   { at: [51, -73], rot: 0.35, kind: 'trawler', hull: C.navy },
-  { at: [59, -71], rot: 0.5, kind: 'dinghy', hull: C.red },
-  { at: [66, -70], rot: 0.2, kind: 'yacht', hull: C.white },
+  { at: [57, -70.5], rot: 0.5, kind: 'dinghy', hull: C.red },
+  { at: [68, -79], rot: 0.2, kind: 'yacht', hull: C.white },
   { at: [44, -77], rot: 0.4, kind: 'dinghy', hull: C.yellow },
   { at: [72, -15], rot: 1.9, kind: 'trawler', hull: C.red },
   { at: [74, -33], rot: 1.7, kind: 'yacht', hull: C.white },
   { at: [70.5, 4], rot: 2.0, kind: 'dinghy', hull: C.teal },
 ];
 
-function boatParts(kind: string, hull: number): Part[] {
-  if (kind === 'trawler') {
-    return [
-      [1.7, 0.7, 4.2, hull, 0, 0.2, 0], [1.2, 0.6, 0.7, hull, 0, 0.25, 2.4],
-      [1.76, 0.14, 4.26, C.white, 0, 0.6, 0], [1.4, 0.1, 3.6, C.plank, 0, 0.58, -0.1],
-      [1.2, 1.0, 1.2, C.white, 0, 1.15, 0.6], [1.3, 0.14, 1.3, C.red, 0, 1.72, 0.6],
-      [0.9, 0.3, 0.05, C.sky, 0, 1.35, 1.22], [0.1, 2.6, 0.1, C.timber, 0, 2.0, -0.6],
-      [1.6, 0.06, 0.06, C.timber, 0, 2.6, -0.6], [0.9, 0.5, 0.9, C.net, 0, 0.85, -1.4],
-      [0.2, 0.2, 0.2, C.orange, 0.9, 0.6, 1.0], [0.2, 0.2, 0.2, C.orange, -0.9, 0.6, -0.4],
-    ];
-  }
-  if (kind === 'yacht') {
-    return [
-      [1.3, 0.5, 3.6, hull, 0, 0.15, 0], [0.9, 0.4, 0.6, hull, 0, 0.15, 2.0],
-      [1.0, 0.1, 3.0, C.plank, 0, 0.42, -0.1], [0.8, 0.35, 1.0, C.white, 0, 0.6, -0.3],
-      [0.08, 4.2, 0.08, C.white, 0, 2.5, 0.4], [0.06, 0.06, 1.8, C.white, 0, 0.9, -0.5],
-      [0.04, 3.2, 1.2, C.cream, 0, 2.3, -0.2], [1.36, 0.08, 3.66, C.navy, 0, 0.32, 0],
-    ];
-  }
-  return [
-    [0.9, 0.36, 2.0, hull, 0, 0.12, 0], [0.6, 0.36, 0.4, hull, 0, 0.12, 1.15],
-    [0.7, 0.08, 1.8, C.plank, 0, 0.3, 0], [0.9, 0.06, 0.2, C.timber, 0, 0.34, 0.1],
-    [0.2, 0.3, 0.2, C.ink, 0, 0.35, -1.0],
-  ];
-}
-
 /* ----------------------------------------------------------------- build */
 
 export function buildCoastQuirks(ctx: CoastQuirkContext) {
   const { track, roadHalf, water, colliders, taken, shadows } = ctx;
+  for (let i = taken.length - 1; i >= 0; i--) if ('coastReserve' in taken[i]) taken.splice(i, 1);
   const rnd = seeded(4401);
   const live = new THREE.Group();
   live.name = 'coast-quirks-live';
@@ -712,8 +557,8 @@ export function buildCoastQuirks(ctx: CoastQuirkContext) {
         const dist = spec.side * (roadHalf + spec.offset + dof);
         const x = track[i].x + nx * dist, z = track[i].z + nz * dist;
         if (Math.abs(x) > ctx.half - 1 || Math.abs(z) > ctx.half - 1) continue;
-        // solid pieces stay out of reach of the car's 1.9 m collision radius while it is on the tarmac
-        if (ctx.nearbyRoad(x, z, roadHalf + spec.r + (spec.ghost ? 0.9 : 2.3))) continue;
+        // a solid piece's collider (0.8 r) stays out of the car's reach while the car is on the tarmac
+        if (ctx.nearbyRoad(x, z, roadHalf + (spec.ghost ? spec.r + 0.9 : spec.r * 0.8 + CAR_REACH))) continue;
         if (spec.wet ? !inSea(water, x, z, -spec.r) : inSea(water, x, z, spec.r * 0.5)) continue;
         if (!clearOf(x, z, spec.r)) continue;
         const g = new THREE.Group();
@@ -753,12 +598,17 @@ export function buildCoastQuirks(ctx: CoastQuirkContext) {
     placed.push(`boat ${boat.kind}`);
   }
 
+  const landmarks = buildCoastLandmarks(ctx, statics, live);
+  placed.push(...landmarks.placed);
+  skipped.push(...landmarks.skipped);
+
   ctx.group.add(statics, live);
   live.userData.coastQuirks = { placed, skipped };
 
   return {
     placed, skipped,
-    update(time: number) {
+    update(time: number, racer?: P2) {
+      landmarks.update(time, racer);
       for (const m of movers) {
         const t = time * (m.motion as { speed: number }).speed + m.phase;
         const mo = m.motion;
@@ -864,4 +714,5 @@ export function paintCoastGround(g: CanvasRenderingContext2D, track: P2[], water
   g.fillStyle = 'rgba(63,91,58,0.7)';
   g.fillRect(4.5 * ppu, -1.4 * ppu, 3 * ppu, 2.8 * ppu);
   g.restore();
+  paintCoastLandmarks(g, track, water, roadHalf, toPx, ppu);
 }
