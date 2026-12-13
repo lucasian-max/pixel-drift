@@ -189,13 +189,13 @@ export class TrackFrame {
 
 /* The loop the harbour trawler steams round its basin; moorings keep clear of it. */
 export function trawlerPath(basin: Water) {
-  const a = basin.rx - 9, b = basin.rz - 5.4;
+  const a = basin.rx - 12, b = basin.rz - 6.4;
   return (th: number): P2 => {
     const u = Math.cos(th) * a, v = Math.sin(th) * b;
     return { x: basin.x + u * CA - v * SA, z: basin.z + u * SA + v * CA };
   };
 }
-export const TRAWLER_LANE = 3.4;
+export const TRAWLER_LANE = 2.6;
 
 /* The tidal creek that wanders beside the marsh stretch of the lap, so the
    painted ground, the reeds and the wading birds all agree on where it is. */

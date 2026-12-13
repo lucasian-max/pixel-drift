@@ -495,10 +495,10 @@ function caravan(b: Builder, stripe: number) {
 /* Boats moored in the harbour basin and off the beach, each rocking on its
    own swell. Absolute spots: the water decides, not the circuit. */
 const BOATS: { at: [number, number]; rot: number; kind: 'trawler' | 'dinghy' | 'yacht'; hull: number }[] = [
-  { at: [51, -73], rot: 0.35, kind: 'trawler', hull: C.navy },
-  { at: [57, -70.5], rot: 0.5, kind: 'dinghy', hull: C.red },
-  { at: [68, -79], rot: 0.2, kind: 'yacht', hull: C.white },
-  { at: [44, -77], rot: 0.4, kind: 'dinghy', hull: C.yellow },
+  { at: [44.5, -77.8], rot: 0.35, kind: 'trawler', hull: C.navy },
+  { at: [69.8, -68.5], rot: 0.5, kind: 'dinghy', hull: C.red },
+  { at: [71.5, -73.2], rot: 0.2, kind: 'yacht', hull: C.white },
+  { at: [46.2, -82.5], rot: 0.4, kind: 'dinghy', hull: C.yellow },
   { at: [72, -15], rot: 1.9, kind: 'trawler', hull: C.red },
   { at: [74, -33], rot: 1.7, kind: 'yacht', hull: C.white },
   { at: [70.5, 4], rot: 2.0, kind: 'dinghy', hull: C.teal },
