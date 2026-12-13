@@ -3,8 +3,9 @@ import { CAR_COLLISION_RADIUS } from './car';
 import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
-import { buildCoastQuirks, paintCoastGround } from './coast-quirks';
+import { buildCoastQuirks, coastLandmarkReserve, paintCoastGround } from './coast-quirks';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
+import { createSakuraCanopy, dressSakuraCircuit } from './sakura-scenery';
 import { animateWater, SHORE_ROTATION, SWASH_WIDTH, waterRadii } from './water';
 
 /* All five are set from the active map in buildWorld. A map may widen its
@@ -1411,6 +1412,24 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean,
 
   g.globalAlpha = 1;
 
+  if (map.id === 'sakura') {
+    const petal = mulberry(4791);
+    for (let i = 0; i < track.length; i++) {
+      const { x, z } = track[i];
+      if (x < 14 || x > 44 || z < 14 || z > 37) continue;
+      const a = track[i], b = track[(i + 1) % track.length];
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < 6; k++) {
+          const p = edgeAt(track, i, side * (ROAD_HALF - petal() ** 1.7 * 2.8));
+          const t = petal();
+          g.fillStyle = petal() < 0.55 ? 'rgba(255,206,221,0.62)' : 'rgba(221,117,158,0.68)';
+          g.fillRect((p.x + (b.x - a.x) * t + HALF_G) * PPU,
+            (p.z + (b.z - a.z) * t + HALF_G) * PPU, 1 + (k % 3), k % 2 + 1);
+        }
+      }
+    }
+  }
+
   const gap = track.findIndex((_, i) => elevated(i));
   const markRoad = (path: P2[], paint: (run: P2[], closed: boolean) => void) => {
     if (gap < 0) { paint(path, true); return; }
@@ -1899,6 +1918,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   const shadows: Placement[] = [];
   const rnd = mulberry(90210);
   const taken: { x: number; z: number; r: number }[] = [];
+  if (map.coastQuirks) taken.push(...coastLandmarkReserve(track, ROAD_HALF));
 
   const inLake = (x: number, z: number, pad = 1) => {
     for (const lake of [map.lake, ...(map.lakes ?? [])]) {
@@ -2900,6 +2920,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     group.add(g);
   }
 
+  const sakuraCanopy = map.id === 'sakura' ? createSakuraCanopy(group, track, ROAD_HALF) : undefined;
   if (map.torii) {
     const t = map.torii;
     const g = new THREE.Group();
@@ -2908,11 +2929,14 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const postOffset = ROAD_HALF + 2.7;
     g.scale.set(postOffset / 2.2, t.scale, t.scale);
     const red = 0xc8463c, ink = 0x1d1f24;
-    addBox(g, 0.55, 6.0, 0.55, red, -2.2, 3.0, 0);
-    addBox(g, 0.55, 6.0, 0.55, red, 2.2, 3.0, 0);
-    addBox(g, 6.3, 0.50, 0.70, red, 0, 6.1, 0);
-    addBox(g, 5.4, 0.36, 0.62, red, 0, 4.9, 0);
-    addBox(g, 6.9, 0.14, 0.82, ink, 0, 6.42, 0);
+    const upperTorii = sakuraCanopy?.gateBox ?? addBox;
+    for (const x of [-2.2, 2.2]) {
+      addBox(g, 0.55, 0.65, 0.55, red, x, 0.325, 0);
+      upperTorii(g, 0.55, 5.35, 0.55, red, x, 3.325, 0);
+    }
+    upperTorii(g, 6.3, 0.50, 0.70, red, 0, 6.1, 0);
+    upperTorii(g, 5.4, 0.36, 0.62, red, 0, 4.9, 0);
+    upperTorii(g, 6.9, 0.14, 0.82, ink, 0, 6.42, 0);
     addBox(g, 0.8, 0.25, 0.8, ink, -2.2, 0.12, 0);
     addBox(g, 0.8, 0.25, 0.8, ink, 2.2, 0.12, 0);
     group.add(g);
@@ -3518,6 +3542,16 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   }
   group.add(instancedStack(markerTex, defs[markerSprite], markers, tint));
 
+  let updateSakura: (() => void) | undefined;
+  if (sakuraCanopy && map.lake) {
+    const clear = (x: number, z: number, r: number) => (
+      !nearbyRoad(x, z, ROAD_HALF + 1 + r)
+      && !inLake(x, z, r)
+      && !colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + r)
+    );
+    updateSakura = dressSakuraCircuit(group, addBox, sakuraCanopy.box, clear, map.lake, track);
+  }
+
   const life = sceneryExists(map.id) ? createSceneryLife(map.id, HALF) : undefined;
   if (sceneryExists(map.id)) {
     const biome = map.id;
@@ -3604,6 +3638,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   // Everything above drew boxes one mesh at a time. Collapse them now: one
   // instanced mesh per colour for the whole furniture layer of the map.
   bakeBoxes(group);
+  sakuraCanopy?.finish();
   if (life) group.add(life.group);
 
   return {
@@ -3617,12 +3652,14 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     bridgeColliders: bridge ? bridgeColliders : undefined,
     update(racer) {
       updateArch?.(racer);
+      sakuraCanopy?.update(racer);
       life?.update(racer);
       if (updateWater || coastQuirks) {
         const now = performance.now() / 1000;
         updateWater?.(now);
-        coastQuirks?.update(now);
+        coastQuirks?.update(now, racer);
       }
+      if (racer) updateSakura?.();
       if (skidDirty) {
         skidTex.needsUpdate = true;
         skidDirty = false;
