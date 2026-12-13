@@ -5,11 +5,10 @@ type Point = { x: number; z: number };
 type XYZ = [number, number, number];
 type XZ = [number, number];
 
-const carFootprints = new WeakMap<THREE.Object3D, XZ[][]>();
-const bowSupports = [
-  { width: 1.8, height: 0.33, depth: 0.75, y: 0.2 },
-  { width: 1.1, height: 1.28, depth: 0.68, y: 0.82 },
-];
+type BowFootprint = { foot: XZ[]; post: XZ[][] };
+const carFootprints = new WeakMap<THREE.Object3D, BowFootprint>();
+const bowFoot = { width: 1.8, height: 0.33, depth: 0.75, y: 0.2 };
+const bowPost = { width: 1.1, height: 1.28, depth: 0.68, y: 0.82 };
 function convexFootprint(points: XZ[]) {
   const halfHull = (sorted: XZ[]) => {
     const edge: XZ[] = [];
@@ -33,7 +32,7 @@ function carFootprint(model: THREE.Object3D, steer: number) {
   model.updateWorldMatrix(true, true);
   const inverse = model.matrixWorld.clone().invert();
   const local = new THREE.Matrix4(), vertex = new THREE.Vector3();
-  const append = (part: THREE.Object3D, bands: XZ[][], adjustment?: THREE.Matrix4) => {
+  const append = (part: THREE.Object3D, footprint: BowFootprint, adjustment?: THREE.Matrix4) => {
     if (!(part instanceof THREE.Mesh) || part.userData.isOutline) return;
     const vertices = part.geometry.getAttribute('position');
     if (!vertices) return;
@@ -47,22 +46,23 @@ function carFootprint(model: THREE.Object3D, steer: number) {
       maxY = Math.max(maxY, vertex.y);
       points.push([-vertex.x, -vertex.z]);
     }
-    for (const [i, { height, y }] of bowSupports.entries()) {
-      if (minY <= y + height / 2 && maxY >= y - height / 2) bands[i].push(...points);
-    }
+    const reaches = ({ height, y }: typeof bowFoot) => minY <= y + height / 2 && maxY >= y - height / 2;
+    if (reaches(bowFoot)) footprint.foot.push(...points);
+    if (reaches(bowPost)) footprint.post.push(convexFootprint(points));
   };
   if (!body) {
-    const points: XZ[][] = bowSupports.map(() => []);
+    const points: BowFootprint = { foot: [], post: [] };
     model.traverse((part) => {
       for (let p: THREE.Object3D | null = part; p !== model && p; p = p.parent) {
         if (mounts.includes(p)) return;
       }
       append(part, points);
     });
-    body = points.map(convexFootprint);
+    points.foot = convexFootprint(points.foot);
+    body = points;
     carFootprints.set(model, body);
   }
-  const points = body.map(band => band.slice());
+  const points = { foot: body.foot.slice(), post: body.post.slice() };
   for (const mount of mounts) {
     const { x, y, z } = mount.position;
     const delta = (mount.userData.baseY ?? mount.rotation.y) + steer - mount.rotation.y;
@@ -70,7 +70,8 @@ function carFootprint(model: THREE.Object3D, steer: number) {
       .multiply(new THREE.Matrix4().makeRotationY(delta)).multiply(new THREE.Matrix4().makeTranslation(-x, -y, -z));
     mount.traverse(part => append(part, points, adjustment));
   }
-  return points.map(convexFootprint);
+  points.foot = convexFootprint(points.foot);
+  return points;
 }
 
 const amber = 0xe8a545, dark = 0x2b3940, steel = 0x627178, rust = 0xa64c36;
@@ -484,7 +485,7 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   const bow = stations.filter(([z]) => z <= bowEnd);
   const bowStart = bow[0][0];
   const boxContact = (corners: XZ[], width: number, boxDepth: number) => {
-    if (!corners.length) return;
+    if (corners.length < 3) return;
     const axes = [[1, 0], [0, 1], ...corners.map(([a, b], i) => {
       const [c, d] = corners[(i + 1) % corners.length];
       const length = Math.hypot(d - b, c - a);
@@ -507,12 +508,13 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   const bowContact = (x: number, z: number, heading: number, model: THREE.Object3D, steer: number) => {
     if (Math.abs(x - shipX) > 3.5 || Math.abs(z - bowStart) > 3.5) return;
     const cos = Math.cos(heading), sin = Math.sin(heading);
-    let contact: ReturnType<typeof boxContact>;
-    for (const [i, footprint] of carFootprint(model, steer).entries()) {
-      const { width, depth } = bowSupports[i];
-      const corners: XZ[] = footprint.map(([u, v]) =>
-        [x - shipX + cos * u + sin * v, z - bowStart - sin * u + cos * v]);
-      const hit = boxContact(corners, width, depth);
+    const { foot, post } = carFootprint(model, steer);
+    const supportContact = (points: XZ[], { width, depth }: typeof bowFoot) =>
+      boxContact(points.map(([u, v]) =>
+        [x - shipX + cos * u + sin * v, z - bowStart - sin * u + cos * v]), width, depth);
+    let contact = supportContact(foot, bowFoot);
+    for (const part of post) {
+      const hit = supportContact(part, bowPost);
       if (hit && (!contact || hit.depth > contact.depth)) contact = hit;
     }
     return contact;
@@ -531,9 +533,8 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   }
   for (const [z, breadth] of stations) {
     if (z >= bowEnd && z < sternZ) colliders.push({ x: shipX, z, r: Math.min(breadth + 0.55, sternZ - z) });
-    const [foot, post] = bowSupports;
-    box(Math.max(foot.width, breadth * 1.34), foot.height, foot.depth, rust, shipX, foot.y, z);
-    box(Math.max(post.width, breadth * 0.46), post.height, post.depth, steel, shipX, post.y, z);
+    box(Math.max(bowFoot.width, breadth * 1.34), bowFoot.height, bowFoot.depth, rust, shipX, bowFoot.y, z);
+    box(Math.max(bowPost.width, breadth * 0.46), bowPost.height, bowPost.depth, steel, shipX, bowPost.y, z);
     if (z <= 4) {
       const left = hullPoint(z, breadth, 4, -1), right = hullPoint(z, breadth, 4, 1);
       beam(left, right, 0.26, 0xbe865e);

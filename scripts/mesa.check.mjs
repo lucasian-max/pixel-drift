@@ -265,7 +265,7 @@ test('Breaker Yard stops the spare wheel at the bow post, but not at the lower f
   const race = await buildWorld(new Scene(), 'breaker');
   const post = new Box3(new Vector3(56.45, 0.18, -25.34), new Vector3(57.55, 1.46, -24.66));
   const point = new Vector3();
-  for (const x of [57, 58.35]) {
+  for (const x of [57, 57.9, 58.35]) {
     const car = new Car();
     car.variant = 2;
     await car.init(race);
@@ -288,9 +288,8 @@ test('Breaker Yard stops the spare wheel at the bow post, but not at the lower f
       });
     }
     assert.equal(impacts, 1);
-    if (x === 57) {
-      assert.ok(penetration < 0.005, `spare wheel enters post by ${penetration.toFixed(3)} m`);
-    } else {
+    assert.ok(penetration < 0.005, `spare wheel enters post by ${penetration.toFixed(3)} m at x=${x}`);
+    if (x !== 57) {
       const bumperGap = -25.375 - (car.z + 2.32);
       assert.ok(bumperGap < 0.1, `bow impact with a ${bumperGap.toFixed(3)} m rear bumper gap`);
     }
