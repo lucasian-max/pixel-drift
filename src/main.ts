@@ -1680,8 +1680,10 @@ async function boot() {
     }
 
     const chaseZoom = raceChase ? chaseZoomOut(track, idx, car.onRoad ? car.speed : 0) : 0;
-    const dockFrame = raceChase && mapId === 'breaker' ? breakerDockCamera(idx, car, camYaw) : undefined;
-    const wantZoom = 1 + Math.min(0.14, Math.abs(car.speed) * 0.0048) + chaseZoom + (dockFrame?.zoom ?? 0);
+    const baseZoom = 1 + Math.min(0.14, Math.abs(car.speed) * 0.0048) + chaseZoom;
+    const dockFrame = raceChase && mapId === 'breaker'
+      ? breakerDockCamera(idx, car, camYaw, baseZoom, uiCanvas.width / Math.max(1, uiCanvas.height)) : undefined;
+    const wantZoom = baseZoom + (dockFrame?.zoom ?? 0);
     speedZoom += (wantZoom - speedZoom) * (1 - Math.exp(-dt * 2.5));
     layout();
     const dockOffset = breakerDockOffset(dockFrame?.offset ?? 0, camera.right);

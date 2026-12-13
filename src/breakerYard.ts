@@ -17,12 +17,12 @@ const workLights = [[-70, -6, 9, 5], [-15, -44, 10, 5], [60, -32, 9, 5],
   [71, -20, 7, 8], [76, 0, 7, 10], [76, 18, 7, 9], [68, 33, 8, 7],
   [60, 42, 10, 6], [16, 54, 11, 5]];
 
-export function breakerDockCamera(index: number, car: Point, yaw: number) {
+export function breakerDockCamera(index: number, car: Point, yaw: number, baseZoom: number, aspect: number) {
   const blend = THREE.MathUtils.smoothstep(index, 401, 460)
     * (1 - THREE.MathUtils.smoothstep(index, 650, 707));
   const side = (shipX - car.x) * Math.cos(yaw) - (shipZ - car.z) * Math.sin(yaw);
   return {
-    zoom: 0.59 * blend,
+    zoom: (0.59 + (baseZoom + 0.59) * Math.max(0, 1.5 / aspect - 1)) * blend,
     offset: THREE.MathUtils.clamp(side * 0.52, -10, 10) * blend,
   };
 }

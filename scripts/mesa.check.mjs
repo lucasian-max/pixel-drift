@@ -288,14 +288,17 @@ test('Breaker Yard frames both the hull and the road ahead along the ship slide'
   const hull = yard.getObjectByName('breaker-hull');
   const track = race.track;
   race.group.updateMatrixWorld(true);
-  assert.deepEqual(breakerDockCamera(360, track[360], 0), { zoom: 0, offset: 0 });
-  assert.deepEqual(breakerDockCamera(740, track[740], 0), { zoom: 0, offset: 0 });
-  for (const i of [460, 500, 547, 592, 650]) {
+  const baseZoom = 1.34;
+  assert.deepEqual(breakerDockCamera(360, track[360], 0, baseZoom, 390 / 844), { zoom: 0, offset: 0 });
+  assert.deepEqual(breakerDockCamera(740, track[740], 0, baseZoom, 390 / 844), { zoom: 0, offset: 0 });
+  const views = [16 / 9, 390 / 844, 360 / 800];
+  const samples = [460, 500, 547, 592, 650];
+  for (const [aspect, i] of views.flatMap((aspect) => samples.map((i) => [aspect, i]))) {
     const p = track[i], ahead = track[i + 20], next = track[i + 2];
     const yaw = Math.atan2(p.x - next.x, p.z - next.z);
     const pitch = 50 * Math.PI / 180;
-    const { zoom, offset: dockOffset } = breakerDockCamera(i, p, yaw);
-    const h = 14 * (1.34 + zoom) / 2, w = h * 16 / 9;
+    const { zoom, offset: dockOffset } = breakerDockCamera(i, p, yaw, baseZoom, aspect);
+    const h = 14 * (baseZoom + zoom) / 2, w = h * aspect;
     const offset = breakerDockOffset(dockOffset, w);
     const camera = new OrthographicCamera(-w, w, h, -h, 0.1, 600);
     const focus = new Vector3(
@@ -316,19 +319,9 @@ test('Breaker Yard frames both the hull and the road ahead along the ship slide'
       const hit = ray.intersectObject(yard, true)[0];
       if (hit?.object.parent === hull) hits++;
     }
-    assert.ok(hits >= 9, `only ${hits}% of hull samples visible at ${i}`);
-
-    const phoneWidth = h * 390 / 844;
-    const phoneOffset = breakerDockOffset(dockOffset, phoneWidth);
-    const shift = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(phoneOffset - offset);
-    camera.left = -phoneWidth;
-    camera.right = phoneWidth;
-    camera.position.add(shift);
-    camera.lookAt(focus.add(shift));
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld(true);
+    assert.ok(hits >= (aspect < 1 ? 4 : 9), `only ${hits}% of hull samples visible at ${i} (aspect ${aspect})`);
     const car = new Vector3(p.x, 0, p.z).project(camera);
-    assert.ok(Math.abs(car.x) <= 0.5, `portrait chase puts the car near or beyond the edge at ${i}`);
+    assert.ok(Math.abs(car.x) <= 0.5 && Math.abs(car.y) < 0.9, `car near or beyond the edge at ${i} (aspect ${aspect})`);
   }
 });
 
