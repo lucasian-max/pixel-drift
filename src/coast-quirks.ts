@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { buildCoastLandmarks, paintCoastLandmarks } from './coast-landmarks';
 export { coastLandmarkReserve } from './coast-landmarks';
 import { CAR_COLLISION_RADIUS } from './car';
-import { C, CA, SA, inSea, merged, normalAt, seeded, signBoard, boatParts, type P2, type Part, type Water } from './coast-kit';
+import { C, CA, SA, inSea, merged, normalAt, seeded, signBoard, boatParts, trawlerPath, TRAWLER_LANE, type P2, type Part, type Water } from './coast-kit';
 
 /* Saltmarsh Coast's character: the hand-placed life of a working fishing
    hamlet on a tidal marsh. Every piece is pinned to a stretch of the circuit
@@ -495,10 +495,10 @@ function caravan(b: Builder, stripe: number) {
 /* Boats moored in the harbour basin and off the beach, each rocking on its
    own swell. Absolute spots: the water decides, not the circuit. */
 const BOATS: { at: [number, number]; rot: number; kind: 'trawler' | 'dinghy' | 'yacht'; hull: number }[] = [
-  { at: [51, -73], rot: 0.35, kind: 'trawler', hull: C.navy },
-  { at: [57, -70.5], rot: 0.5, kind: 'dinghy', hull: C.red },
-  { at: [68, -79], rot: 0.2, kind: 'yacht', hull: C.white },
-  { at: [44, -77], rot: 0.4, kind: 'dinghy', hull: C.yellow },
+  { at: [44.5, -77.8], rot: 0.35, kind: 'trawler', hull: C.navy },
+  { at: [69.8, -68.5], rot: 0.5, kind: 'dinghy', hull: C.red },
+  { at: [71.5, -73.2], rot: 0.2, kind: 'yacht', hull: C.white },
+  { at: [46.2, -82.5], rot: 0.4, kind: 'dinghy', hull: C.yellow },
   { at: [72, -15], rot: 1.9, kind: 'trawler', hull: C.red },
   { at: [74, -33], rot: 1.7, kind: 'yacht', hull: C.white },
   { at: [70.5, 4], rot: 2.0, kind: 'dinghy', hull: C.teal },
@@ -581,12 +581,16 @@ export function buildCoastQuirks(ctx: CoastQuirkContext) {
     if (!done) skipped.push(spec.name);
   }
 
+  const basin = water.reduce((a, w) => (w.rx * w.rz < a.rx * a.rz ? w : a));
+  const lanePath = trawlerPath(basin);
+  const lane = Array.from({ length: 96 }, (_, k) => lanePath((k / 96) * Math.PI * 2));
+  const inLane = (x: number, z: number) => lane.some((p) => Math.hypot(p.x - x, p.z - z) < TRAWLER_LANE);
   for (const boat of BOATS) {
     let spot: [number, number] | null = null;
     for (let k = 0; k < 24 && !spot; k++) {
       const a = k * 2.4, r = k * 0.6;
       const x = boat.at[0] + Math.cos(a) * r, z = boat.at[1] + Math.sin(a) * r;
-      if (inSea(water, x, z, -2.6) && !ctx.nearbyRoad(x, z, roadHalf + 3)) spot = [x, z];
+      if (inSea(water, x, z, -2.6) && !ctx.nearbyRoad(x, z, roadHalf + 3) && !inLane(x, z)) spot = [x, z];
     }
     if (!spot) { skipped.push(`boat ${boat.kind}`); continue; }
     const holder = new THREE.Object3D();

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   C, CA, SA, RAIL_DIST, TrackFrame, boatParts, creekDist, inSea, marshSpan, merged, seeded, signBoard,
-  southSpan, type P2, type Part, type Water,
+  southSpan, trawlerPath, type P2, type Part, type Water,
 } from './coast-kit';
 import type { CoastQuirkContext } from './coast-quirks';
 import { CAR_COLLISION_RADIUS } from './car';
@@ -257,11 +257,7 @@ export function buildCoastLandmarks(ctx: CoastQuirkContext, statics: THREE.Group
     }
 
     // a trawler working the basin, wake and gulls behind it
-    const a = basin.rx - 9, b = basin.rz - 5.4;
-    const pathAt = (th: number) => {
-      const u = Math.cos(th) * a, v = Math.sin(th) * b;
-      return { x: basin.x + u * CA - v * SA, z: basin.z + u * SA + v * CA };
-    };
+    const pathAt = trawlerPath(basin);
     const trawler = mover(boatParts('trawler', C.red), 0, 0, 0);
     trawler.scale.setScalar(1.15);
     const wakeMat = new THREE.MeshBasicMaterial({ color: 0xeef6f2, transparent: true, opacity: 0.6, toneMapped: false });
@@ -913,9 +909,30 @@ export function paintCoastLandmarks(g: CanvasRenderingContext2D, track: P2[], wa
 
   /* the crab shack's patch of beach */
   {
+    // painted on its own layer with the road and kerbs cut out, since the
+    // chicane's other leg passes inside the patch
     const c = F.at(F.sOf(15, 56), -1, roadHalf + 5.4);
-    blob(c.x, c.z, 7.5, 6, '#dccb94');
-    blob(c.x, c.z, 6, 4.5, '#e3d4a2');
+    const R = 7.5, size = Math.ceil(2 * R * ppu);
+    const [ox, oy] = toPx(c.x - R, c.z - R);
+    const layer = document.createElement('canvas');
+    layer.width = layer.height = size;
+    const l = layer.getContext('2d')!;
+    const at = (x: number, z: number): [number, number] => { const [px, py] = toPx(x, z); return [px - ox, py - oy]; };
+    for (const [rx, rz, color] of [[7.5, 6, '#dccb94'], [6, 4.5, '#e3d4a2']] as const) {
+      const [cx, cy] = at(c.x, c.z);
+      l.fillStyle = color;
+      l.beginPath();
+      l.ellipse(cx, cy, rx * ppu, rz * ppu, 0, 0, Math.PI * 2);
+      l.fill();
+    }
+    l.globalCompositeOperation = 'destination-out';
+    l.lineWidth = 2 * (roadHalf + 1.2) * ppu;
+    l.lineJoin = 'round';
+    l.beginPath();
+    track.forEach((p, i) => { const [px, py] = at(p.x, p.z); if (i) l.lineTo(px, py); else l.moveTo(px, py); });
+    l.closePath();
+    l.stroke();
+    g.drawImage(layer, ox, oy);
   }
 
   /* the salt railway: rails and sleepers */

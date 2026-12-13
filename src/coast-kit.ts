@@ -174,14 +174,28 @@ export class TrackFrame {
   at(s: number, side = 0, dist = 0) {
     const i = this.indexAt(s);
     const { nx, nz, tx, tz } = normalAt(this.track, i);
-    const p = this.track[i];
-    return { x: p.x + nx * side * dist, z: p.z + nz * side * dist, tx, tz, nx, nz, i };
+    const p = this.track[i], q = this.track[(i + 1) % this.track.length];
+    const m = ((s % this.total) + this.total) % this.total;
+    const seg = (this.cum[i + 1] ?? this.total) - this.cum[i];
+    const f = seg > 0 ? (m - this.cum[i]) / seg : 0;
+    const x = p.x + (q.x - p.x) * f, z = p.z + (q.z - p.z) * f;
+    return { x: x + nx * side * dist, z: z + nz * side * dist, tx, tz, nx, nz, i };
   }
   nearRoad(x: number, z: number, r: number) {
     const r2 = r * r;
     return this.track.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r2);
   }
 }
+
+/* The loop the harbour trawler steams round its basin; moorings keep clear of it. */
+export function trawlerPath(basin: Water) {
+  const a = basin.rx - 12, b = basin.rz - 6.4;
+  return (th: number): P2 => {
+    const u = Math.cos(th) * a, v = Math.sin(th) * b;
+    return { x: basin.x + u * CA - v * SA, z: basin.z + u * SA + v * CA };
+  };
+}
+export const TRAWLER_LANE = 2.6;
 
 /* The tidal creek that wanders beside the marsh stretch of the lap, so the
    painted ground, the reeds and the wading birds all agree on where it is. */
