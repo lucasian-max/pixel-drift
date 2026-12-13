@@ -74,7 +74,9 @@ export function passTerrainHeight(x: number, z: number) {
     * (1 - smooth(Math.abs(z + 24), 2, 10));
   const back = smooth(z, 52, 105) * (19 + Math.sin(x * 0.087) * 8 + Math.cos(x * 0.18) * 3);
   const rim = smooth(Math.abs(x), 108, 127) * (5 + Math.sin(z * 0.11) * 3);
-  return THREE.MathUtils.lerp(grade(x, z) - 7 * gulch, 1.2, trench) + back + rim;
+  const summitScarp = smooth(x, 1, 17) * (1 - smooth(x, 49, 68))
+    * smooth(z, 14, 22) * (1 - smooth(z, 31 + Math.sin(x * 0.26), 37 + Math.sin(x * 0.26)));
+  return THREE.MathUtils.lerp(grade(x, z) - 7 * gulch - 12 * summitScarp, 1.2, trench) + back + rim;
 }
 
 export function passDriveHeight(x: number, z: number) {
@@ -89,7 +91,7 @@ export function passDeckHeight(x: number, z: number) {
 export function paintPassGround(ctx: CanvasRenderingContext2D, size: number, ppu: number) {
   const tones = ['#182639', '#24344a', '#34475c', '#42576b', '#536b7c'];
   const frost = ['#586f88', '#748fa7', '#9bb2c3', '#b0c7d3'];
-  const cliff = ['#171f36', '#28344d', '#40526a', '#53667b', '#64798c'];
+  const cliff = ['#141d30', '#253049', '#44536e', '#667992', '#8496a9'];
   const step = Math.ceil(ppu * 0.8);
   for (let j = 0; j < size; j += step) for (let i = 0; i < size; i += step) {
     const x = (i - size / 2) / ppu, z = (j - size / 2) / ppu;
@@ -107,6 +109,18 @@ export function paintPassGround(ctx: CanvasRenderingContext2D, size: number, ppu
       : ice > threshold && elevation > 11
         ? frost[Math.min(3, Math.floor((ice - threshold) * 10))] : tones[index];
     ctx.fillRect(i, j, step, step);
+  }
+  for (const [x, z, rx, rz] of [[-2, -99, 98, 15], [-12, -24, 58, 11], [32, 25, 34, 10]]) {
+    ctx.save();
+    ctx.translate(size / 2 + x * ppu, size / 2 + z * ppu);
+    ctx.scale(rx * ppu, rz * ppu);
+    const haze = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    haze.addColorStop(0, 'rgba(16,29,53,0.74)');
+    haze.addColorStop(0.55, 'rgba(25,43,69,0.55)');
+    haze.addColorStop(1, 'rgba(31,52,76,0)');
+    ctx.fillStyle = haze;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
   }
 }
 
@@ -299,7 +313,7 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
     }
   }
   for (let s = 12; s < rail.length; s += 13.2) {
-    if (Math.abs(s - rail.crossing) < 17 || rail.tunnels.some(d => Math.abs(s - d) < 11)) continue;
+    if (Math.abs(s - rail.crossing) < 17 || (s > rail.tunnels[0] - 11 && s < rail.tunnels[1] + 11)) continue;
     const p = rail.at(s), t = rail.tangent(s), yaw = Math.atan2(-t.z, t.x);
     const x = p.x - t.z * 2.85, z = p.z + t.x * 2.85;
     masts.box(STEEL, x, p.y + 2.2, z, 0.24, 4.8, 0.25);
@@ -340,8 +354,8 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   const station = new THREE.Group();
   station.name = 'last-train-station';
   const stationSign = sign('LANTERN VALLEY', 8, 1.55);
-  stationSign.position.set(depot.x, depot.y + 4.7, depot.z + 6.5);
-  stationSign.rotation.x = -0.65;
+  stationSign.position.set(depot.x, depot.y + 4.83, depot.z + 8.5);
+  stationSign.rotation.x = -Math.PI / 2;
   station.add(stationSign);
   const depotBoxes = new Boxes();
   const depotBox = (color: number, x: number, y: number, z: number, w: number, h: number, d: number) =>
@@ -382,8 +396,16 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   for (const dx of [-1.13, 1.13]) for (const z of [8.35, 10.15]) {
     depotBox(STEEL, 12 + dx, 1.88, z, 0.24, 3.8, 0.24);
   }
-  depotBox(0x625266, 12, 4.2, 9.25, 3.06, 1.54, 2.85);
-  depotBox(0x626f85, 12, 5.07, 9.25, 3.26, 0.29, 3.03);
+  const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 1.8, 12),
+    new THREE.MeshBasicMaterial({ color: 0x705365 }));
+  tank.position.set(depot.x + 12, depot.y + 4.45, depot.z + 9.25);
+  station.add(tank);
+  const tankRoof = new THREE.Mesh(new THREE.ConeGeometry(1.71, 0.61, 12),
+    new THREE.MeshBasicMaterial({ color: 0x8096a6 }));
+  tankRoof.position.copy(tank.position).y += 1.2;
+  station.add(tankRoof);
+  depotBox(0xc58162, -33, 0.76, 5.85, 0.26, 1.45, 2.55);
+  depotBox(STEEL, -32.5, 0.37, 5.85, 0.9, 0.31, 2.54);
   depotBoxes.attach(station);
   group.add(station);
 
@@ -407,6 +429,15 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   box(STEEL, gate.position.x, sp.y + 0.77, gate.position.z, 0.35, 1.55, 0.36);
   bridgeSignal.add(gate);
   group.add(bridgeSignal);
+  const boxX = 98, boxZ = -50, boxY = passTerrainHeight(boxX, boxZ);
+  box(0x684652, boxX, boxY + 1.55, boxZ, 4.9, 3.1, 3.7);
+  box(0x42495d, boxX, boxY + 3.22, boxZ, 5.3, 0.32, 4.1);
+  box(CREAM, boxX, boxY + 2.22, boxZ - 1.88, 3.35, 1.08, 0.1);
+  for (const offset of [-1, 0, 1]) box(DARK, boxX + offset, boxY + 2.22, boxZ - 1.96, 0.1, 1.15, 0.12);
+  const signalBoxSign = sign('SIGNAL BOX 7', 4.3, 0.92);
+  signalBoxSign.position.set(boxX, boxY + 3.4, boxZ);
+  signalBoxSign.rotation.x = -Math.PI / 2;
+  group.add(signalBoxSign);
 
   const poolGeo = new THREE.CircleGeometry(5.4, 28, 0, 2 * Math.PI);
   poolGeo.rotateX(-Math.PI / 2);
@@ -531,6 +562,19 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
       }
     }
   }
+  for (let x = 16; x < 57; x += 2.6) {
+    const z = 34.5 + Math.sin(x * 0.26), hi = passTerrainHeight(x, z + 3.4);
+    const lo = passTerrainHeight(x, z - 3.1) - 0.6;
+    for (let y = lo; y < hi; y += 1.48) {
+      const ledge = (hi - y) * 0.28;
+      const tone = [0x30384e, 0x46566d, 0x728699][Math.min(2, Math.floor((y - lo) / Math.max(1, hi - lo) * 3))];
+      retaining.box(tone, x + Math.sin(y * 3) * 0.23, y, z - ledge, 2.58, 1.53, 1.9);
+    }
+    if (Math.round((x - 16) / 2.6) % 3 === 0) {
+      retaining.box(0x52657a, x, (hi + lo) / 2, z - 1.9, 0.85, hi - lo, 2.2);
+      retaining.box(AMBER, x, hi - 0.8, z - 1.7, 0.43, 0.39, 0.24);
+    }
+  }
   for (let i = 0; i < 29; i++) {
     const x = -65 + i * 4.1 + Math.sin(i * 15.2) * 1.3;
     const z = -106 - Math.sin(i * 2.7) * 6 - (i % 3) * 2.5;
@@ -551,7 +595,7 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
     for (const offset of [-2.1, 2.1]) box(STEEL, x + offset, y + 0.82, z, 0.17, 1.65, 0.19);
   }
 
-  const hutX = 36, hutZ = 33, hutY = passTerrainHeight(hutX, hutZ);
+  const hutX = 11, hutZ = 49, hutY = passTerrainHeight(hutX, hutZ);
   box(0x66505a, hutX, hutY + 1.68, hutZ, 6.1, 3.4, 4.15);
   for (let i = 0; i < 4; i++) box(i === 3 ? 0xb8c9d1 : 0x758398,
     hutX, hutY + 3.45 + i * 0.24, hutZ, 6.8 - i * 0.14, 0.27, 4.8 - i * 1.05);
@@ -565,6 +609,19 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   hut.position.set(hutX, hutY + 3.08, hutZ + 2.21);
   hut.rotation.x = -0.42;
   group.add(hut);
+  const ploughX = 11, ploughZ = 61, ploughY = passTerrainHeight(ploughX, ploughZ);
+  for (const offset of [-0.86, 0.86]) box(STEEL, ploughX, ploughY + 0.11, ploughZ + offset, 9.5, 0.14, 0.14);
+  box(DARK, ploughX, ploughY + 0.53, ploughZ, 5.1, 0.46, 2.13);
+  box(0xbc754b, ploughX - 0.5, ploughY + 1.47, ploughZ, 3.83, 1.68, 2.08);
+  box(0x94a4af, ploughX - 0.5, ploughY + 2.39, ploughZ, 4.05, 0.21, 2.33);
+  for (const side of [-1, 1]) box(0xe29755, ploughX + 2.1, ploughY + 0.79, ploughZ + side * 0.57,
+    2.1, 1.1, 0.19, side * 0.49);
+  const wildlife = sign('WOLF CROSSING', 4.8, 1.3);
+  const wildlifeY = passTerrainHeight(-43, 36);
+  wildlife.position.set(-43, wildlifeY + 2.14, 36);
+  wildlife.rotation.x = -0.61;
+  group.add(wildlife);
+  box(STEEL, -43, wildlifeY + 0.94, 36, 0.19, 1.9, 0.19);
 
   for (let x = -43; x <= -27; x += 2.6) {
     const z = -18.7, y = passTerrainHeight(x, z);
@@ -666,9 +723,8 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   const puff = new THREE.Object3D();
   const sound: RailSound = { x: 0, y: 0, z: 0, vx: 0, vz: 0, speed: 0,
     distance: 0, underBridge: false, inTunnel: false, horn: 0 };
-  const tunnelAt = (d: number) => (d >= rail.westernCut[0] && d <= rail.westernCut[1])
-    || rail.tunnels.some(t => Math.abs(d - t) < 7.3);
-  const hornMarks = [...rail.tunnels.map(t => t - 16), rail.westernCut[0] - 8, rail.crossing - 28];
+  const tunnelAt = (d: number) => d >= rail.tunnels[0] && d <= rail.tunnels[1];
+  const hornMarks = [rail.tunnels[0] - 16, rail.tunnels[1] - 63, rail.crossing - 28];
   let lastSeconds = 0, phase = rail.start, racing = false;
   const update = (seconds: number, racer?: Racer) => {
     const prior = phase;

@@ -31,7 +31,11 @@ function closest(points: readonly Point[], x: number, z: number) {
 export function buildPassRail(road: Point[], groundAt: (x: number, z: number) => number) {
   const horizontal = new THREE.CatmullRomCurve3(route.map(([x, z]) => new THREE.Vector3(x, 0, z)), true);
   const points = horizontal.getSpacedPoints(900);
-  for (const p of points) {
+  const boreMouth = closest(points, 50, -42);
+  const boreExit = closest(points, -97, 24);
+  const mouthGrade = groundAt(points[boreMouth].x, points[boreMouth].z);
+  const exitGrade = groundAt(points[boreExit].x, points[boreExit].z);
+  for (const [i, p] of points.entries()) {
     const wolfCut = THREE.MathUtils.smoothstep(p.z, -1, 5) * (1 - THREE.MathUtils.smoothstep(p.z, 12, 18))
       * THREE.MathUtils.smoothstep(p.x, -99, -91) * (1 - THREE.MathUtils.smoothstep(p.x, -72, -65));
     const cut = THREE.MathUtils.smoothstep(p.x, 90, 105) * THREE.MathUtils.smoothstep(-p.z, 32, 49);
@@ -41,6 +45,12 @@ export function buildPassRail(road: Point[], groundAt: (x: number, z: number) =>
       * (1 - THREE.MathUtils.smoothstep(Math.abs(p.z + 56), 3, 10)));
     p.y = THREE.MathUtils.lerp(groundAt(p.x, p.z), crossingGrade, Math.max(cut, exit, (crossingGrade - 1.2) / 7.9))
       - 5.5 * wolfCut;
+    if (i >= boreMouth && i <= boreExit) {
+      const depth = THREE.MathUtils.smoothstep(i, boreMouth, boreMouth + 26)
+        * (1 - THREE.MathUtils.smoothstep(i, boreExit - 34, boreExit));
+      const portalGrade = THREE.MathUtils.lerp(mouthGrade, exitGrade, (i - boreMouth) / (boreExit - boreMouth));
+      p.y = THREE.MathUtils.lerp(portalGrade, -37, depth);
+    }
   }
   const distances = [0];
   for (let i = 1; i < points.length; i++) distances.push(distances[i - 1] + points[i].distanceTo(points[i - 1]));
@@ -76,7 +86,6 @@ export function buildPassRail(road: Point[], groundAt: (x: number, z: number) =>
     return THREE.MathUtils.lerp(a.rail, b.rail, (along - a.road) / (b.road - a.road));
   };
   const station = distances[closest(points, -21, -69)];
-  const tunnels = [distances[closest(points, 60, -22)], distances[closest(points, -94, 22)]];
-  const westernCut = [distances[closest(points, -72, 7)], distances[closest(points, -93, 13)]] as const;
-  return { at, tangent, length, forRacer, station, tunnels, westernCut, crossing: marks[13].rail, start: marks[0].rail };
+  const tunnels = [distances[boreMouth], distances[boreExit]];
+  return { at, tangent, length, forRacer, station, tunnels, crossing: marks[13].rail, start: marks[0].rail };
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { Matrix4, Raycaster, Scene, Vector3 } from 'three';
+import { Box3, Frustum, Matrix4, OrthographicCamera, Raycaster, Scene, Vector3 } from 'three';
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -260,11 +260,34 @@ test('Last Train Pass climbs to the switchbacks and takes the road over a moving
     const n = race.track.length - 1;
     let time = 0, before = race.track[start], crossed = false, samples = 0, movingNearby = 0;
     const previous = new Vector3();
+    const camera = new OrthographicCamera(-38, 38, 21.4, -21.4, 0.1, 600);
+    const frustum = new Frustum(), bounds = new Box3(), projection = new Matrix4();
+    const cars = [train, ...[1, 2, 3, 4].map(i => race.group.getObjectByName(`last-train-coach-${i}`))];
+    let hiddenSince = null, hiddenHorn = 0, heardReturn = false;
     for (let tick = 0; tick < n; tick++) {
       const i = (start + tick) % n, p = race.track[i];
       const speed = braking && p.x > 70 && p.z < -2 && p.z > -60 ? 6 : 32;
       time += Math.hypot(p.x - before.x, p.z - before.z) / speed;
       race.update({ ...p, speed, trackIndex: i }, time);
+      if (!braking && !heardReturn) {
+        const a = race.track[(i + n - 5) % n], b = race.track[(i + 5) % n];
+        const heading = Math.atan2(a.x - b.x, a.z - b.z);
+        const vx = -Math.sin(heading) * speed, vz = -Math.cos(heading) * speed;
+        const x = p.x + vx * 0.3, z = p.z + vz * 0.3, y = heightAt(x, z);
+        const pitch = 39 * Math.PI / 180, horizontal = 140 * Math.cos(pitch);
+        camera.position.set(x + Math.sin(heading) * horizontal, y + 140 * Math.sin(pitch), z + Math.cos(heading) * horizontal);
+        camera.lookAt(x, y, z);
+        camera.updateMatrixWorld();
+        frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        const visible = cars.some(car => frustum.intersectsBox(bounds.setFromObject(car)));
+        const mix = trainMix(race.trainSound, { ...p, groundY: heightAt(p.x, p.z), heading, vx, vz });
+        if (!visible && race.trainSound.inTunnel && mix.gain > 0.07) {
+          if (hiddenSince === null) { hiddenSince = time; hiddenHorn = race.trainSound.horn; }
+        } else {
+          heardReturn = visible && hiddenSince !== null && time - hiddenSince >= 3 && race.trainSound.horn > hiddenHorn;
+          hiddenSince = null;
+        }
+      }
       if (tick > 0) {
         samples++;
         if (train.position.distanceTo(previous) > 0.01 && Math.hypot(train.position.x - p.x, train.position.z - p.z) < 31) movingNearby++;
@@ -282,6 +305,7 @@ test('Last Train Pass climbs to the switchbacks and takes the road over a moving
       before = p;
     }
     assert.ok(crossed);
+    if (!braking) assert.ok(heardReturn, 'hear the whole train off-camera for three seconds, with a horn before its return');
     assert.ok(movingNearby / samples > 0.8, 'the locomotive moves beside the racer for most of the climb');
     assert.ok(race.trainSound.horn >= 3);
   }
