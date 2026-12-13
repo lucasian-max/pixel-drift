@@ -1169,8 +1169,11 @@ async function boot() {
     if (car.confirmAim(world, a.x, a.z)) {
       if (midnight) {
         const landing = nearestIndex(car.x, car.z);
-        const gap = Math.abs(landing - nearest);
-        if (Math.min(gap, track.length - gap) > 60) {
+        let delta = landing - nearest;
+        if (delta > track.length / 2) delta -= track.length;
+        if (delta < -track.length / 2) delta += track.length;
+        if (Math.abs(delta) > 60) {
+          progress += Math.min(0, delta) / track.length;
           car.trackIndex = nearest = landing;
           prevU = ((landing - startIdx + track.length) % track.length) / track.length;
         }

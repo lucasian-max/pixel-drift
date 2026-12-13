@@ -206,7 +206,8 @@ export class Rooms {
         if (d < -0.5) d++; else if (d > 0.5) d--;
         const branchBlink = midnightBlink && Math.round(Math.abs(d) * n) > INDEX_WINDOW;
         // Signed progress prevents forward/backward jitter from building a lap.
-        if (!branchBlink) {
+        if (branchBlink) c.progress += Math.min(0, d);
+        else {
           if (Math.abs(d) < 0.08) c.progress += d;
           else c.dirty = true;
         }

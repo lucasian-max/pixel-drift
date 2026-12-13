@@ -298,6 +298,23 @@ test('Midnight Spiral tracks a roof-to-descent Tunnel without awarding skipped p
   assert.equal(s.ws.frames.at(-1).valid, true);
 });
 
+test('Midnight Spiral debits progress when Tunnel returns to an earlier branch', () => {
+  const s = setup('midnight-spiral');
+  start(s);
+  const points = DATA['midnight-spiral'].points;
+  const sendPose = ([x, z], e) => {
+    s.advance(50);
+    s.rooms.message(s.room, s.c, { t: 'state', x, z, h: 0, sp: 20, e });
+  };
+  sendPose(points[942]);
+  const before = s.c.progress;
+  sendPose(points[692], 'blink');
+  assert.equal(s.c.index, 692);
+  assert.equal(s.c.dirty, false);
+  assert.ok(Math.abs(s.c.progress - (before - 250 / (points.length - 1))) < 1e-9,
+    'returning to an earlier branch must debit the intervening progress');
+});
+
 test('sustained corridor departure is rejected without needing a teleport', () => {
   const s = setup(); start(s);
   const h = track.start.heading;
