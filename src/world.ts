@@ -20,7 +20,7 @@ let HALF_G = GX / 2;
 let PPU = PX / GX;
 let HALF = WORLD / 2;
 
-export interface Collider { x: number; z: number; r: number }
+export interface Collider { x: number; z: number; r: number; solidDuringPower?: boolean }
 
 export interface World {
   group: THREE.Group;

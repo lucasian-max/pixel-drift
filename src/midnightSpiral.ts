@@ -328,7 +328,7 @@ export function buildMidnightSpiral(
     const level = FLOOR[f.floor], covered = f.s < 24 && station % 2 === 0;
     for (const side of [-1, 1]) {
       const out = side * rail;
-      colliders.push({ x: f.x + out * f.dz, z: f.z - out * f.dx, r: 0.36 });
+      colliders.push({ x: f.x + out * f.dz, z: f.z - out * f.dx, r: 0.36, solidDuringPower: true });
       if (station % 3 === 0) {
         addAt(f, '#657086', out, 0, 0.95, 0.24, 0.65, 0.29);
         addAt(f, level.paint, out - side * 0.07, 0, 1.29, 0.13, 0.06, 0.34);

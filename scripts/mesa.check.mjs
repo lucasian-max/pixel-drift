@@ -252,6 +252,27 @@ test('Midnight Spiral climbs four marked decks, returns to street level and can 
   assert.equal(impacts, 0);
 });
 
+test('Midnight Spiral barriers stop a Tunnel exit with outward momentum', async () => {
+  const race = await buildWorld(new Scene(), 'midnight-spiral');
+  const car = await new Car().init(race);
+  car.setVariant(2);
+  const p = race.track[660], next = race.track[661];
+  const length = Math.hypot(next.x - p.x, next.z - p.z);
+  const nx = (next.z - p.z) / length, nz = (p.x - next.x) / length;
+  car.place(p.x, p.z, Math.atan2(-nx, -nz), race.groundAt(p.x, p.z, 0));
+  car.vx = nx * 24;
+  car.vz = nz * 24;
+  assert.ok(car.activatePower(race));
+  const x = p.x + nx * 3.25, z = p.z + nz * 3.25;
+  assert.ok(race.roadAt(x, z));
+  assert.ok(car.confirmAim(race, x, z));
+  for (let i = 0; i < 50; i++) {
+    car.update(1 / 120, { steer: 0, throttle: 1, handbrake: false }, race);
+    assert.ok((car.x - p.x) * nx + (car.z - p.z) * nz < 6.2,
+      `Tunnel crossed the deck barrier at step ${i + 1}`);
+  }
+});
+
 test('ambient scenery drifts without adding colliders', () => {
   const scene = createSceneryLife('mesa', 86);
   const [mesh] = scene.group.children;

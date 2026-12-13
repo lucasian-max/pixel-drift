@@ -491,7 +491,7 @@ export class Car {
         }
       }
     };
-    if (!ghost) for (const c of world.colliders) hit(c);
+    for (const c of world.colliders) if (!ghost || c.solidDuringPower) hit(c);
     if (!ghost && this.groundY > 0.8) for (const c of world.bridgeColliders ?? []) hit(c);
     const edge = world.half - 4;
     if (Math.abs(this.x) > edge) { this.x = Math.sign(this.x) * edge; this.vx *= -0.3; }
