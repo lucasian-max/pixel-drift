@@ -666,8 +666,9 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   const puff = new THREE.Object3D();
   const sound: RailSound = { x: 0, y: 0, z: 0, vx: 0, vz: 0, speed: 0,
     distance: 0, underBridge: false, inTunnel: false, horn: 0 };
-  const tunnelAt = (d: number) => rail.tunnels.some(t => Math.abs(d - t) < 7.3);
-  const hornMarks = [...rail.tunnels.map(t => t - 16), rail.crossing - 28];
+  const tunnelAt = (d: number) => (d >= rail.westernCut[0] && d <= rail.westernCut[1])
+    || rail.tunnels.some(t => Math.abs(d - t) < 7.3);
+  const hornMarks = [...rail.tunnels.map(t => t - 16), rail.westernCut[0] - 8, rail.crossing - 28];
   let lastSeconds = 0, phase = rail.start, racing = false;
   const update = (seconds: number, racer?: Racer) => {
     const prior = phase;

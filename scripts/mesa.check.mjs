@@ -38,6 +38,7 @@ const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimen
 const { LAST_TRAIN_ID, RAIL_Z, onRailBridge, passTerrainHeight } = await import('../src/lastTrain.ts');
 const { createWormAimRing } = await import('../src/wormFx.ts');
 const { trainMix } = await import('../src/trainAudio.ts');
+const { buildPassRail } = await import('../src/passRail.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
@@ -241,6 +242,17 @@ test('Last Train Pass climbs to the switchbacks and takes the road over a moving
   assert.ok(elevations[3] - elevations[4] > 30);
   assert.equal(race.group.getObjectsByProperty('name', 'last-train-tunnel').length, 2);
   assert.ok(race.group.getObjectByName('last-train-terraces').children.length);
+
+  const rail = buildPassRail(race.track, passTerrainHeight);
+  let westSamples = 0;
+  for (let s = 0; s < rail.length; s += 0.5) {
+    const p = rail.at(s);
+    const road = race.track.some(q => Math.hypot(q.x - p.x, q.z - p.z) < race.roadHalf + 2);
+    if (!road) continue;
+    if (p.x < 0) westSamples++;
+    assert.ok(heightAt(p.x, p.z) - p.y > 4, `rolling stock clears the road at (${p.x}, ${p.z})`);
+  }
+  assert.ok(westSamples > 10, 'samples include the western switchback undercut');
 
   for (const braking of [false, true]) {
     const start = race.track.indexOf(nearest([race.start.x, race.start.z]));

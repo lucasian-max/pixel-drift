@@ -32,12 +32,15 @@ export function buildPassRail(road: Point[], groundAt: (x: number, z: number) =>
   const horizontal = new THREE.CatmullRomCurve3(route.map(([x, z]) => new THREE.Vector3(x, 0, z)), true);
   const points = horizontal.getSpacedPoints(900);
   for (const p of points) {
+    const wolfCut = THREE.MathUtils.smoothstep(p.z, -1, 5) * (1 - THREE.MathUtils.smoothstep(p.z, 12, 18))
+      * THREE.MathUtils.smoothstep(p.x, -99, -91) * (1 - THREE.MathUtils.smoothstep(p.x, -72, -65));
     const cut = THREE.MathUtils.smoothstep(p.x, 90, 105) * THREE.MathUtils.smoothstep(-p.z, 32, 49);
     const exit = THREE.MathUtils.smoothstep(p.x, 56, 66) * (1 - THREE.MathUtils.smoothstep(Math.abs(p.z + 56), 0.7, 5));
     const crossingGrade = THREE.MathUtils.lerp(1.2, 9.1,
       THREE.MathUtils.smoothstep(p.x, 64, 75) * (1 - THREE.MathUtils.smoothstep(p.x, 101, 110))
       * (1 - THREE.MathUtils.smoothstep(Math.abs(p.z + 56), 3, 10)));
-    p.y = THREE.MathUtils.lerp(groundAt(p.x, p.z), crossingGrade, Math.max(cut, exit, (crossingGrade - 1.2) / 7.9));
+    p.y = THREE.MathUtils.lerp(groundAt(p.x, p.z), crossingGrade, Math.max(cut, exit, (crossingGrade - 1.2) / 7.9))
+      - 5.5 * wolfCut;
   }
   const distances = [0];
   for (let i = 1; i < points.length; i++) distances.push(distances[i - 1] + points[i].distanceTo(points[i - 1]));
@@ -74,5 +77,6 @@ export function buildPassRail(road: Point[], groundAt: (x: number, z: number) =>
   };
   const station = distances[closest(points, -21, -69)];
   const tunnels = [distances[closest(points, 60, -22)], distances[closest(points, -94, 22)]];
-  return { at, tangent, length, forRacer, station, tunnels, crossing: marks[13].rail, start: marks[0].rail };
+  const westernCut = [distances[closest(points, -72, 7)], distances[closest(points, -93, 13)]] as const;
+  return { at, tangent, length, forRacer, station, tunnels, westernCut, crossing: marks[13].rail, start: marks[0].rail };
 }
