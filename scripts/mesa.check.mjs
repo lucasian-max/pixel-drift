@@ -18,6 +18,7 @@ const paint = new Proxy({
   measureText: () => ({ width: 0 }),
   fill() { paintOrder?.push({ color: this.fillStyle }); },
   stroke() { paintOrder?.push({ color: this.strokeStyle, width: this.lineWidth }); },
+  fillText(text) { paintOrder?.push({ text }); },
 }, {
   get: (target, key) => target[key] ?? noop,
 });
@@ -34,6 +35,7 @@ globalThis.requestAnimationFrame = queueMicrotask;
 
 const { buildWorld, MAPS } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
+const { buildBreakerYard } = await import('../src/breakerYard.ts');
 const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions } = await import('../src/scenery.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
@@ -165,6 +167,36 @@ test('Interlagos paints gravel aprons and outer kerbs beneath the full road', as
   assert.ok(operations.some(({ color }) => color === '#b9ae8e'));
   assert.ok(operations.some((op) => op.color === '#c8463c' && runoff(op)));
   assert.ok(operations.findLastIndex(runoff) < shoulder);
+});
+
+test('Breaker Yard paints its work zones over the asphalt and animates the dock equipment', async () => {
+  const operations = [];
+  paintOrder = operations;
+  let race;
+  try {
+    race = await buildWorld(new Scene(), 'breaker');
+  } finally {
+    paintOrder = undefined;
+  }
+  const { palette } = MAPS.find(({ id }) => id === 'breaker');
+  const asphalt = operations.findIndex(({ color }) => color === palette.asphalt);
+  assert.ok(asphalt >= 0);
+  for (const text of ['RAIL', 'STACKS', 'DRY DOCK', 'HOT', 'REEFERS', 'GATE C']) {
+    assert.ok(operations.findIndex((op) => op.text === text) > asphalt, text);
+  }
+  const dock = buildBreakerYard(race.track, race.roadHalf, []);
+  const load = dock.group.getObjectByName('breaker-swing-load');
+  const hook = dock.group.getObjectByName('breaker-hull-hook');
+  const carrier = dock.group.getObjectByName('breaker-service-carrier');
+  const sparks = dock.group.getObjectByName('breaker-welding-sparks').geometry.attributes.position;
+  const firstSpark = sparks.getX(0);
+  const firstLoadX = load.position.x, firstCarrierZ = carrier.position.z;
+  dock.update(0.37);
+  assert.notEqual(load.position.x, firstLoadX);
+  assert.notEqual(hook.rotation.z, 0);
+  assert.notEqual(carrier.position.z, firstCarrierZ);
+  assert.equal(race.roadAt(carrier.position.x, carrier.position.z), false);
+  assert.notEqual(sparks.getX(0), firstSpark);
 });
 
 test('Breaker Yard lets cars pass beside the tapered bow but collide with the ship', async () => {

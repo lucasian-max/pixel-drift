@@ -4,7 +4,7 @@ import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef }
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
-import { buildBreakerYard, paintBreakerYard } from './breakerYard';
+import { buildBreakerYard, paintBreakerRoad, paintBreakerYard } from './breakerYard';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -570,7 +570,7 @@ export const MAPS: MapDef[] = [
       bladeA: '#8a8a7d', bladeB: '#4d5554',
       sand: '#9b8c78', water: '#355a60', waterLt: 'rgba(142,177,167,0.45)',
       shoulder: '#8d8c83', asphalt: '#383e43', grainA: '#555e61', grainB: '#272e33',
-      line: '#e4d9bb', kerbA: '#edbb60', kerbB: '#3b4246',
+      line: '#d9c3a0', kerbA: '#d98457', kerbB: '#43859b',
     },
     dressing: { groves: [] },
     props: { trees: 0, rocks: 0, buildings: 0, lampStride: 1000, rockScale: 1 },
@@ -1476,6 +1476,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
 
   markRoad(track, (run, closed) =>
     dotted(g, run, 'rgba(246,246,240,0.62)', 0.16 * PPU, 1.9 * PPU, 2.4 * PPU, closed));
+  if (map.id === 'breaker') paintBreakerRoad(g, HALF_G, PPU, track, ROAD_HALF);
 
   const si = startIndex(track, map);
   const s = track[si], s2 = track[(si + 3) % track.length];
@@ -1901,7 +1902,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   };
 
   const colliders: Collider[] = [];
-  if (map.id === 'breaker') group.add(buildBreakerYard(track, ROAD_HALF, colliders));
+  const breaker = map.id === 'breaker' ? buildBreakerYard(track, ROAD_HALF, colliders) : undefined;
+  if (breaker) group.add(breaker.group);
   const shadows: Placement[] = [];
   const rnd = mulberry(90210);
   const taken: { x: number; z: number; r: number }[] = [];
@@ -3620,6 +3622,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     update(racer) {
       updateArch?.(racer);
       life?.update(racer);
+      breaker?.update(performance.now() / 1000);
       if (skidDirty) {
         skidTex.needsUpdate = true;
         skidDirty = false;

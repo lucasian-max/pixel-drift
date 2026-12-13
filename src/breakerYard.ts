@@ -9,6 +9,9 @@ const cream = 0xd8ceb0, bolt = 0x343b40;
 const shipX = 57;
 const cargo = [0xb0523d, 0x428880, 0xd09b49, 0x465c80, 0x9b6148];
 const reefer = cargo.length;
+const railGate: Point = { x: -63.7, z: -5.7 };
+const workLights = [[-70, -6, 9, 5], [-15, -44, 10, 5], [60, -32, 9, 5],
+  [81, 10, 7, 10], [73, 34, 9, 7], [16, 54, 11, 5]];
 const stacks: [number, number, number, number, number][] = [
   [-72, -33, 2, 0, 1], [-53, -58, 2, 1, 0], [-38, -63, 3, 0, 0],
   [-25, -60, 2, 2, 0], [-9, -56, 3, 3, 0], [4, -66, 2, 0, 0],
@@ -44,7 +47,7 @@ export function paintBreakerYard(g: CanvasRenderingContext2D, half: number, ppu:
   for (let x = -104; x < half; x += 8) {
     for (let z = -104; z < half; z += 8) {
       const tone = (Math.abs(x * z + 7 * x - z) >>> 3) % 4;
-      rect(['#757974', '#6b716e', '#707571', '#666e6b'][tone], x, z, 7.94, 7.94);
+      rect(['#79716a', '#6c6963', '#736b64', '#646764'][tone], x, z, 7.94, 7.94);
       if (tone === 1) rect('#646c69', x + 1.2, z + 1.5, 3.5, 0.09);
     }
   }
@@ -156,6 +159,115 @@ export function paintBreakerYard(g: CanvasRenderingContext2D, half: number, ppu:
   g.fillText('REEFER PARK   /   KEEP LIVE', 2, 38);
   g.fillText('INSPECTION  03', 0, 29);
   g.fillText('WEST GATE', -83, 33);
+  g.restore();
+}
+
+const trackFrame = (track: readonly Point[], spot: Point) => {
+  let i = 0, best = Infinity;
+  for (let j = 0; j < track.length - 1; j++) {
+    const p = track[j], distance = (p.x - spot.x) ** 2 + (p.z - spot.z) ** 2;
+    if (distance < best) { i = j; best = distance; }
+  }
+  const a = track[(i + track.length - 2) % (track.length - 1)], b = track[i + 1];
+  return { ...track[i], angle: Math.atan2(b.z - a.z, b.x - a.x) + Math.PI / 2 };
+};
+
+export function paintBreakerRoad(g: CanvasRenderingContext2D, half: number, ppu: number,
+  track: readonly Point[], roadHalf: number) {
+  g.save();
+  g.scale(ppu, ppu);
+  g.translate(half, half);
+  const rect = (color: string, x: number, z: number, w: number, d: number) => {
+    g.fillStyle = color;
+    g.fillRect(x, z, w, d);
+  };
+  const at = (spot: Point, draw: () => void) => {
+    const { x, z, angle } = trackFrame(track, spot);
+    g.save();
+    g.translate(x, z);
+    g.rotate(angle);
+    draw();
+    g.restore();
+  };
+  for (const [x, z, rx, rz] of workLights) {
+    g.save();
+    g.translate(x, z);
+    g.scale(rx, rz);
+    const light = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    light.addColorStop(0, 'rgba(255,166,72,0.24)');
+    light.addColorStop(0.46, 'rgba(246,151,58,0.13)');
+    light.addColorStop(1, 'rgba(246,151,58,0)');
+    g.fillStyle = light;
+    g.fillRect(-1, -1, 2, 2);
+    g.restore();
+  }
+  at(railGate, () => {
+    const span = 17;
+    rect('#484a4c', -span, -2.1, span * 2, 4.2);
+    for (let u = -span + 0.3; u < span; u += 1.05) {
+      rect('#343539', u, -1.89, 0.26, 3.78);
+      rect('#83634e', u, -1.72, 0.12, 3.44);
+    }
+    for (const v of [-1.35, 1.35]) {
+      rect('#20272c', -span, v - 0.19, span * 2, 0.43);
+      rect('#969894', -span, v, span * 2, 0.14);
+      rect('#c9b69a', -span, v + 0.04, span * 2, 0.055);
+    }
+    for (const v of [-2.65, 2.4]) {
+      for (let u = -roadHalf; u < roadHalf - 0.15; u += 0.59) {
+        rect('#e0ae61', u, v, 0.34, 0.22);
+      }
+    }
+  });
+  for (const [x, z, label, sub, side] of [
+    [-63.2, 0, 'RAIL', 'SLOW', 0], [-49.6, -43.3, '01', 'INBOUND', 1],
+    [-13.3, -40.4, '07', 'STACKS', -1], [13.3, -50.6, '09', 'STACKS', 1],
+    [47.1, -37.3, 'B-17', 'DRY DOCK', 0], [82.8, 10.8, 'KEEP', 'CLEAR', -1],
+    [69.7, 39, 'HOT', 'WORK', 1], [27.7, 55.1, '04', 'REEFERS', 0], [-26, 53.8, 'OUT', 'GATE C', -1],
+  ] as const) {
+    at({ x, z }, () => {
+      const u = side * 1.45;
+      g.textAlign = 'center';
+      g.fillStyle = '#dac5a0';
+      g.font = 'bold 1.72px monospace';
+      g.fillText(label, u, 0.1, 5.4);
+      g.font = 'bold 0.8px monospace';
+      g.fillText(sub, u, 1.14, 5.4);
+      g.fillStyle = '#e3aa62';
+      g.beginPath();
+      g.moveTo(u, -2.46);
+      g.lineTo(u + 0.56, -1.71);
+      g.lineTo(u - 0.56, -1.71);
+      g.closePath();
+      g.fill();
+      if (!side) return;
+      for (let n = -2; n <= 2; n++) {
+        g.save();
+        g.translate(-side * (roadHalf - 1.04), n * 0.74);
+        g.rotate(side * 0.6);
+        rect('rgba(230,167,98,0.62)', -0.55, -0.095, 1.1, 0.19);
+        g.restore();
+      }
+    });
+  }
+  for (const [x, z] of [[-19, -40.7], [59, -33], [78.3, 27], [-9, 51]]) {
+    at({ x, z }, () => {
+      for (const [u, width, tint] of [[-3.56, 2.28, '#4f5f66'], [-1.19, 2.28, '#495861'],
+        [1.18, 2.32, '#4c5b5e']] as const) {
+        rect('#282e34', u - 0.055, -0.96, width + 0.11, 2.02);
+        rect(tint, u, -0.89, width, 1.84);
+        rect('#86908c', u + 0.12, -0.83, width - 0.24, 0.09);
+        rect('#9b6449', u + 0.12, 0.76, width - 0.24, 0.1);
+        for (const v of [-0.66, 0.63]) {
+          for (let i = 0.16; i < width; i += 0.39) rect('#b19b81', u + i, v, 0.085, 0.085);
+        }
+        for (let i = 0.27; i < width - 0.11; i += 0.39) {
+          rect('#627079', u + i, -0.41, 0.11, 0.48);
+          rect('#3b484e', u + i + 0.075, -0.3, 0.08, 0.48);
+        }
+      }
+    });
+  }
   g.restore();
 }
 
@@ -363,6 +475,7 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   crane(55, 18, 30, 16);
   crane(-22, -69, 33, 12.8);
   crane(27, -73, 29, 11.5);
+  crane(-15, -54, 12, 10.8);
 
   const floodlight = (x: number, z: number, yaw: number) => {
     if (!reserve(x, z, 1.15, 1.15)) return;
@@ -568,6 +681,65 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   }
   for (const [x, post] of [[-3.6, -7.8], [4.6, 5]]) beam([tugX + x, 1.06, tugZ + 1.15], [post, 0.75, -78.9], 0.07, cream);
 
+  const label = (text: string, width: number, height: number, x: number, y: number, z: number, yaw: number) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 192;
+    canvas.height = 48;
+    const g = canvas.getContext('2d')!;
+    g.fillStyle = '#decbb0';
+    g.font = 'bold 39px monospace';
+    g.textAlign = 'center';
+    g.fillText(text, 96, 39);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.magFilter = map.minFilter = THREE.NearestFilter;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height),
+      new THREE.MeshLambertMaterial({ map, alphaTest: 0.45 }));
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = yaw;
+    yard.add(mesh);
+  };
+  label('B-17', 5.8, 1.55, 66.84, 5.4, 10, Math.PI / 2);
+  label('B-17', 5.8, 1.55, 47.16, 5.4, 10, -Math.PI / 2);
+  label('B-17', 5.8, 1.55, 57, 5.9, 32.04, 0);
+
+  const rail = trackFrame(track, railGate);
+  const beacons: THREE.MeshBasicMaterial[] = [];
+  for (const side of [-1, 1]) {
+    const offset = side * 7.35;
+    const x = rail.x + Math.cos(rail.angle) * offset, z = rail.z + Math.sin(rail.angle) * offset;
+    if (!reserve(x, z, 1, 1, false, 1.8)) continue;
+    box(0.58, 0.2, 0.58, dark, x, 0.1, z);
+    box(0.155, 2.72, 0.16, steel, x, 1.4, z);
+    for (let y = 0.45; y < 1.72; y += 0.36) box(0.17, 0.15, 0.18, rust, x, y, z);
+    for (const flip of [-1, 1]) {
+      beam([x - 0.55, 2.86 + flip * 0.34, z], [x + 0.55, 2.86 - flip * 0.34, z], 0.15, cream);
+    }
+    const bulb = new THREE.MeshBasicMaterial({ color: amber });
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.27, 0.31), bulb);
+    lens.position.set(x, 2.37, z);
+    yard.add(lens);
+    beacons.push(bulb);
+  }
+  for (const [x, z] of [[64, -42], [67, -41], [70, -39], [80, 46], [83, 43], [86, 40]]) {
+    if (!reserve(x, z, 1.6, 1.6, false, 2.4)) continue;
+    for (const y of [0.25, 0.66]) {
+      cylinder(0.72, 0.39, dark, x, y, z);
+      cylinder(0.35, 0.41, bolt, x, y, z);
+      for (let j = 0; j < 10; j++) {
+        const a = j * Math.PI / 5;
+        box(0.12, 0.28, 0.10, 0x465058, x + 0.7 * Math.cos(a), y, z + 0.7 * Math.sin(a), -a);
+      }
+    }
+  }
+  for (const [x, z] of [[58, -24], [63, -21], [70, 22], [66, 33]]) {
+    if (!reserve(x, z, 2.7, 2.4, false, 2.3)) continue;
+    const { put } = rig(x, z, (x + z) * 0.13);
+    for (const u of [-0.82, 0.82]) put(0.17, 0.28, 1.8, steel, u, 0.14, 0);
+    put(2.45, 0.15, 1.6, 0x9e5440, 0, 0.31, 0);
+    for (const v of [-0.53, 0, 0.53]) put(2.43, 0.05, 0.08, rust, 0, 0.4, v);
+  }
+
   const material = new THREE.MeshLambertMaterial();
   const color = new THREE.Color();
   const batch = (geometry: THREE.BufferGeometry, instances: Instance[]) => {
@@ -580,5 +752,122 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   };
   batch(new THREE.BoxGeometry(1, 1, 1), items);
   batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 10), rounds);
-  return yard;
+  const actor = (name: string, x: number, y: number, z: number) => {
+    const group = new THREE.Group();
+    group.name = name;
+    group.position.set(x, y, z);
+    yard.add(group);
+    return group;
+  };
+  const actorParts = new Map<THREE.Group, Instance[]>();
+  const actorBox = (parent: THREE.Group, w: number, h: number, d: number,
+    color: number, x: number, y: number, z: number) => {
+    const parts = actorParts.get(parent) ?? [];
+    transform.position.set(x, y, z);
+    transform.scale.set(w, h, d);
+    transform.rotation.set(0, 0, 0);
+    save(color, parts);
+    actorParts.set(parent, parts);
+  };
+  const load = actor('breaker-swing-load', -15, 9.8, -54);
+  for (const u of [-1.55, 1.55]) actorBox(load, 0.046, 3.35, 0.046, bolt, u, -1.69, 0);
+  actorBox(load, 4.8, 0.21, 1.85, amber, 0, -3.36, 0);
+  actorBox(load, 4.7, 1.66, 1.89, 0x3f7e86, 0, -4.3, 0);
+  for (let u = -2.18; u < 2.35; u += 0.29) {
+    actorBox(load, 0.09, 1.52, 1.95, 0x578f93, u, -4.29, 0);
+  }
+  for (const y of [-3.54, -5.08]) actorBox(load, 4.75, 0.14, 1.98, 0x34616b, 0, y, 0);
+  const hook = actor('breaker-hull-hook', 70, 14.2, 18);
+  actorBox(hook, 0.095, 5.35, 0.095, dark, 0, -2.67, 0);
+  actorBox(hook, 0.7, 0.43, 0.34, amber, 0, -5.31, 0);
+  const hookMesh = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.095, 4, 9, Math.PI * 1.55),
+    new THREE.MeshLambertMaterial({ color: dark }));
+  hookMesh.position.set(0, -5.78, 0);
+  hookMesh.rotation.z = 1.55;
+  hook.add(hookMesh);
+
+  const carrier = actor('breaker-service-carrier', 93, 0, -15);
+  for (const x of [-1.03, 1.03]) {
+    actorBox(carrier, 0.32, 0.38, 3.7, rust, x, 0.62, 0);
+    actorBox(carrier, 0.30, 0.24, 3.5, amber, x, 3.82, 0);
+    for (const z of [-1.27, 1.27]) {
+      actorBox(carrier, 0.27, 3.16, 0.29, amber, x, 2.05, z);
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.3, 0.32, 10),
+        new THREE.MeshLambertMaterial({ color: bolt }));
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(x, 0.4, z);
+      carrier.add(wheel);
+    }
+  }
+  for (const z of [-1.33, 1.33]) actorBox(carrier, 2.6, 0.26, 0.29, amber, 0, 3.78, z);
+  actorBox(carrier, 0.72, 0.74, 0.83, steel, 0.8, 3.35, -1.22);
+  actorBox(carrier, 0.64, 0.42, 0.88, 0x304f59, 0.8, 3.42, -1.22);
+  actorBox(carrier, 1.5, 1.45, 2.64, cargo[0], 0, 1.44, 0);
+  for (let z = -1.2; z < 1.3; z += 0.26) actorBox(carrier, 1.56, 1.35, 0.08, rust, 0, 1.44, z);
+  const actorGeometry = new THREE.BoxGeometry(1, 1, 1);
+  for (const [parent, parts] of actorParts) {
+    const mesh = new THREE.InstancedMesh(actorGeometry, material, parts.length);
+    parts.forEach((part, i) => {
+      mesh.setMatrixAt(i, part.matrix);
+      mesh.setColorAt(i, color.setHex(part.color));
+    });
+    parent.add(mesh);
+  }
+
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = glowCanvas.height = 16;
+  const glowContext = glowCanvas.getContext('2d')!;
+  const glowFade = glowContext.createRadialGradient(8, 8, 0, 8, 8, 8);
+  glowFade.addColorStop(0, '#fff');
+  glowFade.addColorStop(0.4, 'rgba(255,255,255,0.66)');
+  glowFade.addColorStop(1, 'rgba(255,255,255,0)');
+  glowContext.fillStyle = glowFade;
+  glowContext.fillRect(0, 0, 16, 16);
+  const glow = new THREE.CanvasTexture(glowCanvas);
+  const particles = (name: string, count: number, size: number, color: number, opacity: number, map: THREE.Texture | null = null) => {
+    const geometry = new THREE.BufferGeometry();
+    const position = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
+    position.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('position', position);
+    const cloud = new THREE.Points(geometry, new THREE.PointsMaterial({ size, color, opacity, map,
+      transparent: true, depthWrite: false, toneMapped: false }));
+    cloud.name = name;
+    cloud.frustumCulled = false;
+    yard.add(cloud);
+    return { cloud, position };
+  };
+  const sparkCount = 13;
+  const welds = [[62.7, 4.7, -15], [68.5, 3.7, 4], [68, 3.9, 15]] as const;
+  const sparks = particles('breaker-welding-sparks', sparkCount * welds.length, 2, 0xffae49, 0.94);
+  const arcs = particles('breaker-welding-arcs', welds.length, 10, 0xc1f8ff, 0.95, glow);
+  const steam = particles('breaker-stack-steam', 14, 17, 0xb4c9c8, 0.23, glow);
+  const update = (time: number) => {
+    load.position.x = -15 + Math.sin(time * 0.47) * 2.1;
+    load.rotation.z = Math.sin(time * 1.24) * 0.11;
+    hook.rotation.z = Math.sin(time * 1.42) * 0.12;
+    hook.rotation.x = Math.sin(time * 1.21) * 0.09;
+    carrier.position.z = -14 + Math.sin(time * 0.31) * 5;
+    for (const [i, bulb] of beacons.entries()) {
+      bulb.color.setHex((Math.floor(time * 2.8) + i) % 2 ? 0xffce64 : 0x9b4b25);
+    }
+    for (const [i, [x, y, z]] of welds.entries()) {
+      const phase = (time + i * 0.19) % 1.34;
+      const active = phase < 0.92;
+      arcs.position.setXYZ(i, x, active && Math.sin(time * 73 + i) > -0.31 ? y : -5, z);
+      for (let j = 0; j < sparkCount; j++) {
+        const age = (phase * 2.2 + j / sparkCount) % 1;
+        const spread = Math.sin(j * 2.4) * age;
+        sparks.position.setXYZ(i * sparkCount + j, x + age * (0.5 + (j % 4) * 0.32),
+          active ? y + age * (0.65 + (j % 3) * 0.28) - age * age * 1.72 : -5, z + spread * 1.2);
+      }
+    }
+    for (let i = 0; i < steam.position.count; i++) {
+      const age = (time * 0.37 + i / steam.position.count) % 1;
+      steam.position.setXYZ(i, shipX + age * 4.2 + Math.sin(i * 1.7) * age,
+        14.34 + age * 3.9, 26.4 + age * (1.4 + Math.cos(i * 1.2) * 1.9));
+    }
+    sparks.position.needsUpdate = arcs.position.needsUpdate = steam.position.needsUpdate = true;
+  };
+  update(0);
+  return { group: yard, update };
 }
