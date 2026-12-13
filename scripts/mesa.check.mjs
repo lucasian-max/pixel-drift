@@ -278,6 +278,40 @@ test('Breaker Yard ignores the elevated spare wheel when reversing into the bow 
   assert.ok(bumperGap < 0.1, `bow impact with a ${bumperGap.toFixed(3)} m rear bumper gap`);
 });
 
+test('Breaker Yard keeps the steering wheels out of the bow support when turning in the runoff', async () => {
+  const race = await buildWorld(new Scene(), 'breaker');
+  const foot = new Box3(new Vector3(56.1, 0.035, -25.375), new Vector3(57.9, 0.365, -24.625));
+  const car = new Car();
+  car.variant = 2;
+  await car.init(race);
+  const yaw = 108 * Math.PI / 180;
+  const dx = Math.sin(yaw), dz = Math.cos(yaw), speed = 4;
+  car.place(57 - dx * 4, -26.6 - dz * 4, Math.atan2(-dx, -dz));
+  car.vx = dx * speed;
+  car.vz = dz * speed;
+  const meshes = [];
+  for (const mount of car.model.userData.frontMounts) mount.traverse(part => {
+    if (part.isMesh && !part.userData.isOutline) meshes.push(part);
+  });
+  const point = new Vector3();
+  let penetration = 0;
+  for (let tick = 0; tick < 115; tick++) {
+    const steer = Math.abs(car.x - 57) < 3.35 ? -1 : 0;
+    const throttle = Math.max(-1, Math.min(1, (speed - Math.hypot(car.vx, car.vz)) * 0.35));
+    car.update(1 / 90, { steer, throttle, handbrake: false }, race);
+    car.group.updateMatrixWorld(true);
+    for (const mesh of meshes) {
+      const vertices = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < vertices.count; i++) {
+        point.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrixWorld);
+        if (foot.containsPoint(point)) penetration = Math.max(penetration,
+          Math.min(point.x - foot.min.x, foot.max.x - point.x, point.z - foot.min.z, foot.max.z - point.z));
+      }
+    }
+  }
+  assert.ok(penetration < 0.05, `wheel enters bow support by ${penetration.toFixed(3)} m while steering`);
+});
+
 test('Breaker Yard allows every car to cut across the bow runoff', async () => {
   const race = await buildWorld(new Scene(), 'breaker');
   for (const variant of [0, 1, 2]) for (const angle of [-100, -90, 90, 100]) {

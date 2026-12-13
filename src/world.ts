@@ -30,7 +30,7 @@ export interface World {
   half: number;
   update(racer?: P2): void;
   colliders: Collider[];
-  obstacleContact?: (x: number, z: number, heading: number, model: THREE.Object3D) =>
+  obstacleContact?: (x: number, z: number, heading: number, model: THREE.Object3D, steer: number) =>
     { nx: number; nz: number; depth: number } | undefined;
   roadAt(x: number, z: number): boolean;
   kerbAt(x: number, z: number): boolean;
