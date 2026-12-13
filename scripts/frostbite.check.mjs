@@ -52,7 +52,13 @@ test('Frostbite dresses all six sectors outside the road and runoff', () => {
       count++;
     }
   }
-  assert.equal(count, 32);
+  assert.equal(count, 34);
+  for (const name of ['THE BIG ONE', 'DERBY BAIT', 'WEIGH IN']) {
+    const prop = details.getObjectByName(name);
+    assert.ok(prop);
+    const gap = Math.min(...race.track.map(({ x, z }) => Math.hypot(x - prop.position.x, z - prop.position.z))) - race.roadHalf;
+    assert.ok(gap >= 7 && gap <= 9, name);
+  }
 });
 
 test('Frostbite lift, steam, skier and flag move during world updates', async () => {

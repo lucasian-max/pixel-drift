@@ -43,7 +43,9 @@ export const frostbiteSectors = [
   ] },
   { name: 'Lake Straight', color: teal, spots: [
     { x: 10.1, z: -2.6, r: 1.8, kind: 'piste', label: 'THIN ICE' },
-    { x: 5.9, z: -1, r: 3.2, kind: 'fish', label: 'THE BIG ONE' },
+    { x: 5.9, z: 0.32, r: 3.2, kind: 'fish', label: 'THE BIG ONE' },
+    { x: 12.5, z: 1, r: 1.62, kind: 'hut', label: 'DERBY BAIT' },
+    { x: -1.4, z: 0.85, r: 1.62, kind: 'hut', label: 'WEIGH IN' },
     { x: -18.1, z: 1, r: 2.2, kind: 'bunting', label: 'ICE DERBY' },
     { x: -25.5, z: -1, r: 3.2, kind: 'bridge' },
     { x: -36.9, z: -7.6, r: 2.8, kind: 'sculpture', label: 'ICE COD' },
@@ -151,6 +153,44 @@ function iceYeti(box: Box) {
   for (let i = 0; i < 3; i++) box(0.12, 0.2 + (i % 2) * 0.12, 0.23, fur, 1.5 + i * 0.18, 3.82, 0.4);
   box(2.29, 0.19, 0.31, red, -1.01, 1.28, 0.78).rotation.z = 0.26;
   box(0.45, 0.11, 0.32, gold, -0.54, 1.4, 0.78).rotation.z = 0.26;
+}
+
+function derbyFish(parent: THREE.Group, box: Box) {
+  const facet = (owner: THREE.Group, color: number, depth: number, points: [number, number][]) => {
+    const path = new THREE.Shape();
+    path.moveTo(...points[0]);
+    for (const point of points.slice(1)) path.lineTo(...point);
+    path.closePath();
+    const geo = new THREE.ExtrudeGeometry(path, { depth, bevelEnabled: false });
+    geo.translate(0, 0, -depth / 2);
+    owner.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, toneMapped: false })));
+  };
+  facet(parent, 0xf87224, 0.59, [
+    [-1.34, 0.19], [-1.17, 0.43], [-0.64, 0.55], [0.02, 0.51], [0.54, 0.33],
+    [0.95, 0.12], [0.95, -0.12], [0.45, -0.31], [-0.12, -0.44], [-0.75, -0.42],
+    [-1.22, -0.27], [-1.36, -0.11], [-1.04, -0.02],
+  ]);
+  facet(parent, 0xffc46a, 0.61, [
+    [-1.34, -0.11], [-1.05, -0.035], [-0.54, -0.19], [0.14, -0.23], [0.71, -0.09],
+    [0.45, -0.31], [-0.12, -0.44], [-0.75, -0.42], [-1.22, -0.27],
+  ]);
+  facet(parent, red, 0.24, [[-0.52, 0.48], [-0.24, 0.83], [0.07, 0.76], [0.37, 0.4]]);
+  facet(parent, 0xb94a2f, 0.68, [[-0.48, -0.03], [0.16, -0.12], [0.02, -0.36], [-0.3, -0.25]]);
+  const tail = new THREE.Group();
+  tail.position.x = 0.78;
+  parent.add(tail);
+  facet(tail, red, 0.38, [[0, -0.16], [0, 0.16], [0.33, 0.32], [0.68, 0.5],
+    [0.5, 0.12], [0.35, 0], [0.54, -0.18], [0.69, -0.48], [0.35, -0.36]]);
+  for (const s of [-1, 1]) {
+    box(0.23, 0.2, 0.07, snow, -0.99, 0.219, s * 0.31);
+    box(0.11, 0.115, 0.075, ink, -1.032, 0.219, s * 0.346);
+    box(0.035, 0.3, 0.05, 0xbf4a28, -0.71, 0.12, s * 0.307).rotation.z = 0.2;
+    box(0.23, 0.087, 0.04, ink, -1.18, 0.025, s * 0.28).rotation.z = -0.24;
+    for (const [i, x] of [-0.54, -0.33, -0.1, 0.14, 0.38].entries()) {
+      box(0.13, 0.09, 0.035, i % 2 ? 0xffd388 : 0xffb452, x, -0.16 + (i % 2) * 0.11, s * 0.319).rotation.z = -0.26;
+    }
+  }
+  return tail;
 }
 
 export function drawFrostbiteSectors(
@@ -318,12 +358,30 @@ export function drawFrostbiteSectors(
             b(0.31, 0.33, 0.31, 0xeab183, x, 1.14, 0.33);
             b(0.39, 0.16, 0.36, coat, x, 1.32, 0.33);
           }
+          const cheer = liveBox(prop);
+          for (const [i, coat] of [blue, purple].entries()) {
+            const x = -1.83 + i * 0.58, z = -0.42 - i * 0.46;
+            b(0.49, 0.81, 0.46, coat, x, 0.91, z);
+            b(0.35, 0.32, 0.37, 0xeab183, x, 1.49, z);
+            b(0.46, 0.22, 0.44, gold, x, 1.69, z);
+            for (const s of [-1, 1]) {
+              b(0.17, 0.47, 0.31, ink, x + s * 0.12, 0.43, z);
+              const raised = cheer(0.17, 0.75, 0.23, coat, x + s * 0.34, 1.5, z);
+              moving.push((t) => { raised.rotation.z = s * (0.46 + 0.34 * Math.sin(t * 5 + i)); });
+            }
+          }
           b(0.78, 0.29, 0.76, ink, 1.73, 0.3, 0.58);
           b(0.61, 0.10, 0.6, canopy, 1.73, 0.49, 0.58);
+          const glow = new THREE.Mesh(new THREE.CircleGeometry(0.73, 10),
+            new THREE.MeshBasicMaterial({ color: 0xffa646, transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false }));
+          glow.rotation.x = -Math.PI / 2;
+          glow.position.set(1.54, 0.195, 0.57);
+          prop.add(glow);
           const flame = liveBox(prop);
-          const tongues = [-1, 0, 1].map((s) => flame(0.26, 0.84, 0.27, s ? red : gold, 1.73 + s * 0.19, 0.7, 0.58));
+          const tongues = [-1, 0, 1].map((s) => flame(0.32, 1.22, 0.34, s ? 0xff6c37 : gold, 1.73 + s * 0.23, 0.7, 0.58));
+          moving.push((t) => { glow.material.opacity = 0.40 + 0.12 * Math.sin(t * 9); });
           moving.push((t) => tongues.forEach((tongue, i) => {
-            tongue.scale.y = 0.58 + 0.23 * Math.sin(t * (7 + i) + i);
+            tongue.scale.y = 0.95 + 0.28 * Math.sin(t * (7 + i) + i);
             tongue.position.y = 0.49 + tongue.scale.y / 2;
             tongue.rotation.z = Math.sin(t * 8 + i) * 0.2;
           }));
@@ -344,6 +402,17 @@ export function drawFrostbiteSectors(
           });
           break;
         }
+        case 'hut': {
+          const paint = label === 'DERBY BAIT' ? 0xc34c42 : 0x238690;
+          b(1.85, 1.65, 1.94, paint, 0, 0.83, 0);
+          b(1.96, 0.25, 2.08, blue, 0, 1.74, 0);
+          b(2.03, 0.10, 2.14, snow, 0, 1.91, 0);
+          b(0.61, 1.0, 0.07, ink, 0.46, 0.53, 1);
+          b(0.71, 0.48, 0.09, gold, -0.42, 1.04, 1);
+          b(0.075, 0.49, 0.06, timber, -0.42, 1.05, 1.06);
+          alpineSign(prop, label!, 'ICE DERBY', 1.7, 1.57, 1.02, paint);
+          break;
+        }
         case 'fish': {
           b(4.8, 0.15, 2.82, 0x256b93, 0, 0.065, 0);
           b(4.6, 0.09, 2.62, ice, 0, 0.16, 0);
@@ -361,24 +430,22 @@ export function drawFrostbiteSectors(
           const catchGroup = new THREE.Group();
           catchGroup.name = 'frostbite-derby-catch';
           prop.add(catchGroup);
-          const f = liveBox(catchGroup);
-          f(1.76, 0.74, 0.72, 0xff8242, -0.1, 0, 0);
-          f(1.5, 0.11, 0.62, gold, -0.17, 0.39, 0);
-          f(1.4, 0.2, 0.65, snow, -0.16, -0.31, 0.02);
-          f(0.62, 0.55, 0.64, 0xffab56, -0.79, 0.03, 0);
-          f(0.14, 0.16, 0.08, ink, -0.93, 0.16, 0.37);
-          f(0.14, 0.16, 0.08, ink, -0.93, 0.16, -0.37);
-          f(0.6, 0.09, 0.13, red, 0.32, -0.11, 0.41).rotation.z = -0.54;
-          for (const s of [-1, 1]) f(0.71, 0.25, 0.31, red, 1.05, s * 0.22, 0).rotation.z = s * 0.51;
-          const drops = [-1, 0, 1].map((s) => f(0.18, 0.18, 0.18, ice, 0.54 + s * 0.45, -0.65, 0.28));
+          const tail = derbyFish(catchGroup, liveBox(catchGroup));
+          const chips = liveBox(prop);
+          const drops = Array.from({ length: 11 }, (_, i) => chips(0.17, 0.17, 0.17, i % 3 ? snow : ice, 0, 0, 0));
           moving.push((t) => {
-            const phase = t * 3.2;
-            catchGroup.position.set(0.55, 1.42 + (Math.sin(phase) + 1) * 0.56, 0.37);
-            catchGroup.rotation.set(0, Math.sin(t * 6) * 0.22, -0.38 - Math.cos(phase) * 0.52);
+            const phase = (t * 0.76) % 1;
+            const arc = Math.sin(Math.PI * phase);
+            catchGroup.position.set(-0.18 + 1.06 * phase, 0.79 + arc * 1.45, 0.13);
+            catchGroup.rotation.set(-0.69 + Math.sin(t * 7) * 0.14, 0, 0.63 * (phase - 0.5) - 0.23);
+            tail.rotation.y = Math.sin(t * 12) * 0.38;
             drops.forEach((drop, i) => {
-              const fall = (t * 1.7 + i / drops.length) % 1;
-              drop.position.y = -0.55 - fall * 0.75;
-              drop.scale.setScalar(0.17 * (1 - fall));
+              const a = i * 2.399;
+              const f = Math.min(1, phase * (1.7 + i % 3 * 0.3));
+              drop.position.set(0.45 + Math.cos(a) * (0.2 + f * 0.96),
+                0.24 + Math.sin(Math.PI * f) * (0.66 + (i % 4) * 0.26), Math.sin(a) * (0.21 + f * 0.88));
+              drop.rotation.z = a + f * 2;
+              drop.scale.setScalar(0.17 * (1 - f));
             });
           });
           break;
