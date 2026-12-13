@@ -152,7 +152,7 @@ class Boxes {
   }
 }
 
-function sign(label: string, width: number, height: number, twoSided = false) {
+function signTexture(label: string) {
   const canvas = document.createElement('canvas');
   canvas.width = 192; canvas.height = 48;
   const ctx = canvas.getContext('2d')!;
@@ -163,6 +163,26 @@ function sign(label: string, width: number, height: number, twoSided = false) {
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.magFilter = map.minFilter = THREE.NearestFilter;
+  return map;
+}
+
+function stationNameTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256; canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#ffcc82'; ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#171623'; ctx.fillRect(6, 6, 244, 244);
+  ctx.fillStyle = '#fff5d4'; ctx.font = '900 64px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('LANTERN', 128, 110, 226);
+  ctx.fillText('VALLEY', 128, 200, 226);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  return map;
+}
+
+function sign(label: string, width: number, height: number, twoSided = false, map = signTexture(label)) {
   const geometry = new THREE.PlaneGeometry(width, height);
   const material = new THREE.MeshBasicMaterial({ map, toneMapped: false });
   const board = new THREE.Group();
@@ -362,9 +382,10 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   const depot = rail.at(rail.station);
   const station = new THREE.Group();
   station.name = 'last-train-station';
-  const stationSign = sign('LANTERN VALLEY', 8, 1.55);
-  stationSign.position.set(depot.x, depot.y + 4.83, depot.z + 8.5);
+  const stationSign = sign('LANTERN VALLEY', 6.6, 5.3, false, stationNameTexture());
+  stationSign.position.set(depot.x, depot.y + 5.85, depot.z + 8.48);
   stationSign.rotation.x = -Math.PI / 2;
+  stationSign.rotateZ(Math.PI / 2);
   station.add(stationSign);
   const depotBoxes = new Boxes();
   const depotBox = (color: number, x: number, y: number, z: number, w: number, h: number, d: number) =>
@@ -374,6 +395,7 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   depotBox(0x6e6676, 0, 2.33, 8.3, 12, 3.5, 3.6);
   depotBox(DARK, 0, 4.2, 8.3, 13.5, 0.43, 4.65);
   depotBox(0x55637a, 0, 4.58, 8.48, 12.7, 0.34, 2.8);
+  depotBox(DARK, 0, 5.25, 8.48, 5.55, 1.17, 6.85);
   for (let i = -2; i <= 2; i++) {
     depotBox(i === 0 ? DARK : CREAM, i * 2.02, 2.18, 6.46, 1.23, i === 0 ? 2.3 : 1.02, 0.14);
     depotBox(WOOD, i * 2.02, 2.18, 6.37, 0.09, 1.1, 0.14);
@@ -594,14 +616,15 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   }
   retaining.attach(terraces);
   group.add(terraces);
-  for (const [x, z, label] of [[25, -89, 'VALLEY  03 M'], [-42, -47, 'SHELF  15 M'],
-    [-24, -16, 'RIDGE  30 M'], [34, 37, '54 M SUMMIT']] as const) {
+  for (const [x, z, label, postHeight = 1.65] of [[25, -89, 'VALLEY  03 M'], [-42, -47, 'SHELF  15 M'],
+    [-24, -15.3, 'RIDGE  30 M', 3], [34, 37, '54 M SUMMIT']] as const) {
     const board = sign(label, 5.8, 1.45, true);
     const y = passTerrainHeight(x, z);
-    board.position.set(x, y + 2.05, z);
-    board.rotation.x = -0.57;
+    board.position.set(x, y + postHeight + 0.4, z);
+    if (label === 'RIDGE  30 M') board.rotation.y = 0.38;
+    else board.rotation.x = -0.57;
     group.add(board);
-    for (const offset of [-2.1, 2.1]) box(STEEL, x + offset, y + 0.82, z, 0.17, 1.65, 0.19);
+    for (const offset of [-2.1, 2.1]) box(STEEL, x + offset, y + postHeight / 2, z, 0.17, postHeight, 0.19);
   }
 
   const hutX = 11, hutZ = 49, hutY = passTerrainHeight(hutX, hutZ);

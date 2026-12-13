@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { Box3, FrontSide, Frustum, Matrix4, OrthographicCamera, Raycaster, Scene, Vector3 } from 'three';
+import { Box3, FrontSide, Frustum, LinearFilter, LinearMipmapLinearFilter, Matrix4, OrthographicCamera, Raycaster, Scene, Vector3 } from 'three';
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -226,6 +226,12 @@ test('Last Train Pass climbs to the switchbacks and takes the road over a moving
   const banners = race.group.getObjectsByProperty('name', 'gantryBanner');
   assert.equal(banners.length, 2);
   assert.ok(banners.every(banner => banner.material.side === FrontSide));
+  const stationName = race.group.getObjectByName('LANTERN VALLEY');
+  const stationMap = stationName.children[0].material.map;
+  assert.equal(stationMap.magFilter, LinearFilter);
+  assert.equal(stationMap.minFilter, LinearMipmapLinearFilter);
+  assert.ok(new Vector3(0, 1, 0).applyQuaternion(stationName.quaternion).x < -0.99,
+    'the station lettering is upright in the westbound chase view');
   for (const [labels, faces] of [
     [['VALLEY  03 M', 'SHELF  15 M', 'RIDGE  30 M', '54 M SUMMIT', 'WOLF CROSSING'], 2],
     [['LANTERN VALLEY', 'BLUE ICE TUNNEL', 'WOLF CUT / 1897', 'SIGNAL BOX 7', 'SLEEPING WOLF'], 1],
