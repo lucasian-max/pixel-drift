@@ -152,19 +152,28 @@ class Boxes {
   }
 }
 
-function sign(label: string, width: number, height: number) {
+function sign(label: string, width: number, height: number, twoSided = false) {
   const canvas = document.createElement('canvas');
   canvas.width = 192; canvas.height = 48;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#edaf76'; ctx.fillRect(0, 0, 192, 48);
   ctx.fillStyle = '#2b2a3d'; ctx.fillRect(3, 3, 186, 42);
   ctx.fillStyle = '#fff0b7'; ctx.font = 'bold 25px monospace'; ctx.textAlign = 'center';
-  ctx.fillText(label, 96, 33);
+  ctx.fillText(label, 96, 33, 176);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.magFilter = map.minFilter = THREE.NearestFilter;
-  return new THREE.Mesh(new THREE.PlaneGeometry(width, height),
-    new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide, toneMapped: false }));
+  const geometry = new THREE.PlaneGeometry(width, height);
+  const material = new THREE.MeshBasicMaterial({ map, toneMapped: false });
+  const board = new THREE.Group();
+  board.name = label;
+  board.add(new THREE.Mesh(geometry, material));
+  if (twoSided) {
+    const back = new THREE.Mesh(geometry, material);
+    back.rotation.y = Math.PI;
+    board.add(back);
+  }
+  return board;
 }
 
 function chevronTexture(left: boolean) {
@@ -329,7 +338,6 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   group.add(utility);
 
   rail.tunnels.forEach((distance, index) => {
-    const p = rail.at(distance);
     const tunnel = new THREE.Group();
     tunnel.name = 'last-train-tunnel';
     for (let d = -8; d <= 8; d += 1.55) {
@@ -344,6 +352,7 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
       box(0x5c677c, at.x, at.y + 5.09, at.z, 1.76, 0.23, 3.85, yaw);
     }
     const name = sign(index ? 'WOLF CUT / 1897' : 'BLUE ICE TUNNEL', 5.9, 1.27);
+    const p = rail.at(index === 1 ? distance + 5 : distance);
     name.position.set(p.x, p.y + 5.49, p.z);
     name.rotation.x = -Math.PI / 2;
     tunnel.add(name);
@@ -586,8 +595,8 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   retaining.attach(terraces);
   group.add(terraces);
   for (const [x, z, label] of [[25, -89, 'VALLEY  03 M'], [-42, -47, 'SHELF  15 M'],
-    [-24, -16, 'RIDGE  30 M'], [34, 37, 'SUMMIT  54 M']] as const) {
-    const board = sign(label, 5.8, 1.45);
+    [-24, -16, 'RIDGE  30 M'], [34, 37, '54 M SUMMIT']] as const) {
+    const board = sign(label, 5.8, 1.45, true);
     const y = passTerrainHeight(x, z);
     board.position.set(x, y + 2.05, z);
     board.rotation.x = -0.57;
@@ -606,8 +615,8 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   for (let i = 0; i < 6; i++) box(0x6e534e, hutX - 3.44, hutY + 0.21 + Math.floor(i / 3) * 0.37,
     hutZ + 0.65 + 0.35 * (i % 3), 1.15, 0.33, 0.32);
   const hut = sign('SLEEPING WOLF', 5.5, 1.25);
-  hut.position.set(hutX, hutY + 3.08, hutZ + 2.21);
-  hut.rotation.x = -0.42;
+  hut.position.set(hutX, hutY + 4.33, hutZ);
+  hut.rotation.x = -Math.PI / 2;
   group.add(hut);
   const ploughX = 11, ploughZ = 61, ploughY = passTerrainHeight(ploughX, ploughZ);
   for (const offset of [-0.86, 0.86]) box(STEEL, ploughX, ploughY + 0.11, ploughZ + offset, 9.5, 0.14, 0.14);
@@ -616,7 +625,7 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   box(0x94a4af, ploughX - 0.5, ploughY + 2.39, ploughZ, 4.05, 0.21, 2.33);
   for (const side of [-1, 1]) box(0xe29755, ploughX + 2.1, ploughY + 0.79, ploughZ + side * 0.57,
     2.1, 1.1, 0.19, side * 0.49);
-  const wildlife = sign('WOLF CROSSING', 4.8, 1.3);
+  const wildlife = sign('WOLF CROSSING', 4.8, 1.3, true);
   const wildlifeY = passTerrainHeight(-43, 36);
   wildlife.position.set(-43, wildlifeY + 2.14, 36);
   wildlife.rotation.x = -0.61;

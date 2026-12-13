@@ -3230,7 +3230,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const bannerGeo = new THREE.PlaneGeometry(span - 0.6, 0.95);
     for (const zside of [0.19, -0.19]) {
       const banner = new THREE.Mesh(bannerGeo, new THREE.MeshBasicMaterial({
-        map: tex, side: THREE.DoubleSide, toneMapped: false,
+        map: tex, side: railPass ? THREE.FrontSide : THREE.DoubleSide, toneMapped: false,
       }));
       banner.position.set(0, 4.6, zside);
       banner.rotation.y = zside > 0 ? 0 : Math.PI;

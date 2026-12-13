@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { Box3, Frustum, Matrix4, OrthographicCamera, Raycaster, Scene, Vector3 } from 'three';
+import { Box3, FrontSide, Frustum, Matrix4, OrthographicCamera, Raycaster, Scene, Vector3 } from 'three';
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -223,6 +223,26 @@ test('Last Train Pass climbs to the switchbacks and takes the road over a moving
   assert.ok(Math.abs(race.deckSurfaceAt(center.x, center.z) - heightAt(center.x, center.z)) < 0.03);
   assert.ok(race.bridgeColliders.every(({ x, z }) => !race.roadAt(x, z)));
   assert.equal(race.group.getObjectsByProperty('name', 'last-train-chevron').length, 16);
+  const banners = race.group.getObjectsByProperty('name', 'gantryBanner');
+  assert.equal(banners.length, 2);
+  assert.ok(banners.every(banner => banner.material.side === FrontSide));
+  for (const [labels, faces] of [
+    [['VALLEY  03 M', 'SHELF  15 M', 'RIDGE  30 M', '54 M SUMMIT', 'WOLF CROSSING'], 2],
+    [['LANTERN VALLEY', 'BLUE ICE TUNNEL', 'WOLF CUT / 1897', 'SIGNAL BOX 7', 'SLEEPING WOLF'], 1],
+  ]) {
+    for (const label of labels) {
+      const board = race.group.getObjectByName(label);
+      assert.equal(board.children.length, faces, label);
+      for (const face of board.children) {
+        assert.equal(face.material.side, FrontSide, label);
+        assert.equal(face.material.map, board.children[0].material.map, label);
+      }
+      if (faces === 2) {
+        const normal = face => new Vector3(0, 0, 1).applyQuaternion(face.quaternion);
+        assert.ok(normal(board.children[0]).dot(normal(board.children[1])) < -0.999, label);
+      }
+    }
+  }
   for (const name of ['last-train-catenary', 'last-train-roadside', 'last-train-rock-cuts']) {
     assert.ok(race.group.getObjectByName(name).children.some(mesh => mesh.count > 0), name);
   }
