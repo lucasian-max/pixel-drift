@@ -4,7 +4,7 @@ import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef }
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
-import { bakeInterlagosChunks, blossom, brazilFlag, buildInterlagosModel, cornerBoard, cornerRange, corners, interlagosBoat, interlagosCornerDressing, interlagosSetPieces, juncaoHouse, skyline, terrace } from './interlagos';
+import { bakeInterlagosChunks, blossom, brazilFlag, buildInterlagosModel, chaseMarker, chaseMarkerRadius, chaseMarkerSites, cornerBoard, cornerRange, corners, interlagosBoat, interlagosCornerDressing, interlagosSetPieces, juncaoHouse, skyline, terrace } from './interlagos';
 import { createSakuraCanopy, dressSakuraCircuit } from './sakura-scenery';
 
 /* All five are set from the active map in buildWorld. A map may widen its
@@ -3837,6 +3837,10 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       }
     }
     interlagosCornerDressing.forEach(place);
+    for (const [variant, markers] of chaseMarkerSites.entries())
+      for (const [x, z, style] of markers)
+        placeModel(style === 0 ? 'Senna terrace' : 'Interlagos chase marker',
+          chaseMarkerRadius[style], chaseMarker(style, variant), frontage(x, z), fitsFrontage);
     for (const [x, z, angle] of [[-15.2, -35.5, 0.21], [-20.5, -37.7, -0.51], [-25.4, -37.1, -0.82]]) {
       const boat = buildInterlagosModel('Represa fishing boat', interlagosBoat, characterGeometry, characterMaterial);
       boat.position.set(x, 0, z);

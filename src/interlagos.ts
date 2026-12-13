@@ -294,6 +294,51 @@ export function cornerRange(index: number) {
 
 const sponsors = ['CAFÉ VOLTA', 'IPÊ SODA', 'OFICINA JATOBÁ', 'RÁDIO REPRESA'];
 
+export const chaseMarkerSites = [
+  [[74.58, 10.8, 1], [68.87, -9.27, 3], [64.31, -26.28, 3], [87.6, 23.01, 1]], // Arquibancadas
+  [[66.76, 45.63, 1], [88.33, 27.38, 0], [53.12, 44.05, 1], [85.2, 28.27, 1], [59.76, 42.83, 1]], // Senna
+  [[30.22, 44.23, 1], [42.99, 65.82, 1], [30.5, 31.97, 1]], // Curva do Sol
+  [[11.74, 20.29, 1], [-2.33, 0.54, 1], [28.41, 28.35, 1], [-0.46, -11.71, 1], [11.29, 4.3, 1]], // Reta Oposta
+  [[-39.96, -15.42, 1], [-16.32, -18.2, 1]], // Descida do Lago
+  [[-50.16, 1.17, 1], [-52.0, 9.35, 1], [-43.37, -2.53, 1]], // Ferradura
+  [[-55.5, 17.75, 1], [-41.98, 12.51, 1]], // Laranjinha
+  [[-39.54, 31.72, 1], [-35.36, 51.61, 1]], // Pinheirinho
+  [[-44.55, 66.37, 1], [-47.07, 70.01, 2], [-39.22, 60.86, 1]], // Bico de Pato
+  [[-19.08, 63.72, 2], [-5.22, 66.01, 1], [17.97, 71.34, 1], [-20.65, 65.57, 1]], // Mergulho
+  [], // Junção
+  [[-31.69, 101.9, 1], [-12.73, 108.13, 1], [-48.36, 92.83, 1], [-0.47, 109.68, 1]], // Subida dos Boxes
+  [[-64.13, 51.49, 1], [-69.72, 93.73, 1], [-61.25, 66.65, 3], [-64.6, 48.08, 1]], // Café
+] as const;
+
+export const chaseMarkerRadius = [1.69, 0.99, 0.79, 0.61] as const;
+
+export const chaseMarker = (style: number, variant: number): Model => {
+  if (style === 0) return terrace;
+  return (box) => {
+    const [w, h, d] = style === 1 ? [1.68, 1.2, 0.9]
+      : style === 2 ? [1.36, 0.86, 0.64] : [1.06, 0.56, 0.46];
+    const color = corners[variant][2];
+    box(w, h * 0.19, d, 0xa18d70, 0, h * 0.095, 0);
+    for (const side of [-1, 1]) {
+      box(w * 0.06, h * 0.53, d * 0.17, ink, side * w * 0.38, h * 0.37, -d * 0.09);
+    }
+    box(w * 0.97, h * 0.44, d * 0.14, color, 0, h * 0.65, -d * 0.08, -0.22);
+    const stripe = variant % 2 ? yellow : cream;
+    for (const side of [-1, 1]) {
+      box(w * 0.19, h * 0.23, d * 0.055, stripe, side * w * 0.29, h * 0.66, d * 0.02, side * 0.48);
+    }
+    box(w * 0.21, h * 0.23, d * 0.065, variant === 1 ? yellow : stripe, 0, h * 0.66, d * 0.02, Math.PI / 4);
+    if (variant === 1)
+      box(w * 0.1, h * 0.13, d * 0.07, blue, 0, h * 0.66, d * 0.055);
+    if (style === 1) {
+      const supporter: Box = (bw, bh, bd, tint, x, y, z, tilt, yaw) =>
+        box(bw * 0.78, bh * 0.78, bd * 0.78, tint, x, y * 0.86, z, tilt, yaw);
+      fan(supporter, -w * 0.32, 0.18, d * 0.23, variant + 1);
+      if (variant === 1) fan(supporter, w * 0.25, 0.18, d * 0.23, 4);
+    }
+  };
+};
+
 export function cornerBoard(label: string, color: number, hero: boolean, variant: number, w: number) {
   const h = hero ? 2.65 : 1.5;
   const canvas = document.createElement('canvas');

@@ -40,7 +40,7 @@ globalThis.requestAnimationFrame = queueMicrotask;
 const { buildWorld, MAPS, trackLayouts } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
 const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions } = await import('../src/scenery.ts');
-const { cornerRange, corners } = await import('../src/interlagos.ts');
+const { chaseMarkerSites, cornerRange, corners } = await import('../src/interlagos.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
@@ -305,6 +305,10 @@ test('Interlagos corner scenery stays beyond runoff and existing collision footp
   const terraces = character.getObjectsByProperty('name', 'Senna terrace');
   assert.ok(terraces.length >= 3);
   assert.ok(terraces.every(({ count }) => count >= 180));
+  assert.equal(chaseMarkerSites.length, corners.length);
+  for (const [x, z, style] of chaseMarkerSites.flat())
+    assert.ok(character.getObjectsByProperty('name', style === 0 ? 'Senna terrace' : 'Interlagos chase marker')
+      .some(({ position }) => position.x === x && position.z === z), `chase marker at ${x}, ${z}`);
   assert.ok(race.group.getObjectByName('São Paulo skyline').count >= 31);
   assert.ok(character.getObjectByName('Junção retaining wall').count >= 12);
   const chunks = race.group.getObjectByName('Interlagos furniture chunks');
@@ -327,7 +331,7 @@ test('Interlagos corner scenery stays beyond runoff and existing collision footp
   assert.ok(aprons.length > 0);
   race.group.updateMatrixWorld(true);
   for (const model of character.children) {
-    const frontage = ['Junção street house', 'Senna terrace'].includes(model.name);
+    const frontage = ['Junção street house', 'Senna terrace', 'Interlagos chase marker'].includes(model.name);
     for (let i = 0; i < model.count; i++) {
       model.getMatrixAt(i, matrix);
       matrix.premultiply(model.matrixWorld);
