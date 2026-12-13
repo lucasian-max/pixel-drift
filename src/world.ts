@@ -4,6 +4,7 @@ import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef }
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
 import { alpineSign, createLiftChairs, drawFisher, drawRescueSled, drawSkiRack } from './frostbite';
+import { drawFrostbiteSectors, paintFrostbiteSectors } from './frostbite-sectors';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
 
 /* All five are set from the active map in buildWorld. A map may widen its
@@ -1239,9 +1240,9 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       }
     }
     // skate trails: two loops somebody cut on the way to the holes
-    g.strokeStyle = 'rgba(255,255,255,0.55)';
-    g.lineWidth = 1.4;
-    for (const [tu, tv, tr] of [[-2, 5, 3.2], [4, 2, 2.6]] as [number, number, number][]) {
+    g.strokeStyle = 'rgba(246,252,255,0.8)';
+    g.lineWidth = 2;
+    for (const [tu, tv, tr] of [[-2, 5, 3.2], [4, 2, 2.6], [-6, -1, 3.5], [0, -2, 4.2], [9, -1, 2.9]] as [number, number, number][]) {
       g.beginPath();
       for (let s = 0; s <= 22; s++) {
         const a = (s / 22) * Math.PI * 2;
@@ -1250,6 +1251,19 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
         s ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y);
       }
       g.stroke();
+    }
+    for (const path of [[[-15, -1], [-9, 0], [-5, 2], [0, 1], [5, 4]], [[-5, 2], [-2, 0], [1, -3], [8, -5], [13, -3]]]) {
+      const points = path.map(([u, v]) => at(u, v));
+      for (const [color, shift, width] of [['#5798b9', 0, 1.8], ['#d4f5ff', 1.6, 1]] as const) {
+        g.beginPath();
+        for (const [i, p] of points.entries()) {
+          if (i) g.lineTo(p.x, p.y + shift);
+          else g.moveTo(p.x, p.y + shift);
+        }
+        g.strokeStyle = color;
+        g.lineWidth = width;
+        g.stroke();
+      }
     }
     // the fishing holes, dark water showing through, with a pale lip
     for (const [hu, hv] of frostbiteFishingHoles) {
@@ -1295,6 +1309,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
   }
 
   if (map.snowGear) {
+    paintFrostbiteSectors(g, track, ROAD_HALF, HALF_G, PPU);
     const banks: [number, number][][] = [[], []];
     for (let i = 0; i < track.length; i++) {
       const turn = curvature(track, i);
@@ -2989,6 +3004,17 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     for (const side of [-1, 1]) {
       addBox(shed, 6.9, 0.32, 5.9, timber, side * 3.3, 5.07, 0).rotation.z = -side * 0.24;
       addBox(shed, 6.9, 0.18, 5.9, white, side * 3.3, 5.33, 0).rotation.z = -side * 0.24;
+      for (const x of [1.65, 1.94, 4.66, 4.95]) {
+        const y = 5.43 - (x - 3.3) * Math.tan(0.24);
+        addBox(shed, 0.2, 0.025, 5.9, x === 1.65 || x === 4.95 ? red : blue,
+          side * x, y, 0).rotation.z = -side * 0.24;
+      }
+      for (const z of [-1.6, 0, 1.6]) {
+        for (const s of [-1, 1]) {
+          const o = addBox(shed, 0.94, 0.05, 0.25, red, side * (3.3 + s * 0.32), 5.47 - s * 0.078, z + 0.2);
+          o.rotation.set(0, s * side * 0.61, -side * 0.24, 'ZYX');
+        }
+      }
     }
     group.add(shed);
 
@@ -3683,9 +3709,13 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     });
   }
 
+  const frostbite = map.snowGear ? drawFrostbiteSectors(track, ROAD_HALF, terrainHeight, addBox, UNIT_BOX) : undefined;
+  if (frostbite) group.add(frostbite.group);
+
   // Everything above drew boxes one mesh at a time. Collapse them now: one
   // instanced mesh per colour for the whole furniture layer of the map.
   bakeBoxes(group);
+  frostbite?.update(performance.now() / 1000);
   if (life) group.add(life.group);
   if (liftChairs) {
     group.add(liftChairs.group);
@@ -3706,6 +3736,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       life?.update(racer);
       const t = performance.now() / 1000;
       liftChairs?.update(t);
+      frostbite?.update(t);
       if (chimney) {
         const p = chimney.geometry.attributes.position;
         for (let i = 0; i < p.count; i++) {
