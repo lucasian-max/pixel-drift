@@ -495,7 +495,7 @@ export class Car {
       }
     };
     if (!ghost) {
-      const contact = world.obstacleContact?.(this.x, this.z, this.heading, this.variant);
+      const contact = world.obstacleContact?.(this.x, this.z, this.heading, this.model);
       if (contact) {
         this.x += contact.nx * contact.depth;
         this.z += contact.nz * contact.depth;

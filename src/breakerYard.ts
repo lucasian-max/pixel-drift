@@ -3,6 +3,43 @@ import type { Collider } from './world';
 
 type Point = { x: number; z: number };
 type XYZ = [number, number, number];
+type XZ = [number, number];
+
+const carFootprints = new WeakMap<THREE.Object3D, XZ[]>();
+function carFootprint(model: THREE.Object3D) {
+  const cached = carFootprints.get(model);
+  if (cached) return cached;
+  model.updateWorldMatrix(true, true);
+  const inverse = model.matrixWorld.clone().invert();
+  const local = new THREE.Matrix4(), vertex = new THREE.Vector3();
+  const points: XZ[] = [];
+  model.traverse((part) => {
+    if (!(part instanceof THREE.Mesh)) return;
+    const vertices = part.geometry.getAttribute('position');
+    if (!vertices) return;
+    local.multiplyMatrices(inverse, part.matrixWorld);
+    for (let i = 0; i < vertices.count; i++) {
+      vertex.fromBufferAttribute(vertices, i).applyMatrix4(local);
+      points.push([-vertex.x, -vertex.z]);
+    }
+  });
+  const halfHull = (sorted: XZ[]) => {
+    const edge: XZ[] = [];
+    for (const p of sorted) {
+      while (edge.length > 1) {
+        const [a, b] = edge.slice(-2);
+        if ((b[0] - a[0]) * (p[1] - a[1]) > (b[1] - a[1]) * (p[0] - a[0])) break;
+        edge.pop();
+      }
+      edge.push(p);
+    }
+    return edge.slice(0, -1);
+  };
+  points.sort(([x, z], [a, b]) => x - a || z - b);
+  const footprint = halfHull(points).concat(halfHull(points.reverse()));
+  carFootprints.set(model, footprint);
+  return footprint;
+}
 
 const amber = 0xe8a545, dark = 0x2b3940, steel = 0x627178, rust = 0xa64c36;
 const cream = 0xd8ceb0, bolt = 0x343b40;
@@ -416,13 +453,11 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   const bowStart = bow[0][0];
   const bowFootWidth = 1.8;
   const bowFootDepth = 0.75;
-  const bowContact = (x: number, z: number, heading: number, variant: number) => {
+  const bowContact = (x: number, z: number, heading: number, model: THREE.Object3D) => {
     if (Math.abs(x - shipX) > 3.5 || Math.abs(z - bowStart) > 3.5) return;
-    const [nose, noseHalf] = variant === 0 ? [2.34, 0.65] : variant === 1 ? [2.26, 0.8] : [2.25, 0.8];
     const cos = Math.cos(heading), sin = Math.sin(heading);
     // Test the steered footprint against the support box on both shapes' edge normals.
-    const corners = [[-noseHalf, -nose], [noseHalf, -nose], [1.06, -1.45], [1.06, 2.37],
-      [-1.06, 2.37], [-1.06, -1.45]].map(([u, v]) =>
+    const corners = carFootprint(model).map(([u, v]) =>
       [x - shipX + cos * u + sin * v, z - bowStart - sin * u + cos * v]);
     const axes = [[1, 0], [0, 1], ...corners.map(([a, b], i) => {
       const [c, d] = corners[(i + 1) % corners.length];

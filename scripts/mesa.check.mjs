@@ -229,15 +229,18 @@ test('Breaker Yard lets cars pass beside the tapered bow but collide with the sh
   assert.equal(driveTowardBow(57, -26), 1, 'contact with the bow tip');
 });
 
-test('Breaker Yard stops the Pearl GT nose before it clips the bow support', async () => {
+test('Breaker Yard stops every car nose before it clips the bow support', async () => {
   const race = await buildWorld(new Scene(), 'breaker');
   const foot = new Box3(new Vector3(56.1, 0.035, -25.375), new Vector3(57.9, 0.365, -24.625));
   const nose = new Vector3(), boundary = new Vector3(), ray = new Ray();
-  for (const angle of [0, -15, 15, -30, 30, -45, 45, -60, 60]) {
+  const frontEdges = [[0.65, 0.16, 2.34], [0.92, 0.12, 2.285], [0.91, 0.105, 2.21]];
+  for (const [variant, [halfWidth, height, reach]] of frontEdges.entries()) for (const angle of [0, -15, 15, -30, 30, -45, 45, -60, 60]) {
     const yaw = angle * Math.PI / 180;
     const dx = Math.sin(yaw), dz = Math.cos(yaw);
     const back = new Vector3(-dx, 0, -dz);
-    const car = await new Car().init(race);
+    const car = new Car();
+    car.variant = variant;
+    await car.init(race);
     car.place(57 - dx * 5, -25 - dz * 5, Math.atan2(-dx, -dz));
     car.vx = dx * 8;
     car.vz = dz * 8;
@@ -246,21 +249,21 @@ test('Breaker Yard stops the Pearl GT nose before it clips the bow support', asy
     for (let tick = 0; tick < 100 && !impacts; tick++) {
       car.update(1 / 120, { steer: 0, throttle: 0, handbrake: false }, race);
       car.group.updateMatrixWorld(true);
-      for (let u = -13; u <= 13; u++) {
-        nose.set(u * 0.05, 0.16, -2.34).applyMatrix4(car.group.matrixWorld);
+      for (let u = -20; u <= 20; u++) {
+        nose.set(u * halfWidth / 20, height, -reach).applyMatrix4(car.group.matrixWorld);
         if (foot.containsPoint(nose) && ray.set(nose, back).intersectBox(foot, boundary)) {
           penetration = Math.max(penetration, nose.distanceTo(boundary));
         }
       }
     }
-    assert.equal(impacts, 1, `missing bow contact at ${angle}°`);
-    assert.ok(penetration < 0.02, `Pearl GT nose enters bow support by ${penetration.toFixed(3)} m at ${angle}°`);
+    assert.equal(impacts, 1, `missing bow contact: variant ${variant} at ${angle}°`);
+    assert.ok(penetration < 0.005, `variant ${variant} nose enters bow support by ${penetration.toFixed(3)} m at ${angle}°`);
   }
 });
 
-test('Breaker Yard allows Pearl GT and Group B to cut across the bow runoff', async () => {
+test('Breaker Yard allows every car to cut across the bow runoff', async () => {
   const race = await buildWorld(new Scene(), 'breaker');
-  for (const variant of [0, 1]) for (const angle of [-100, -90, 90, 100]) {
+  for (const variant of [0, 1, 2]) for (const angle of [-100, -90, 90, 100]) {
     const yaw = angle * Math.PI / 180;
     const dx = Math.sin(yaw), dz = Math.cos(yaw), side = Math.sign(dx);
     const car = new Car();
