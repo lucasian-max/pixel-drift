@@ -98,6 +98,22 @@ test('Mirage Mesa sandstone sprites and their collisions clear the runoff', () =
   }
 });
 
+test('Mirage Mesa keeps each hand-placed landmark present and beyond the runoff', () => {
+  const details = world.group.getObjectByName('mesa-handplaced');
+  const sites = details.children.filter((child) => child.userData.footprint);
+  assert.deepEqual(sites.map(({ name }) => name), [
+    'last-gas', 'dry-windmill', 'old-claim', 'cracked-clay',
+    'telegraph-pole', 'telegraph-pole', 'telegraph-pole',
+  ]);
+  assert.equal(details.getObjectsByProperty('isMesh', true).length, 3);
+  for (const { name, userData: { footprint: { x, z, r } } } of sites) {
+    const solid = name !== 'cracked-clay';
+    const clearance = fromTrack(x, z) - r - (solid ? CAR_COLLISION_RADIUS : 0);
+    assert.ok(clearance >= world.roadHalf + 1.5, name);
+    assert.equal(world.colliders.some((c) => c.x === x && c.z === z && c.r === r), solid, name);
+  }
+});
+
 test('Mirage Mesa fades the arch roof on approach and exit, not the supports', () => {
   const arch = world.group.getObjectByName('rockArch');
   const roof = arch.getObjectByName('rockArchRoof');

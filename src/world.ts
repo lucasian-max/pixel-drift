@@ -3,6 +3,7 @@ import { CAR_COLLISION_RADIUS } from './car';
 import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
+import { buildMesaScenery } from './mesaScenery';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
 import { createSakuraCanopy, dressSakuraCircuit } from './sakura-scenery';
 
@@ -3523,6 +3524,17 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       && !colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + r)
     );
     updateSakura = dressSakuraCircuit(group, addBox, sakuraCanopy.box, clear, map.lake, track);
+  }
+
+  if (map.id === 'mesa') {
+    group.add(buildMesaScenery(addBox, (bounds, solid) => {
+      const { x, z, r } = bounds;
+      const runoff = ROAD_HALF + 1.5;
+      if (nearbyRoad(x, z, r + runoff + (solid ? CAR_COLLISION_RADIUS : 0) + 0.1)) return false;
+      visualObstacles.push(bounds);
+      if (solid) colliders.push({ x, z, r });
+      return true;
+    }));
   }
 
   const life = sceneryExists(map.id) ? createSceneryLife(map.id, HALF) : undefined;
