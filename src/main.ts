@@ -1695,7 +1695,7 @@ async function boot() {
     speedZoom += (wantZoom - speedZoom) * (1 - Math.exp(-dt * 2.5));
     layout();
 
-    const cameraGround = railPass
+    const cameraGround = railPass && !garage
       ? renderedGroundAt(world, car, car.x + car.vx * 0.3, car.z + car.vz * 0.3)
       : car.groundY;
     desired.set(
