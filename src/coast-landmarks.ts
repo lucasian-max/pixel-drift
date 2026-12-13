@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   C, CA, SA, RAIL_DIST, TrackFrame, boatParts, creekDist, inSea, marshSpan, merged, seeded, signBoard,
-  southSpan, type P2, type Part, type Water,
+  southSpan, trawlerPath, type P2, type Part, type Water,
 } from './coast-kit';
 import type { CoastQuirkContext } from './coast-quirks';
 import { CAR_COLLISION_RADIUS } from './car';
@@ -257,11 +257,7 @@ export function buildCoastLandmarks(ctx: CoastQuirkContext, statics: THREE.Group
     }
 
     // a trawler working the basin, wake and gulls behind it
-    const a = basin.rx - 9, b = basin.rz - 5.4;
-    const pathAt = (th: number) => {
-      const u = Math.cos(th) * a, v = Math.sin(th) * b;
-      return { x: basin.x + u * CA - v * SA, z: basin.z + u * SA + v * CA };
-    };
+    const pathAt = trawlerPath(basin);
     const trawler = mover(boatParts('trawler', C.red), 0, 0, 0);
     trawler.scale.setScalar(1.15);
     const wakeMat = new THREE.MeshBasicMaterial({ color: 0xeef6f2, transparent: true, opacity: 0.6, toneMapped: false });

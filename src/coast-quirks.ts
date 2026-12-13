@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { buildCoastLandmarks, paintCoastLandmarks } from './coast-landmarks';
 export { coastLandmarkReserve } from './coast-landmarks';
 import { CAR_COLLISION_RADIUS } from './car';
-import { C, CA, SA, inSea, merged, normalAt, seeded, signBoard, boatParts, type P2, type Part, type Water } from './coast-kit';
+import { C, CA, SA, inSea, merged, normalAt, seeded, signBoard, boatParts, trawlerPath, TRAWLER_LANE, type P2, type Part, type Water } from './coast-kit';
 
 /* Saltmarsh Coast's character: the hand-placed life of a working fishing
    hamlet on a tidal marsh. Every piece is pinned to a stretch of the circuit
@@ -580,12 +580,16 @@ export function buildCoastQuirks(ctx: CoastQuirkContext) {
     if (!done) skipped.push(spec.name);
   }
 
+  const basin = water.reduce((a, w) => (w.rx * w.rz < a.rx * a.rz ? w : a));
+  const lanePath = trawlerPath(basin);
+  const lane = Array.from({ length: 96 }, (_, k) => lanePath((k / 96) * Math.PI * 2));
+  const inLane = (x: number, z: number) => lane.some((p) => Math.hypot(p.x - x, p.z - z) < TRAWLER_LANE);
   for (const boat of BOATS) {
     let spot: [number, number] | null = null;
     for (let k = 0; k < 24 && !spot; k++) {
       const a = k * 2.4, r = k * 0.6;
       const x = boat.at[0] + Math.cos(a) * r, z = boat.at[1] + Math.sin(a) * r;
-      if (inSea(water, x, z, -2.6) && !ctx.nearbyRoad(x, z, roadHalf + 3)) spot = [x, z];
+      if (inSea(water, x, z, -2.6) && !ctx.nearbyRoad(x, z, roadHalf + 3) && !inLane(x, z)) spot = [x, z];
     }
     if (!spot) { skipped.push(`boat ${boat.kind}`); continue; }
     const holder = new THREE.Object3D();
