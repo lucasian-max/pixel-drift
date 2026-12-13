@@ -139,7 +139,7 @@ export function dressSakuraCircuit(root: Group, box: Box, clear: Clear, lake: { 
 
   // Koi and water lilies break up the water surface under the existing arched bridge.
   const pond = district('Koi pond · fish and lilies', lake.x, lake.z);
-  for (const [i, [x, z, yaw]] of [[-4, 2.3, 0.65], [0.6, 3.3, -0.5], [2.4, -2.4, 1.9],
+  for (const [i, [x, z, yaw]] of [[-3.2, 1.5, 0.65], [0.6, 3.3, -0.5], [2.4, -2.4, 1.9],
     [-2.4, -3.3, 0.9], [5.15, 1.85, -1.42], [-5.2, -1.9, 2.6]].entries()) {
     const fish = new Group();
     fish.position.set(x, 0.024, z);
@@ -150,7 +150,7 @@ export function dressSakuraCircuit(root: Group, box: Box, clear: Clear, lake: { 
     box(fish, 0.52, 0.029, 0.18, i % 2 ? red : gold, 0, 0, -0.42);
     box(fish, 0.58, 0.019, 0.07, 0x80b7b2, 0, 0, 0.60);
   }
-  for (const [i, [x, z]] of [[-6.5, 2.8], [-5.6, 3.8], [-4.95, 3.2], [4.3, -3.8], [5.3, -3.0], [3.1, -4.3]].entries()) {
+  for (const [i, [x, z]] of [[-5.1, 0.8], [-4.1, 1.75], [-2.9, 2.45], [4.1, -1.45], [5.2, -0.45], [2.9, -2.2]].entries()) {
     box(pond, 0.94, 0.046, 0.62, green[0], x, 0.038, z);
     box(pond, 0.58, 0.045, 0.94, green[1], x + 0.08, 0.043, z + 0.07);
     if (i % 2 === 0) {
