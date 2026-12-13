@@ -111,11 +111,6 @@ function previewNoseAt(seconds: number) {
   return from + ((-23 - from) + Math.max(0, seconds) * TRAIN_SPEED) % (to - from);
 }
 
-function raceNoseAt(seconds: number, departure?: { at: number; speed: number }) {
-  if (!departure || departure.at > seconds) return Math.min(BRIDGE_SIGNAL, -23 + seconds * TRAIN_SPEED);
-  return BRIDGE_SIGNAL + (seconds - departure.at) * departure.speed;
-}
-
 const STEEL = 0x687488, DARK = 0x242838, CREAM = 0xffde9f, AMBER = 0xffab60;
 const WOOD = 0x514052, MASONRY = 0x536075, MORTAR = 0x343e53, RED = 0xa74649;
 const BOX = new THREE.BoxGeometry();
@@ -553,16 +548,28 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   headlight.name = 'last-train-headlight';
   headlight.rotation.x = -Math.PI / 2;
   group.add(headlight);
-  let lastSeconds = 0, departure: { at: number; speed: number } | undefined;
+  let lastSeconds = 0, nose = -23;
+  let departure: { at: number; speed: number; distance: number; crossed: boolean } | undefined;
   const update = (seconds: number, racer?: Racer) => {
     if (!racer || seconds < lastSeconds) departure = undefined;
     if (racer && !departure && racer.x > 63 && racer.z <= 38 && racer.z > RAIL_Z) {
-      const approach = (racer.z - RAIL_Z) * 1.055;
-      const speed = THREE.MathUtils.clamp(30 * Math.abs(racer.speed ?? 27) / approach, 4.5, 11.5);
-      departure = { at: Math.max(seconds, SIGNAL_ARRIVAL), speed };
+      const distance = racer.z - RAIL_Z;
+      const speed = THREE.MathUtils.clamp(30 * Math.abs(racer.speed ?? 27) / (distance * 1.055), 4.5, 11.5);
+      departure = { at: Math.max(seconds, SIGNAL_ARRIVAL), speed, distance, crossed: false };
+    }
+    if (!racer) {
+      nose = previewNoseAt(seconds);
+    } else if (!departure || departure.at > seconds) {
+      nose = Math.min(BRIDGE_SIGNAL, -23 + seconds * TRAIN_SPEED);
+    } else {
+      const approachProgress = THREE.MathUtils.clamp(1 - (racer.z - RAIL_Z) / departure.distance, 0, 1);
+      const pacedNose = BRIDGE_SIGNAL + 30 * approachProgress;
+      const step = departure.speed * (seconds - Math.max(lastSeconds, departure.at));
+      const next = Math.max(nose, BRIDGE_SIGNAL) + step;
+      nose = departure.crossed ? next : Math.max(BRIDGE_SIGNAL, nose, Math.min(next, pacedNose));
+      departure.crossed ||= racer.z <= RAIL_Z && onRailBridge(racer.x, racer.z);
     }
     lastSeconds = seconds;
-    const nose = racer ? raceNoseAt(seconds, departure) : previewNoseAt(seconds);
     if (signalLamp) {
       const clear = !racer || (departure !== undefined && seconds >= departure.at);
       signalLamp.material.color.setHex(clear ? 0x72d9ae : 0xff6765);

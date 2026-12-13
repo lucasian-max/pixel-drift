@@ -250,6 +250,16 @@ test('Last Train Pass climbs to the switchbacks and takes the road over a moving
       'the train spans the crossing at different approach speeds');
   }
   race.update(race.start, 0);
+  race.update({ x: 72, z: 31, speed: 32 }, 24);
+  race.update({ x: 86, z: -4, speed: 6 }, 26);
+  const beforeBraking = train.position.x;
+  race.update({ x: 88, z: -43, speed: 6 }, 33);
+  race.update(center, 35);
+  const tail = race.group.getObjectByName('last-train-coach-4');
+  assert.ok(train.position.x > beforeBraking, 'the train continues moving while the racer brakes');
+  assert.ok(tail.visible && tail.position.x < center.x && train.position.x > center.x,
+    'the train still spans the crossing after the racer brakes to 6 m/s');
+  race.update(race.start, 0);
   assert.equal(train.position.x, startingX, 'starts another race for the next lap');
 });
 
