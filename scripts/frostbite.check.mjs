@@ -61,6 +61,16 @@ test('Frostbite dresses all six sectors outside the road and runoff', () => {
   }
 });
 
+test('Frostbite derby hut signs are centered and sit in front of the eaves', () => {
+  for (const name of ['DERBY BAIT', 'WEIGH IN']) {
+    const hut = race.group.getObjectByName(name);
+    const sign = hut.children.find((child) => child.material?.map?.isCanvasTexture);
+    assert.ok(sign, name);
+    assert.equal(sign.position.x, 0, name);
+    assert.ok(sign.position.z > 1.07 && sign.position.z < 1.2, name);
+  }
+});
+
 test('Frostbite lift, steam, skier and flag move during world updates', async () => {
   const lift = race.group.getObjectByName('frostbite-lift-chairs');
   assert.ok(lift);

@@ -410,7 +410,7 @@ export function drawFrostbiteSectors(
           b(0.61, 1.0, 0.07, ink, 0.46, 0.53, 1);
           b(0.71, 0.48, 0.09, gold, -0.42, 1.04, 1);
           b(0.075, 0.49, 0.06, timber, -0.42, 1.05, 1.06);
-          alpineSign(prop, label!, 'ICE DERBY', 1.7, 1.57, 1.02, paint);
+          alpineSign(prop, label!, 'ICE DERBY', 1.5, 0, 1.52, 1.08, paint);
           break;
         }
         case 'fish': {
