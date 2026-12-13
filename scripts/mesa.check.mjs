@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { Matrix4, Raycaster, Scene, Vector3 } from 'three';
+import { layoutId } from '../src/layout-id.mjs';
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -215,4 +217,21 @@ test('ambient scenery drifts without adding colliders', () => {
   scene.update({ x: 0, z: 0 }, 1);
   mesh.getMatrixAt(0, next);
   assert.notEqual(first.elements[12], next.elements[12]);
+});
+
+test('Frostbite lift moves without changing the shipped layout or colliders', async () => {
+  const race = await buildWorld(new Scene(), 'alpine');
+  assert.equal(layoutId(race.roadHalf, race.start, race.track.map(({ x, z }) => [x, z])), '34b42c9dda0744a6');
+  assert.equal(createHash('sha256').update(JSON.stringify(race.colliders)).digest('hex'),
+    '04d530705681226a8ec31ea3ac957557b7e246043713795abfb8b5c215df84f6');
+  const lift = race.group.getObjectByName('frostbite-lift-chairs');
+  assert.ok(lift);
+  assert.ok(race.group.getObjectByName('frostbite-patrol'));
+  const [chair] = lift.children;
+  const first = new Matrix4(), next = new Matrix4();
+  chair.getMatrixAt(0, first);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  race.update(race.start);
+  chair.getMatrixAt(0, next);
+  assert.notEqual(first.elements[14], next.elements[14]);
 });
