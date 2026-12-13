@@ -43,7 +43,7 @@ export const frostbiteSectors = [
   ] },
   { name: 'Lake Straight', color: teal, spots: [
     { x: 10.1, z: -2.6, r: 1.8, kind: 'piste', label: 'THIN ICE' },
-    { x: -0.5, z: 2.4, r: 2.9, kind: 'rider', label: 'SKATE HIRE' },
+    { x: 5.9, z: -1, r: 3.2, kind: 'fish', label: 'THE BIG ONE' },
     { x: -18.1, z: 1, r: 2.2, kind: 'bunting', label: 'ICE DERBY' },
     { x: -25.5, z: -1, r: 3.2, kind: 'bridge' },
     { x: -36.9, z: -7.6, r: 2.8, kind: 'sculpture', label: 'ICE COD' },
@@ -121,6 +121,36 @@ function rider(box: Box, color: number, board: boolean) {
   box(0.55, 0.52, 0.38, color, 0, 0.88, 0);
   box(0.39, 0.39, 0.38, gold, 0, 1.35, 0.08);
   box(0.4, 0.13, 0.08, ink, 0, 1.34, 0.29);
+}
+
+function iceYeti(box: Box) {
+  const fur = 0xd9f5ff, shade = 0x9ed6eb;
+  box(1.38, 1.23, 0.98, shade, 0, 1.66, 0);
+  box(1.92, 0.76, 1.16, fur, 0, 2.34, 0);
+  box(1.16, 0.86, 1.04, snow, 0, 2.94, 0.19);
+  box(0.83, 0.49, 0.16, ink, 0, 2.91, 0.75);
+  box(0.86, 0.17, 0.22, shade, 0, 3.17, 0.79);
+  box(0.49, 0.22, 0.23, blue, 0, 2.71, 0.78);
+  box(0.28, 0.09, 0.025, snow, 0, 2.72, 0.91);
+  for (const s of [-1, 1]) {
+    box(0.51, 0.97, 0.67, fur, s * 0.52, 0.94, 0).rotation.z = s * 0.18;
+    box(0.66, 0.29, 1.0, shade, s * 0.64, 0.58, 0.32);
+    for (let toe = -1; toe <= 1; toe++) box(0.15, 0.12, 0.19, snow, s * 0.64 + toe * 0.18, 0.61, 0.82);
+    box(0.13, 0.12, 0.03, gold, s * 0.2, 2.96, 0.845);
+    box(0.24, 0.48, 0.25, ice, s * 0.54, 3.36, 0.27).rotation.z = -s * 0.42;
+    box(0.21, 0.65, 0.21, snow, s * 0.86, 2.08, 0.38).rotation.z = s * 0.32;
+    for (let i = 0; i < 3; i++) box(0.24, 0.42 - i * 0.055, 0.16, i === 1 ? fur : shade,
+      s * (0.23 + i * 0.19), 1.81 - i * 0.1, 0.5).rotation.z = s * 0.3;
+  }
+  box(0.66, 0.96, 0.76, fur, -1.15, 2.12, 0.05).rotation.z = -0.62;
+  box(0.61, 0.99, 0.65, shade, -1.52, 1.61, 0.29).rotation.z = -0.26;
+  box(0.73, 0.48, 0.64, snow, -1.64, 1.2, 0.43);
+  box(0.69, 0.99, 0.73, fur, 1.16, 2.55, 0.05).rotation.z = -0.89;
+  box(0.57, 0.85, 0.63, shade, 1.63, 3.06, 0.16).rotation.z = -0.15;
+  box(0.67, 0.48, 0.67, snow, 1.73, 3.54, 0.25);
+  for (let i = 0; i < 3; i++) box(0.12, 0.2 + (i % 2) * 0.12, 0.23, fur, 1.5 + i * 0.18, 3.82, 0.4);
+  box(2.29, 0.19, 0.31, red, -1.01, 1.28, 0.78).rotation.z = 0.26;
+  box(0.45, 0.11, 0.32, gold, -0.54, 1.4, 0.78).rotation.z = 0.26;
 }
 
 export function drawFrostbiteSectors(
@@ -210,19 +240,13 @@ export function drawFrostbiteSectors(
           b(3.05, 0.33, 1.85, blue, 0, 0.17, 0);
           b(2.8, 0.12, 1.7, snow, 0, 0.38, 0);
           if (label === 'THE YETI') {
-            for (const [i, h] of [1.3, 1.8, 2.4, 2.18, 1.61, 1.16].entries()) {
+            for (const [i, h] of [0.84, 1.18, 1.6, 1.49, 1.1, 0.79].entries()) {
               const x = (i - 2.5) * 0.76;
               b(0.7, h, 0.72, i % 2 ? ice : blue, x, h / 2, -1.25);
               b(0.74, 0.13, 0.78, snow, x, h, -1.25);
               b(0.19, h * 0.68, 0.15, 0xb8e4f2, x + 0.11, h * 0.62, -0.84);
             }
-            b(1.46, 1.44, 0.84, ice, 0, 1.81, 0);
-            b(1.05, 0.88, 0.94, snow, 0, 2.82, 0.03);
-            for (const s of [-1, 1]) {
-              b(0.38, 1.2, 0.52, ice, s * 0.42, 0.96, 0);
-              b(0.42, 1.22, 0.62, ice, s * 0.91, 2.28, 0).rotation.z = -s * 0.58;
-              b(0.13, 0.14, 0.07, blue, s * 0.21, 2.91, 0.53);
-            }
+            iceYeti(b);
           } else {
             b(1.76, 0.87, 0.64, ice, -0.17, 1.06, 0);
             b(0.7, 0.62, 0.32, blue, 1.04, 1.26, 0).rotation.z = 0.55;
@@ -270,6 +294,17 @@ export function drawFrostbiteSectors(
           sign('GONDOLA 02', 'SUMMIT EXPRESS', 3.1, 1.54);
           break;
         case 'spa': {
+          const canopy = 0xd64236;
+          b(4.6, 0.17, 2.75, timber, 0, 0.10, 0);
+          for (const s of [-1, 1]) {
+            post(s * 2.02, 2.45, -0.81);
+            b(0.36, 0.37, 0.42, gold, s * 2.02, 2.28, -0.62);
+          }
+          for (let i = -3; i <= 3; i++) {
+            b(0.66, 0.21, 1.23, i % 2 ? gold : canopy, i * 0.66, 2.55, -0.7).rotation.x = -0.13;
+            b(0.66, 0.32, 0.12, i % 2 ? gold : canopy, i * 0.66, 2.5, -0.05);
+          }
+          alpineSign(prop, 'LAST CHAIR', 'LODGE / HOT SOAKS', 4.36, 3.06, -0.52, 0x8a2c34);
           b(2.47, 0.7, 2.07, timber, 0, 0.38, 0);
           b(2.03, 0.07, 1.63, teal, 0, 0.77, 0);
           b(2.44, 0.36, 0.67, 0x9b6b4d, 0, 0.2, 1.27);
@@ -277,15 +312,26 @@ export function drawFrostbiteSectors(
             b(2.51, 0.13, 0.24, snow, 0, 0.82, s * 0.94);
             b(0.22, 0.13, 1.74, snow, s * 1.14, 0.82, 0);
           }
-          b(0.37, 0.42, 0.37, gold, -0.54, 0.95, -0.32);
-          b(0.48, 0.23, 0.41, purple, -0.54, 1.2, -0.32);
-          post(1.24, 1.88, -0.75);
-          sign(label!, 'SOAK AT OWN RISK', 2.44, 1.86, 0.17);
+          for (const [i, coat] of [purple, teal, canopy].entries()) {
+            const x = (i - 1) * 0.64;
+            b(0.42, 0.32, 0.39, coat, x, 0.88, 0.34);
+            b(0.31, 0.33, 0.31, 0xeab183, x, 1.14, 0.33);
+            b(0.39, 0.16, 0.36, coat, x, 1.32, 0.33);
+          }
+          b(0.78, 0.29, 0.76, ink, 1.73, 0.3, 0.58);
+          b(0.61, 0.10, 0.6, canopy, 1.73, 0.49, 0.58);
+          const flame = liveBox(prop);
+          const tongues = [-1, 0, 1].map((s) => flame(0.26, 0.84, 0.27, s ? red : gold, 1.73 + s * 0.19, 0.7, 0.58));
+          moving.push((t) => tongues.forEach((tongue, i) => {
+            tongue.scale.y = 0.58 + 0.23 * Math.sin(t * (7 + i) + i);
+            tongue.position.y = 0.49 + tongue.scale.y / 2;
+            tongue.rotation.z = Math.sin(t * 8 + i) * 0.2;
+          }));
           const geo = new THREE.BufferGeometry();
           const vertices = new THREE.BufferAttribute(new Float32Array(30), 3);
           geo.setAttribute('position', vertices);
           const steam = new THREE.Points(geo, new THREE.PointsMaterial({
-            color: snow, size: 0.43, transparent: true, opacity: 0.62, depthWrite: false,
+            color: snow, size: 0.59, transparent: true, opacity: 0.72, depthWrite: false,
           }));
           steam.frustumCulled = false;
           prop.add(steam);
@@ -295,6 +341,45 @@ export function drawFrostbiteSectors(
               vertices.setXYZ(i, Math.sin(i * 2) * 0.72 + f * 0.42, 0.91 + f * 1.75, Math.cos(i * 2) * 0.52);
             }
             vertices.needsUpdate = true;
+          });
+          break;
+        }
+        case 'fish': {
+          b(4.8, 0.15, 2.82, 0x256b93, 0, 0.065, 0);
+          b(4.6, 0.09, 2.62, ice, 0, 0.16, 0);
+          b(1.39, 0.05, 1.3, ink, 0.45, 0.23, 0);
+          for (const s of [-1, 1]) {
+            post(s * 2.15, 2.32, -0.95);
+            b(0.83, 0.51, 0.11, red, s * 1.77, 2, -0.95);
+          }
+          sign(label!, 'FROSTBITE ICE DERBY', 3.22, 2.38, -0.85);
+          b(0.72, 0.22, 0.7, timber, -1.52, 0.25, 0.45);
+          b(0.62, 0.8, 0.48, red, -1.48, 0.84, 0.47);
+          b(0.43, 0.43, 0.43, gold, -1.48, 1.44, 0.48);
+          b(0.18, 1.12, 0.22, red, -1.08, 1.28, 0.48).rotation.z = -0.85;
+          b(0.07, 1.93, 0.09, timber, -0.45, 1.91, 0.44).rotation.z = -0.94;
+          const catchGroup = new THREE.Group();
+          catchGroup.name = 'frostbite-derby-catch';
+          prop.add(catchGroup);
+          const f = liveBox(catchGroup);
+          f(1.76, 0.74, 0.72, 0xff8242, -0.1, 0, 0);
+          f(1.5, 0.11, 0.62, gold, -0.17, 0.39, 0);
+          f(1.4, 0.2, 0.65, snow, -0.16, -0.31, 0.02);
+          f(0.62, 0.55, 0.64, 0xffab56, -0.79, 0.03, 0);
+          f(0.14, 0.16, 0.08, ink, -0.93, 0.16, 0.37);
+          f(0.14, 0.16, 0.08, ink, -0.93, 0.16, -0.37);
+          f(0.6, 0.09, 0.13, red, 0.32, -0.11, 0.41).rotation.z = -0.54;
+          for (const s of [-1, 1]) f(0.71, 0.25, 0.31, red, 1.05, s * 0.22, 0).rotation.z = s * 0.51;
+          const drops = [-1, 0, 1].map((s) => f(0.18, 0.18, 0.18, ice, 0.54 + s * 0.45, -0.65, 0.28));
+          moving.push((t) => {
+            const phase = t * 3.2;
+            catchGroup.position.set(0.55, 1.42 + (Math.sin(phase) + 1) * 0.56, 0.37);
+            catchGroup.rotation.set(0, Math.sin(t * 6) * 0.22, -0.38 - Math.cos(phase) * 0.52);
+            drops.forEach((drop, i) => {
+              const fall = (t * 1.7 + i / drops.length) % 1;
+              drop.position.y = -0.55 - fall * 0.75;
+              drop.scale.setScalar(0.17 * (1 - fall));
+            });
           });
           break;
         }

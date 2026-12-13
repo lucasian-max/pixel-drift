@@ -63,8 +63,11 @@ test('Frostbite lift, steam, skier and flag move during world updates', async ()
   const skier = race.group.getObjectByName('BLUE RUN').children.find((o) => o.isGroup);
   const flag = race.group.getObjectByName('WIND GAP').children.find((o) => o.isGroup).children.at(-1);
   const steam = race.group.getObjectByName('APRES SKI').children.find((o) => o.isPoints).geometry.attributes.position;
+  const fish = race.group.getObjectByName('frostbite-derby-catch');
+  assert.ok(fish);
   const first = new Matrix4(), next = new Matrix4();
   const firstSkier = skier.position.clone(), firstFlag = flag.position.clone(), firstSteam = steam.getY(0);
+  const firstFish = fish.position.y;
   chair.getMatrixAt(0, first);
   await new Promise((resolve) => setTimeout(resolve, 20));
   race.update(race.start);
@@ -73,4 +76,5 @@ test('Frostbite lift, steam, skier and flag move during world updates', async ()
   assert.notDeepEqual(skier.position, firstSkier);
   assert.notDeepEqual(flag.position, firstFlag);
   assert.notEqual(steam.getY(0), firstSteam);
+  assert.notEqual(fish.position.y, firstFish);
 });
