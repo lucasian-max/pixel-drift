@@ -30,6 +30,8 @@ export interface World {
   half: number;
   update(racer?: P2): void;
   colliders: Collider[];
+  obstacleContact?: (x: number, z: number, heading: number, variant: number) =>
+    { nx: number; nz: number; depth: number } | undefined;
   roadAt(x: number, z: number): boolean;
   kerbAt(x: number, z: number): boolean;
   start: { x: number; z: number; heading: number };
@@ -3612,6 +3614,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
 
   return {
     group, colliders, roadAt, kerbAt, start, addSkid, clearSkid,
+    obstacleContact: breaker?.bowContact,
     roadHalf: ROAD_HALF,
     half: HALF,
     sky: map.sky ?? '#4e7a45',

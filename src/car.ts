@@ -475,6 +475,14 @@ export class Car {
   }
 
   private collide(world: World, ghost = false) {
+    const rebound = (nx: number, nz: number) => {
+      const vn = this.vx * nx + this.vz * nz;
+      if (vn < 0) {
+        this.vx -= vn * nx * 1.4;
+        this.vz -= vn * nz * 1.4;
+        if (-vn > 2 && this.onImpact) this.onImpact(Math.min(1, -vn / 14));
+      }
+    };
     const hit = (c: { x: number; z: number; r: number }) => {
       const dx = this.x - c.x, dz = this.z - c.z;
       const d = Math.hypot(dx, dz);
@@ -483,15 +491,18 @@ export class Car {
         const nx = dx / d, nz = dz / d;
         this.x = c.x + nx * min;
         this.z = c.z + nz * min;
-        const vn = this.vx * nx + this.vz * nz;
-        if (vn < 0) {
-          this.vx -= vn * nx * 1.4;
-          this.vz -= vn * nz * 1.4;
-          if (-vn > 2 && this.onImpact) this.onImpact(Math.min(1, -vn / 14));
-        }
+        rebound(nx, nz);
       }
     };
-    if (!ghost) for (const c of world.colliders) hit(c);
+    if (!ghost) {
+      const contact = world.obstacleContact?.(this.x, this.z, this.heading, this.variant);
+      if (contact) {
+        this.x += contact.nx * contact.depth;
+        this.z += contact.nz * contact.depth;
+        rebound(contact.nx, contact.nz);
+      }
+      for (const c of world.colliders) hit(c);
+    }
     if (!ghost && this.groundY > 0.8) for (const c of world.bridgeColliders ?? []) hit(c);
     const edge = world.half - 4;
     if (Math.abs(this.x) > edge) { this.x = Math.sign(this.x) * edge; this.vx *= -0.3; }

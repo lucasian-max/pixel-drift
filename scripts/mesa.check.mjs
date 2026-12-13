@@ -258,6 +258,28 @@ test('Breaker Yard stops the Pearl GT nose before it clips the bow support', asy
   }
 });
 
+test('Breaker Yard allows Pearl GT and Group B to cut across the bow runoff', async () => {
+  const race = await buildWorld(new Scene(), 'breaker');
+  for (const variant of [0, 1]) for (const angle of [-100, -90, 90, 100]) {
+    const yaw = angle * Math.PI / 180;
+    const dx = Math.sin(yaw), dz = Math.cos(yaw), side = Math.sign(dx);
+    const car = new Car();
+    car.variant = variant;
+    await car.init(race);
+    car.place(57 - dx * 5, -27.1 - dz * 5, Math.atan2(-dx, -dz));
+    car.vx = dx * 8;
+    car.vz = dz * 8;
+    let impacts = 0;
+    car.onImpact = () => impacts++;
+    for (let tick = 0; tick < 195 && (car.x - 57) * side < 4 && !impacts; tick++) {
+      const throttle = Math.max(-1, Math.min(1, (8 - Math.hypot(car.vx, car.vz)) * 0.35));
+      car.update(1 / 120, { steer: 0, throttle, handbrake: false }, race);
+    }
+    assert.equal(impacts, 0, `phantom bow impact: variant ${variant} at ${angle}°`);
+    assert.ok((car.x - 57) * side >= 4, `car did not clear the bow: variant ${variant} at ${angle}°`);
+  }
+});
+
 test('Breaker Yard leaves the approaching corner visible during a sustained shipyard drift', async () => {
   const race = await buildWorld(new Scene(), 'breaker');
   const yard = race.group.getObjectByName('breaker-yard');

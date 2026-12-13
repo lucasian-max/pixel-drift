@@ -415,10 +415,34 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   const bow = stations.filter(([z]) => z <= bowEnd);
   const bowStart = bow[0][0];
   const bowFootWidth = 1.8;
-  // Catch the nose overhang at the projecting slipway foot, not along the taper.
-  for (const side of [0, -1, 1]) {
-    colliders.push({ x: shipX + side * (bowFootWidth / 2 - 0.25), z: bowStart, r: 0.94 });
-  }
+  const bowFootDepth = 0.75;
+  const bowContact = (x: number, z: number, heading: number, variant: number) => {
+    if (Math.abs(x - shipX) > 3.5 || Math.abs(z - bowStart) > 3.5) return;
+    const [nose, noseHalf] = variant === 0 ? [2.34, 0.65] : variant === 1 ? [2.26, 0.8] : [2.25, 0.8];
+    const cos = Math.cos(heading), sin = Math.sin(heading);
+    // Test the steered footprint against the support box on both shapes' edge normals.
+    const corners = [[-noseHalf, -nose], [noseHalf, -nose], [1.06, -1.45], [1.06, 2.37],
+      [-1.06, 2.37], [-1.06, -1.45]].map(([u, v]) =>
+      [x - shipX + cos * u + sin * v, z - bowStart - sin * u + cos * v]);
+    const axes = [[1, 0], [0, 1], ...corners.map(([a, b], i) => {
+      const [c, d] = corners[(i + 1) % corners.length];
+      const length = Math.hypot(d - b, c - a);
+      return [(b - d) / length, (c - a) / length];
+    })];
+    let contact = { nx: 0, nz: 0, depth: Infinity };
+    for (const [ax, az] of axes) {
+      const extent = (Math.abs(ax) * bowFootWidth + Math.abs(az) * bowFootDepth) / 2;
+      const projections = corners.map(([a, b]) => a * ax + b * az);
+      const forward = extent - Math.min(...projections), backward = extent + Math.max(...projections);
+      const depth = Math.min(forward, backward);
+      if (depth <= 0) return;
+      if (depth < contact.depth) {
+        const side = forward < backward ? 1 : -1;
+        contact = { nx: ax * side, nz: az * side, depth };
+      }
+    }
+    return contact;
+  };
   // Inscribe overlapping circles inside the tapered bow's plan-view outline.
   const bowEdges = bow.slice(1).map(([z, breadth], i) => {
     const [prevZ, prevBreadth] = bow[i];
@@ -433,7 +457,7 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   }
   for (const [z, breadth] of stations) {
     if (z >= bowEnd && z < sternZ) colliders.push({ x: shipX, z, r: Math.min(breadth + 0.55, sternZ - z) });
-    box(Math.max(bowFootWidth, breadth * 1.34), 0.33, 0.75, rust, shipX, 0.2, z);
+    box(Math.max(bowFootWidth, breadth * 1.34), 0.33, bowFootDepth, rust, shipX, 0.2, z);
     box(Math.max(1.1, breadth * 0.46), 1.28, 0.68, steel, shipX, 0.82, z);
     if (z <= 4) {
       const left = hullPoint(z, breadth, 4, -1), right = hullPoint(z, breadth, 4, 1);
@@ -929,5 +953,5 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
     sparks.position.needsUpdate = arcs.position.needsUpdate = steam.position.needsUpdate = true;
   };
   update(0);
-  return { group: yard, update };
+  return { group: yard, update, bowContact };
 }
