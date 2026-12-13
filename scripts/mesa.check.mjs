@@ -34,6 +34,7 @@ globalThis.requestAnimationFrame = queueMicrotask;
 
 const { buildWorld, MAPS } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
+const { nextLapProgress } = await import('../src/lapProgress.ts');
 const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions } = await import('../src/scenery.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
@@ -271,6 +272,18 @@ test('Midnight Spiral barriers stop a Tunnel exit with outward momentum', async 
     assert.ok((car.x - p.x) * nx + (car.z - p.z) * nz < 6.2,
       `Tunnel crossed the deck barrier at step ${i + 1}`);
   }
+});
+
+test('Midnight Spiral lap progress starts fresh after each counted Tunnel lap', async () => {
+  const { track } = await buildWorld(new Scene(), 'midnight-spiral');
+  const driven = 1 - (942 - 692) / track.length;
+  let progress = 0;
+  for (let lap = 1; lap <= 2; lap++) {
+    progress += driven;
+    assert.ok(progress > 0.85, `lap ${lap} reached the finish after driving ${progress} circuits`);
+    progress = nextLapProgress(progress, true);
+  }
+  assert.equal(progress, 0);
 });
 
 test('ambient scenery drifts without adding colliders', () => {

@@ -23,6 +23,7 @@ import { Net, gridPoint } from './net';
 import { isRoomCode, makeRoomCode, readRoomInvite, roomInviteUrl } from './roomCode';
 import type { LapTracePoint } from './account';
 import { appendLapTracePoint, appendTunnelBlink, recordLapSample } from './lapTrace';
+import { nextLapProgress } from './lapProgress';
 import { MAX_LAP_TIME_MS } from './lap-limits.mjs';
 import { GhostReplay } from './ghost';
 import { traceDriftCombo, driftBonusMs } from './drift';
@@ -1684,7 +1685,7 @@ async function boot() {
       laps++;
       console.log(`lap ${laps} ${(ms / 1000).toFixed(2)}s`);
       lapTime = 0;
-      progress -= 1;
+      progress = nextLapProgress(progress, midnight);
       resetTrace();
       recorder.endLap(ms, true);
       recorder.beginLap(lapInfo());
