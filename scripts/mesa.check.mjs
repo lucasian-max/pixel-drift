@@ -261,21 +261,40 @@ test('Breaker Yard stops every car nose before it clips the bow support', async 
   }
 });
 
-test('Breaker Yard ignores the elevated spare wheel when reversing into the bow support', async () => {
+test('Breaker Yard stops the spare wheel at the bow post, but not at the lower foot', async () => {
   const race = await buildWorld(new Scene(), 'breaker');
-  const car = new Car();
-  car.variant = 2;
-  await car.init(race);
-  car.place(57, -30, 0);
-  car.vz = 8;
-  let impacts = 0;
-  car.onImpact = () => impacts++;
-  for (let tick = 0; tick < 100 && !impacts; tick++) {
-    car.update(1 / 120, { steer: 0, throttle: 0, handbrake: false }, race);
+  const post = new Box3(new Vector3(56.45, 0.18, -25.34), new Vector3(57.55, 1.46, -24.66));
+  const point = new Vector3();
+  for (const x of [57, 58.35]) {
+    const car = new Car();
+    car.variant = 2;
+    await car.init(race);
+    car.place(x, -30, 0);
+    car.vz = 8;
+    const spare = car.model.children.find(part => part.position.y === 0.90 && part.position.z === -2.32);
+    assert.ok(spare, 'missing Dune Runner spare wheel');
+    let impacts = 0, penetration = 0;
+    car.onImpact = () => impacts++;
+    for (let tick = 0; tick < 100 && !impacts; tick++) {
+      car.update(1 / 120, { steer: 0, throttle: 0, handbrake: false }, race);
+      car.group.updateMatrixWorld(true);
+      spare.traverse(part => {
+        if (!part.isMesh || part.userData.isOutline) return;
+        const vertices = part.geometry.getAttribute('position');
+        for (let i = 0; i < vertices.count; i++) {
+          point.fromBufferAttribute(vertices, i).applyMatrix4(part.matrixWorld);
+          if (post.containsPoint(point)) penetration = Math.max(penetration, point.z - post.min.z);
+        }
+      });
+    }
+    assert.equal(impacts, 1);
+    if (x === 57) {
+      assert.ok(penetration < 0.005, `spare wheel enters post by ${penetration.toFixed(3)} m`);
+    } else {
+      const bumperGap = -25.375 - (car.z + 2.32);
+      assert.ok(bumperGap < 0.1, `bow impact with a ${bumperGap.toFixed(3)} m rear bumper gap`);
+    }
   }
-  assert.equal(impacts, 1);
-  const bumperGap = -25.375 - (car.z + 2.32);
-  assert.ok(bumperGap < 0.1, `bow impact with a ${bumperGap.toFixed(3)} m rear bumper gap`);
 });
 
 test('Breaker Yard keeps the steering wheels out of the bow support when turning in the runoff', async () => {
