@@ -30,7 +30,7 @@ import { Recorder } from './recorder';
 import { installDevKit } from './devkit';
 import { assetPath } from './assets';
 import { createGamePixBridge, inviteRoomCode, type GamePixSdk } from './gamepix';
-import { chaseZoomOut } from './chaseCamera';
+import { chaseLookAhead, chaseZoomOut } from './chaseCamera';
 import { startTelemetry, trackEvent } from './telemetry';
 
 const gamePixBuild = import.meta.env.MODE === 'gamepix';
@@ -1703,7 +1703,7 @@ async function boot() {
       raceFx.update(car.aiming ? 0 : dt, car, camera, running && !overview && !garage && !raceHeld && !car.aiming);
     }
 
-    const chaseZoom = raceChase ? chaseZoomOut(track, idx, car.onRoad ? car.speed : 0) : 0;
+    const chaseZoom = raceChase ? chaseZoomOut(track, idx, car.onRoad ? car.speed : 0, midnight) : 0;
     const wantZoom = 1 + Math.min(0.14, Math.abs(car.speed) * 0.0048) + chaseZoom;
     speedZoom += (wantZoom - speedZoom) * (1 - Math.exp(-dt * 2.5));
     layout();
@@ -1713,6 +1713,11 @@ async function boot() {
       overview ? 0 : car.groundY * 0.7,
       overview ? 0 : car.z + car.vz * 0.3,
     );
+    if (midnight && raceChase && car.onRoad) {
+      const ahead = chaseLookAhead(track, idx, car.speed);
+      desired.x += ahead.x;
+      desired.z += ahead.z;
+    }
     focus.lerp(desired, 1 - Math.exp(-dt * 7));
     const parkingView = midnight && running && !overview && !garage;
     const pitch = parkingView ? THREE.MathUtils.degToRad(36) : PITCH;

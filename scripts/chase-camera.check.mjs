@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chaseZoomOut } from '../src/chaseCamera.ts';
+import { chaseLookAhead, chaseZoomOut } from '../src/chaseCamera.ts';
 
 const point = (x, z = 0) => ({ x, z });
 const straight = [point(0), point(10), point(24)];
@@ -24,4 +24,16 @@ test('an upcoming corner suppresses the extra widening even before the car turns
 test('straight detection samples a fixed distance across the lap seam', () => {
   const seam = [point(8), point(21), point(21, 10), point(0), point(8)];
   assert.equal(chaseZoomOut(seam, 3, 26), chaseZoomOut(straight, 0, 26));
+});
+
+test('the wide chase profile keeps the frame wide when approaching tight corners at speed', () => {
+  const corner = [point(0), point(8), point(8, 14)];
+  assert.ok(chaseZoomOut(corner, 0, 24, true) > chaseZoomOut(corner, 0, 0, true));
+  assert.ok(chaseZoomOut(corner, 0, 24, true) > chaseZoomOut(straight, 0, 26));
+});
+
+test('the wide chase leads into a corner and stops leading at low speed', () => {
+  const corner = [point(0), point(10), point(10, 30), point(0)];
+  assert.deepEqual(chaseLookAhead(corner, 0, 24), point(5, 9));
+  assert.deepEqual(chaseLookAhead(corner, 0, 5), point(0));
 });
