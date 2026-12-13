@@ -190,9 +190,29 @@ test('scenery is bounded and its solid footprints clear the racing line on all f
       race.update(race.start);
       assert.notDeepEqual(moving.instanceMatrix.array, before);
       race.update();
+      const canopy = race.group.getObjectByName('sakura-canopy');
+      assert.ok(canopy.isInstancedMesh);
+      const shader = { uniforms: {}, vertexShader: '#include <project_vertex>', fragmentShader: '#include <clipping_planes_fragment>' };
+      canopy.material.onBeforeCompile(shader);
+      const strength = () => shader.uniforms.sakuraCutaway.value;
+      assert.equal(strength(), 0);
+      const approach = race.track[85];
+      race.update(approach);
+      assert.equal(strength(), 1);
+      for (const side of [-1, 1]) {
+        const edge = race.roadHalf * side / Math.sqrt(2);
+        race.update({ x: approach.x + edge, z: approach.z - edge });
+        assert.equal(strength(), 1);
+      }
+      race.update(race.start);
+      assert.equal(strength(), 0);
+      race.update(approach);
+      race.update();
+      assert.equal(strength(), 0);
     } else {
       assert.equal(sakuraDistricts, undefined, id);
       assert.equal(race.group.getObjectByName('sakura-moving-scenery'), undefined, id);
+      assert.equal(race.group.getObjectByName('sakura-canopy'), undefined, id);
     }
     const scenery = race.group.getObjectByName('scenery');
     const { r, h } = sceneryDimensions[id];

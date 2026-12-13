@@ -4,7 +4,7 @@ import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef }
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
-import { dressSakuraCircuit } from './sakura-scenery';
+import { createSakuraCanopy, dressSakuraCircuit } from './sakura-scenery';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -2893,6 +2893,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     group.add(g);
   }
 
+  const sakuraCanopy = map.id === 'sakura' ? createSakuraCanopy(group, track, ROAD_HALF) : undefined;
   if (map.torii) {
     const t = map.torii;
     const g = new THREE.Group();
@@ -2901,11 +2902,14 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const postOffset = ROAD_HALF + 2.7;
     g.scale.set(postOffset / 2.2, t.scale, t.scale);
     const red = 0xc8463c, ink = 0x1d1f24;
-    addBox(g, 0.55, 6.0, 0.55, red, -2.2, 3.0, 0);
-    addBox(g, 0.55, 6.0, 0.55, red, 2.2, 3.0, 0);
-    addBox(g, 6.3, 0.50, 0.70, red, 0, 6.1, 0);
-    addBox(g, 5.4, 0.36, 0.62, red, 0, 4.9, 0);
-    addBox(g, 6.9, 0.14, 0.82, ink, 0, 6.42, 0);
+    const upperTorii = sakuraCanopy?.box ?? addBox;
+    for (const x of [-2.2, 2.2]) {
+      addBox(g, 0.55, 0.65, 0.55, red, x, 0.325, 0);
+      upperTorii(g, 0.55, 5.35, 0.55, red, x, 3.325, 0);
+    }
+    upperTorii(g, 6.3, 0.50, 0.70, red, 0, 6.1, 0);
+    upperTorii(g, 5.4, 0.36, 0.62, red, 0, 4.9, 0);
+    upperTorii(g, 6.9, 0.14, 0.82, ink, 0, 6.42, 0);
     addBox(g, 0.8, 0.25, 0.8, ink, -2.2, 0.12, 0);
     addBox(g, 0.8, 0.25, 0.8, ink, 2.2, 0.12, 0);
     group.add(g);
@@ -3512,13 +3516,13 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   group.add(instancedStack(markerTex, defs[markerSprite], markers, tint));
 
   let updateSakura: (() => void) | undefined;
-  if (map.id === 'sakura' && map.lake) {
+  if (sakuraCanopy && map.lake) {
     const clear = (x: number, z: number, r: number) => (
       !nearbyRoad(x, z, ROAD_HALF + 1 + r)
       && !inLake(x, z, r)
       && !colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + r)
     );
-    updateSakura = dressSakuraCircuit(group, addBox, clear, map.lake, track);
+    updateSakura = dressSakuraCircuit(group, addBox, sakuraCanopy.box, clear, map.lake, track);
   }
 
   const life = sceneryExists(map.id) ? createSceneryLife(map.id, HALF) : undefined;
@@ -3607,6 +3611,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   // Everything above drew boxes one mesh at a time. Collapse them now: one
   // instanced mesh per colour for the whole furniture layer of the map.
   bakeBoxes(group);
+  sakuraCanopy?.finish();
   if (life) group.add(life.group);
 
   return {
@@ -3620,6 +3625,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     bridgeColliders: bridge ? bridgeColliders : undefined,
     update(racer) {
       updateArch?.(racer);
+      sakuraCanopy?.update(racer);
       life?.update(racer);
       if (racer) updateSakura?.();
       if (skidDirty) {

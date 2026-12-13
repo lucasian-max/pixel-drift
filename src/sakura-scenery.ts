@@ -1,4 +1,4 @@
-import { BoxGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshBasicMaterial, Object3D, Vector3 } from 'three';
+import { BoxGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, MathUtils, Matrix4, MeshBasicMaterial, Object3D, Vector3 } from 'three';
 
 type Box = (g: Group, w: number, h: number, d: number, color: number, x: number, y: number, z: number) => Object3D;
 type Clear = (x: number, z: number, radius: number) => boolean;
@@ -9,7 +9,88 @@ const gold = 0xcd9250, stone = 0x77847e;
 const pink = [0xd66d9c, 0xf79fbb, 0xffcad8, 0xffe4e6];
 const green = [0x376447, 0x54885a, 0x86a770];
 
-export function dressSakuraCircuit(root: Group, box: Box, clear: Clear, lake: Point, track: Point[]) {
+export function createSakuraCanopy(root: Group, track: Point[], roadHalf: number) {
+  const parts: { parent: Group; part: Object3D; color: number }[] = [];
+  const box: Box = (parent, w, h, d, color, x, y, z) => {
+    const part = new Object3D();
+    part.position.set(x, y, z);
+    part.scale.set(w, h, d);
+    parts.push({ parent, part, color });
+    return part;
+  };
+  const approach = [42, 70, 100, 126].map((i) => new Vector3(track[i].x, 0.55, track[i].z));
+  const segments = approach.slice(1).map((end, i) => {
+    const start = approach[i], delta = end.clone().sub(start);
+    return { start, delta, lengthSquared: delta.lengthSq() };
+  });
+  const cutaway = { value: 0 };
+  const material = new MeshBasicMaterial({ toneMapped: false });
+  // Cut a corridor in view space, so it follows both the chase view and the
+  // road edges. Screen-door dithering keeps overlapping blossom layers from stacking opacity.
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      sakuraCutaway: cutaway, sakuraApproach: { value: approach },
+      sakuraClearance: { value: roadHalf + 1.2 },
+    });
+    shader.vertexShader = 'varying vec2 sakuraViewPosition;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>', '#include <project_vertex>\nsakuraViewPosition = mvPosition.xy;',
+    );
+    shader.fragmentShader = `
+      uniform float sakuraCutaway, sakuraClearance;
+      uniform vec3 sakuraApproach[4];
+      varying vec2 sakuraViewPosition;
+    ` + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
+      #include <clipping_planes_fragment>
+      if (sakuraCutaway > 0.0) {
+        vec2 a = (viewMatrix * vec4(sakuraApproach[0], 1.0)).xy;
+        float distanceToRoad = 1000.0;
+        for (int i = 1; i < 4; i++) {
+          vec2 b = (viewMatrix * vec4(sakuraApproach[i], 1.0)).xy;
+          vec2 segment = b - a;
+          vec2 p = sakuraViewPosition - a;
+          float t = clamp(dot(p, segment) / max(dot(segment, segment), 0.001), 0.0, 1.0);
+          distanceToRoad = min(distanceToRoad, length(p - segment * t));
+          a = b;
+        }
+        float fade = sakuraCutaway * (1.0 - smoothstep(sakuraClearance, sakuraClearance + 1.6, distanceToRoad));
+        vec2 pixel = mod(floor(gl_FragCoord.xy), 4.0);
+        float threshold = (mod(pixel.x * 5.0 + pixel.y * 12.0, 16.0) + 0.5) / 16.0;
+        if (fade > threshold) discard;
+      }
+    `);
+  };
+
+  return {
+    box,
+    finish() {
+      const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), material, parts.length);
+      mesh.name = 'sakura-canopy';
+      const matrix = new Matrix4(), color = new Color();
+      parts.forEach(({ parent, part, color: hex }, i) => {
+        parent.updateWorldMatrix(true, false);
+        part.updateMatrix();
+        mesh.setMatrixAt(i, matrix.multiplyMatrices(parent.matrixWorld, part.matrix));
+        mesh.setColorAt(i, color.setHex(hex));
+      });
+      root.add(mesh);
+    },
+    update(racer?: Point) {
+      if (!racer) {
+        cutaway.value = 0;
+        return;
+      }
+      let distance = Infinity;
+      for (const { start, delta, lengthSquared } of segments) {
+        const x = racer.x - start.x, z = racer.z - start.z;
+        const t = MathUtils.clamp((x * delta.x + z * delta.z) / lengthSquared, 0, 1);
+        distance = Math.min(distance, Math.hypot(x - delta.x * t, z - delta.z * t));
+      }
+      cutaway.value = 1 - MathUtils.smoothstep(distance, 7, 15);
+    },
+  };
+}
+
+export function dressSakuraCircuit(root: Group, box: Box, crownBox: Box, clear: Clear, lake: Point, track: Point[]) {
   const districts = new Group();
   districts.name = 'sakura-districts';
   root.add(districts);
@@ -46,11 +127,11 @@ export function dressSakuraCircuit(root: Group, box: Box, clear: Clear, lake: Po
     return part;
   };
   const from = new Vector3(), to = new Vector3(), delta = new Vector3(), up = new Vector3(0, 1, 0);
-  const beam = (g: Group, a: number[], b: number[], w: number, color: number) => {
+  const beam = (g: Group, a: number[], b: number[], w: number, color: number, draw = box) => {
     from.set(a[0], a[1], a[2]);
     to.set(b[0], b[1], b[2]);
     delta.subVectors(to, from);
-    const o = box(g, w, delta.length(), w, color, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+    const o = draw(g, w, delta.length(), w, color, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
     o.quaternion.setFromUnitVectors(up, delta.normalize());
   };
   const roof = (g: Group, x: number, y: number, z: number, w: number, d: number) => {
@@ -67,16 +148,18 @@ export function dressSakuraCircuit(root: Group, box: Box, clear: Clear, lake: Po
     if (!clear(x, z, 0.95)) continue;
     const g = district('Torii approach · arching cherry tree', x, z, yaw);
     const fork = [0, 3.8, 0.35], elbow = [0.2, 5.1, 1.8];
-    beam(g, [0, 0, 0], fork, 0.64, 0x563632);
-    beam(g, [-0.25, 0.08, 0.15], [-0.32, 2.6, 0.29], 0.21, wood);
-    beam(g, fork, elbow, 0.45, wood);
-    beam(g, fork, [-1.65, 5.7, -0.45], 0.34, wood);
+    const stump = [0, 0.65, 0.06];
+    beam(g, [0, 0, 0], stump, 0.64, 0x563632);
+    beam(g, stump, fork, 0.64, 0x563632, crownBox);
+    beam(g, [-0.25, 0.08, 0.15], [-0.32, 2.6, 0.29], 0.21, wood, crownBox);
+    beam(g, fork, elbow, 0.45, wood, crownBox);
+    beam(g, fork, [-1.65, 5.7, -0.45], 0.34, wood, crownBox);
     for (const [k, [cx, cy, cz, r]] of [
       [-1.7, 5.85, -0.7, 1.4], [1.65, 6.2, 0.45, 1.55], [-1.9, 6.5, 2.25, 1.65],
       [0.3, 6.8, 2, 1.7], [1.8, 6.55, 3.5, 1.45], [-0.95, 6.85, 4.65, 1.6],
       [0.65, 6.15 + i % 2 * 0.25, 5.8, 1.55],
     ].entries()) {
-      beam(g, elbow, [cx, cy - 0.2, cz], 0.21, wood);
+      beam(g, elbow, [cx, cy - 0.2, cz], 0.21, wood, crownBox);
       for (let iz = -3; iz <= 3; iz++) {
         const dz = iz * 0.44;
         const width = Math.sqrt(Math.max(0, 1 - (dz / r) ** 2)) * r;
@@ -87,9 +170,9 @@ export function dressSakuraCircuit(root: Group, box: Box, clear: Clear, lake: Po
           const h = 0.38 + 0.71 * dome + 0.22 * rand();
           const px = cx + dx, pz = cz + dz, py = cy + 0.32 * dome + (rand() - 0.5) * 0.25;
           const shade = (ix < 0 && iz > 0) || dome < 0.45 ? 0 : 1;
-          box(g, 0.49, h, 0.49, pink[shade], px, py, pz);
-          box(g, 0.45, 0.18, 0.45, pink[1 + Math.floor(rand() * 3)], px, py + h / 2, pz);
-          if ((ix + iz + k) % 3 === 0) box(g, 0.19, 0.11, 0.24, pink[3], px - 0.06, py + h / 2 + 0.12, pz);
+          crownBox(g, 0.49, h, 0.49, pink[shade], px, py, pz);
+          crownBox(g, 0.45, 0.18, 0.45, pink[1 + Math.floor(rand() * 3)], px, py + h / 2, pz);
+          if ((ix + iz + k) % 3 === 0) crownBox(g, 0.19, 0.11, 0.24, pink[3], px - 0.06, py + h / 2 + 0.12, pz);
         }
       }
     }
