@@ -224,7 +224,7 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
     }
     bakeMovingBoxes(rotor);
     rotor.position.set(0, 5.45, 1.10);
-    rotor.rotation.x = -0.75;
+    rotor.rotation.x = -1.32;
     mill.add(rotor);
     animations.push((t) => { rotor.rotation.z = t * 1.85 + Math.sin(t * 0.8) * 0.38; });
     box(mill, 0.16, 0.15, 1.45, steel, 0, 5.4, -0.65);
