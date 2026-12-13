@@ -220,6 +220,9 @@ test('Last Train Pass climbs to the switchbacks and takes the road over a moving
   assert.ok(Math.abs(race.deckSurfaceAt(center.x, center.z) - heightAt(center.x, center.z)) < 0.03);
   assert.ok(race.bridgeColliders.every(({ x, z }) => !race.roadAt(x, z)));
   assert.equal(race.group.getObjectsByProperty('name', 'last-train-chevron').length, 16);
+  for (const name of ['last-train-catenary', 'last-train-roadside', 'last-train-rock-cuts']) {
+    assert.ok(race.group.getObjectByName(name).children.some(mesh => mesh.count > 0), name);
+  }
 
   const train = race.group.getObjectByName('last-train-locomotive');
   const startingX = train.position.x;
@@ -234,6 +237,17 @@ test('Last Train Pass climbs to the switchbacks and takes the road over a moving
   assert.equal(train.position.z, RAIL_Z);
   assert.ok(train.position.y + 3 < heightAt(center.x, center.z), 'locomotive clears the bridge deck');
   assert.ok(train.position.x > center.x && train.position.x - 22 < center.x, 'coaches pass beneath the road');
+  const headlight = race.group.getObjectByName('last-train-headlight');
+  assert.ok(headlight.visible && headlight.position.x > train.position.x + 3.3);
+  for (const speed of [18, 32]) {
+    const approach = { x: 72, z: 31, speed };
+    race.update(race.start, 0);
+    race.update(approach, 24);
+    race.update(center, 24 + (approach.z - center.z) * 1.055 / speed);
+    const tail = race.group.getObjectByName('last-train-coach-4');
+    assert.ok(tail.visible && tail.position.x < center.x && train.position.x > center.x,
+      'the train spans the crossing at different approach speeds');
+  }
   race.update(race.start, 0);
   assert.equal(train.position.x, startingX, 'starts another race for the next lap');
 });
