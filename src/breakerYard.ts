@@ -8,6 +8,7 @@ const amber = 0xe8a545, dark = 0x2b3940, steel = 0x627178, rust = 0xa64c36;
 const cream = 0xd8ceb0, bolt = 0x343b40;
 const shipX = 57;
 const cargo = [0xb0523d, 0x428880, 0xd09b49, 0x465c80, 0x9b6148];
+const reefer = cargo.length;
 const stacks: [number, number, number, number, number][] = [
   [-72, -33, 2, 0, 1], [-53, -58, 2, 1, 0], [-38, -63, 3, 0, 0],
   [-25, -60, 2, 2, 0], [-9, -56, 3, 3, 0], [4, -66, 2, 0, 0],
@@ -16,6 +17,20 @@ const stacks: [number, number, number, number, number][] = [
   [1, -34, 2, 2, 0], [14, -33, 2, 3, 0], [27, -25, 3, 1, 0],
   [-45, -17, 2, 0, 1], [-44, -3, 2, 2, 1], [-78, 8, 3, 1, 1],
   [-32, 35, 2, 3, 0], [-19, 34, 2, 0, 0], [-5, 36, 2, 1, 0],
+  [-90, -34, 3, 3, 1], [-91, -22, 3, 1, 1], [-91, -10, 2, 2, 1],
+  [-88, 4, 2, reefer, 1], [-88, 15, 2, reefer, 1], [-88, 26, 1, reefer, 1],
+  [-33, 23, 2, 2, 0], [-21, 23, 3, 3, 0], [-33, 28, 2, 1, 0],
+  [-21, 28, 2, 0, 0], [7, 40, 1, reefer, 0], [19, 40, 2, reefer, 0],
+  [31, 40, 1, reefer, 0], [5, 8, 2, 0, 0], [17, 8, 2, 1, 0], [29, 8, 2, 3, 0],
+  [-51, 70, 2, 1, 0], [-39, 70, 3, 3, 0], [-27, 70, 2, 2, 0], [-15, 70, 2, 0, 0],
+  [92, -33, 2, reefer, 1], [95, 0, 1, 3, 1], [93, 35, 2, 1, 1],
+];
+const pads = [[41, -31, 33, 68], [-54, -67, 96, 8], [-47, -36, 70, 11], [-37, 31, 39, 9],
+  [-95, -41, 11, 75], [-39, 20, 27, 11], [-3, 4.5, 39, 7], [0, 36, 37, 7],
+  [-57, 66, 49, 8], [88, -39, 9, 16], [90, -7, 7, 21], [88, 27, 9, 24]];
+const bays: [number, number, number, string, number?][] = [
+  [-41, 14, 7, 'C'], [-2, 25, 10, 'D'], [61, -43, 5, 'E'], [89, -12, 4, 'F'],
+  [79, 46, 4, 'G'], [-81, -28, 8, 'H', -Math.PI / 2], [-44, 62, 10, 'J'], [79, 35, 6, 'K', -Math.PI / 3],
 ];
 
 export function paintBreakerYard(g: CanvasRenderingContext2D, half: number, ppu: number) {
@@ -42,13 +57,20 @@ export function paintBreakerYard(g: CanvasRenderingContext2D, half: number, ppu:
     const z = -81 - (i * 3.69) % (half - 81);
     rect(i % 3 ? '#436b6b' : '#638280', x, z, 0.8 + (i % 5) * 0.57, 0.1);
   }
+  for (const [x, z, rx, rz] of [[-33, -87, 17, 3], [3, -89, 9, 2.8], [23, -92, 12, 3.4]]) {
+    g.beginPath();
+    g.ellipse(x, z, rx, rz, 0.05, 0, Math.PI * 2);
+    g.strokeStyle = 'rgba(176,206,183,0.23)';
+    g.lineWidth = 0.08;
+    g.stroke();
+  }
   for (const z of [-73, -69, 9, 22, 33]) {
     const x0 = z < 0 ? -83 : -18, x1 = z < 0 ? 61 : 75;
     rect('#524d42', x0, z - 0.24, x1 - x0, 0.48);
     for (let x = x0; x < x1; x += 1.5) rect('#a29c84', x, z - 0.43, 0.16, 0.86);
     for (const side of [-1, 1]) rect('#343d43', x0, z + side * 0.18, x1 - x0, 0.09);
   }
-  for (const [x, z, w, d] of [[41, -31, 33, 68], [-54, -67, 96, 8], [-47, -36, 70, 11], [-37, 31, 39, 9]]) {
+  for (const [x, z, w, d] of pads) {
     rect('#826e54', x, z, w, d);
     rect('#99866b', x + 0.35, z + 0.35, w - 0.7, d - 0.7);
     rect('#9d764c', x + 0.65, z + 0.65, w - 1.3, d - 1.3);
@@ -64,10 +86,52 @@ export function paintBreakerYard(g: CanvasRenderingContext2D, half: number, ppu:
     rect('rgba(39,42,41,0.21)', x - (turned ? 1.9 : 4.9) + 1.1, z - (turned ? 4.9 : 1.8) + 0.2,
       (turned ? 3.9 : 9.8) + levels * 0.36, (turned ? 9.8 : 3.8) + levels * 0.45);
   }
-  for (const [x, z, n] of [[-41, 14, 7], [-2, 25, 10], [61, -43, 5], [89, -12, 4], [79, 46, 4]]) {
-    rect('#515d5c', x, z, n * 2.8, 5.3);
-    rect('#bbb196', x, z, n * 2.8, 0.12);
-    for (let i = 0; i <= n; i++) rect('#bbb196', x + i * 2.8, z, 0.12, 4.6);
+  for (const [x, z, n, zone, yaw = 0] of bays) {
+    g.save();
+    g.translate(x, z);
+    g.rotate(yaw);
+    rect('#515d5c', 0, 0, n * 2.8, 5.3);
+    rect('#bbb196', 0, 0, n * 2.8, 0.12);
+    g.font = 'bold 0.78px monospace';
+    g.textAlign = 'center';
+    for (let i = 0; i <= n; i++) {
+      rect('#bbb196', i * 2.8, 0, 0.12, 4.6);
+      if (i < n) g.fillText(zone + (i + 1), i * 2.8 + 1.4, 4.26);
+    }
+    g.restore();
+  }
+  for (const [x, z, span, yaw] of [[-55, 7, 82, 0], [-68, -17, 53, -Math.PI / 2],
+    [94, -25, 66, -Math.PI / 2], [-65, 62, 93, 0], [-28, -52, 44, 0], [27, -34, 46, 0]]) {
+    g.save();
+    g.translate(x, z);
+    g.rotate(yaw);
+    for (const s of [-1, 1]) rect('#a6a191', 0, 2.05 * s, span, 0.08);
+    for (let u = 1; u < span; u += 3.2) rect('#c2af79', u, 0, 1.52, 0.095);
+    for (let u = 4; u < span; u += 16) {
+      g.beginPath();
+      g.moveTo(u + 1.5, 0);
+      g.lineTo(u + 0.62, -0.43);
+      g.lineTo(u + 0.62, 0.43);
+      g.fillStyle = '#c2af79';
+      g.fill();
+    }
+    g.restore();
+  }
+  const stain = (x: number, z: number, size: number, angle: number, damp: boolean) => {
+    for (let k = 0; k < 3; k++) {
+      g.beginPath();
+      g.ellipse(x + k * size * 0.46, z + (k % 2) * 0.22, size * (1 - k * 0.18), size * 0.38, angle, 0, Math.PI * 2);
+      g.fillStyle = damp ? 'rgba(55,80,84,0.38)' : 'rgba(49,44,40,0.16)';
+      g.fill();
+    }
+    if (damp) rect('rgba(194,207,198,0.24)', x - size * 0.4, z + 0.2, size * 0.8, 0.07);
+  };
+  for (let i = 0; i < 82; i++) {
+    stain((i * 71.36) % 196 - 98, (i * 29.81) % 151 - 73, 0.38 + (i % 6) * 0.37, i * 1.7, i % 4 === 0);
+  }
+  for (const [x, z, size, angle] of [[-69, 33, 1.2, 1.5], [-16, -52, 2.5, 0.33], [-3, -34, 1.6, -0.7],
+    [54, -46, 2.4, 0.4], [69, -40, 2.2, -0.27], [77, 47, 2.3, -1], [50, 41, 1.6, 0.85]]) {
+    stain(x, z, size, angle, true);
   }
   for (const [x, z, yaw] of [[-41, -21, 0], [-7, 19, 0], [33, -22, 0], [77, -35, 0.5], [89, 36, 1.4], [45, 40, -0.4]]) {
     g.save();
@@ -89,19 +153,23 @@ export function paintBreakerYard(g: CanvasRenderingContext2D, half: number, ppu:
   g.fillText('DOCK 04  /  STAY CLEAR', 42, -28.5);
   g.fillText('B  /  LOAD OUT', -32, -29);
   g.fillText('A  /  FREIGHT', -31, -58);
+  g.fillText('REEFER PARK   /   KEEP LIVE', 2, 38);
+  g.fillText('INSPECTION  03', 0, 29);
+  g.fillText('WEST GATE', -83, 33);
   g.restore();
 }
 
 export function buildBreakerYard(track: readonly Point[], roadHalf: number, colliders: Collider[]) {
   const yard = new THREE.Group();
   yard.name = 'breaker-yard';
-  const items: { matrix: THREE.Matrix4; color: number }[] = [];
+  type Instance = { matrix: THREE.Matrix4; color: number };
+  const items: Instance[] = [], rounds: Instance[] = [];
   const transform = new THREE.Object3D();
   const axis = new THREE.Vector3(0, 1, 0);
   const a3 = new THREE.Vector3(), b3 = new THREE.Vector3();
-  const save = (color: number) => {
+  const save = (color: number, batch = items) => {
     transform.updateMatrix();
-    items.push({ matrix: transform.matrix.clone(), color });
+    batch.push({ matrix: transform.matrix.clone(), color });
   };
   const box = (w: number, h: number, d: number, color: number, x: number, y: number, z: number, yaw = 0) => {
     transform.position.set(x, y, z);
@@ -116,6 +184,12 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
     transform.scale.set(width, b3.length(), width);
     transform.quaternion.setFromUnitVectors(axis, b3.normalize());
     save(color);
+  };
+  const cylinder = (r: number, h: number, color: number, x: number, y: number, z: number, axle?: number) => {
+    transform.position.set(x, y, z);
+    transform.scale.set(r * 2, h, r * 2);
+    transform.rotation.set(axle === undefined ? 0 : Math.PI / 2, axle ?? 0, 0, 'YXZ');
+    save(color, rounds);
   };
   const dist = (x: number, z: number) => Math.min(...track.map((p) => Math.hypot(x - p.x, z - p.z)));
   const reserve = (x: number, z: number, along: number, across: number, turned = false, runoff = 4) => {
@@ -137,7 +211,8 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
       box(w, h, d, color, x + (turned ? v : u), y, z + (turned ? -u : v), turned * Math.PI / 2);
     for (let k = 0; k < levels; k++) {
       const y = k * 2.35 + 1.17;
-      const color = cargo[(index + k * 2) % cargo.length];
+      const chilled = index === reefer;
+      const color = chilled ? (k % 2 ? 0xb2beb4 : 0xd2d0b8) : cargo[(index + k * 2) % cargo.length];
       const shade = new THREE.Color(color).multiplyScalar(0.66).getHex();
       const light = new THREE.Color(color).lerp(new THREE.Color(cream), 0.27).getHex();
       put(9.6, 2.32, 3.45, shade, 0, y, 0);
@@ -155,6 +230,13 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
         }
       }
       for (let i = -3.7; i <= 3.8; i += 0.49) put(0.12, 0.08, 2.98, color, i, y + 1.2, 0);
+      if (chilled) {
+        put(0.18, 1.83, 2.94, 0x8c9b93, -4.85, y + 0.02, 0);
+        put(0.22, 0.94, 0.91, dark, -4.94, y + 0.32, -0.76);
+        for (let j = -2; j <= 2; j++) put(0.23, 0.052, 0.78, steel, -5.01, y + j * 0.135 + 0.32, -0.76);
+        put(0.23, 0.24, 0.40, 0x68a88a, -4.98, y - 0.35, 0.83);
+        for (const s of [-1, 1]) put(3.75, 0.26, 0.05, 0x568e8b, 1.25, y - 0.45, s * 1.85);
+      }
     }
   }
 
@@ -280,7 +362,9 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
     }
   };
   for (const [x, z, yaw] of [[-74, -42, 1], [-40, -60, 0], [14, -64, 0], [31, -26, 3],
-    [69, -30, 0.4], [88, 24, -1], [68, 52, 3], [28, 42, 3], [-48, 29, 1.5], [-74, 23, 1.5]]) {
+    [69, -30, 0.4], [88, 24, -1], [68, 52, 3], [28, 44, 3], [-48, 29, 1.5], [-74, 23, 1.5],
+    [-96, -47, 1.5], [-80, -14, 1.5], [-90, 53, 1], [-63, 66, 3], [-5, 73, 3],
+    [41, 68, 3], [93, -57, -1], [96, 47, -1], [19, 18, 0], [-13, 31, 3]]) {
     floodlight(x, z, yaw);
   }
   const warehouse = (x: number, z: number, w: number, d: number, wall: number) => {
@@ -312,13 +396,82 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
   warehouse(69, -48, 16, 8, 0x94775e);
   warehouse(-81, 40, 12, 11, 0x80786d);
 
-  for (const [x, z, facing] of [[-5, -28, 0], [35, -25, 0], [72, -37, -0.4], [90, 23, 1.5], [45, 37, 0], [-45, 32, 1.4]]) {
-    if (!reserve(x, z, 2.3, 2.3, false, 3.4)) continue;
-    box(1.55, 0.36, 1.89, dark, x, 0.35, z, facing);
-    box(1.42, 0.58, 1.65, amber, x, 0.78, z, facing);
-    box(0.88, 0.49, 0.98, dark, x, 1.23, z, facing);
-    box(1.12, 0.12, 1.09, amber, x, 1.54, z, facing);
-    box(0.18, 0.84, 1.04, steel, x + Math.cos(facing) * 0.85, 0.8, z - Math.sin(facing) * 0.85, facing);
+  const rig = (x: number, z: number, yaw: number) => {
+    const at = (u: number, y: number, v: number): XYZ =>
+      [x + Math.cos(yaw) * u + Math.sin(yaw) * v, y, z - Math.sin(yaw) * u + Math.cos(yaw) * v];
+    return {
+      put: (w: number, h: number, d: number, color: number, u: number, y: number, v: number) =>
+        box(w, h, d, color, ...at(u, y, v), yaw),
+      strut: (a: XYZ, b: XYZ, width: number, color: number) => beam(at(...a), at(...b), width, color),
+      wheel: (u: number, v: number, r: number) => {
+        cylinder(r, 0.25, bolt, ...at(u, r, v), yaw);
+        cylinder(r * 0.46, 0.29, steel, ...at(u, r, v), yaw);
+      },
+    };
+  };
+  for (const [x, z, yaw] of [[-5, -28, 0], [35, -25, 0], [72, -37, -0.4], [91, 19, 1.5],
+    [45, 37, 0], [-45, 32, 1.4], [-49, -23, 1], [12, 36, 0], [-72, -12, 1.5]]) {
+    if (!reserve(x, z, 3.6, 3.6, false, 2.6)) continue;
+    const { put, wheel } = rig(x, z, yaw);
+    put(1.9, 0.40, 1.18, amber, -0.21, 0.53, 0);
+    put(0.79, 0.42, 0.85, dark, -0.34, 0.93, 0);
+    put(1.0, 0.17, 1.00, amber, -0.31, 1.71, 0);
+    for (const v of [-0.48, 0.48]) {
+      for (const u of [-0.77, 0.17]) put(0.08, 0.83, 0.08, bolt, u, 1.27, v);
+      put(0.15, 1.35, 0.12, steel, 0.76, 0.86, v * 0.78);
+      put(1.08, 0.085, 0.13, steel, 1.25, 0.21, v * 0.78);
+      for (const u of [-0.75, 0.55]) wheel(u, v * 1.25, 0.28);
+    }
+  }
+  for (const [x, z, turned] of [[-80, -26, 1], [24, 17, 0], [82, 55, 1], [3, 66, 0]]) {
+    if (!reserve(x, z, 8.3, 5.2, !!turned)) continue;
+    const { put, strut, wheel } = rig(x, z, turned * Math.PI / 2);
+    for (const v of [-2, 2]) {
+      put(6.6, 0.74, 0.62, amber, 0, 0.97, v);
+      put(6.6, 0.45, 0.5, amber, 0, 5.7, v);
+      for (const u of [-2.75, 2.75]) {
+        put(0.48, 5, 0.52, amber, u, 3.16, v);
+        wheel(u, v, 0.54);
+        strut([u * 0.65, 5.46, v], [u, 4.3, v], 0.19, rust);
+      }
+    }
+    put(0.56, 0.34, 4.9, amber, 2.42, 5.51, 0);
+    put(0.56, 0.34, 4.9, amber, -2.42, 5.51, 0);
+    put(1.41, 1.23, 1.34, cream, 1.56, 4.63, 1.9);
+    put(0.78, 0.62, 0.07, dark, 1.56, 4.82, 2.59);
+    for (const v of [-1.1, 1.1]) strut([0, 5.72, v], [0, 3.6, v], 0.10, steel);
+    put(1.1, 0.28, 2.64, rust, 0, 3.6, 0);
+  }
+  for (const [x, z, turned] of [[-10, 13, 0], [89, -25, 1], [38, 66, 0]]) {
+    if (!reserve(x, z, 7.4, 3.35, !!turned)) continue;
+    const { put, strut, wheel } = rig(x, z, turned * Math.PI / 2);
+    put(4.55, 0.71, 2.4, amber, -0.8, 0.95, 0);
+    put(1.05, 0.88, 1.02, dark, -0.85, 1.69, -0.83);
+    put(1.19, 0.15, 1.12, amber, -0.85, 2.15, -0.83);
+    put(0.72, 0.79, 2.23, rust, -3.02, 0.98, 0);
+    for (const v of [-1.19, 1.19]) for (const u of [-2.25, 0.93]) wheel(u, v, 0.58);
+    strut([-1.91, 1.5, 0.29], [2.81, 3.55, 0.29], 0.48, amber);
+    strut([-0.89, 1.25, 0.29], [1.84, 3.12, 0.29], 0.24, steel);
+    put(0.54, 0.21, 2.87, rust, 2.87, 3.54, 0.22);
+    for (const v of [-0.98, 1.43]) put(0.2, 0.46, 0.2, dark, 2.89, 3.29, v);
+  }
+  for (const [x, z, turned, tint] of [[-81, 55, 1, cargo[1]], [-76, 35, 1, cargo[0]],
+    [13, 29, 0, cargo[3]], [-22, 61, 0, cream], [20, 69, 0, cargo[1]], [92, 55, 1, cargo[0]],
+    [65, 61, 0, cargo[3]], [80, -55, 0, cargo[2]], [5, -58, 0, cargo[1]]]) {
+    if (!reserve(x, z, 12.4, 3.15, !!turned, 3.5)) continue;
+    const { put, wheel } = rig(x, z, turned * Math.PI / 2);
+    put(11.7, 0.35, 2.55, dark, 0, 0.80, 0);
+    put(2.54, 2.31, 2.65, cream, 4.55, 1.71, 0);
+    put(0.09, 0.64, 2.24, 0x3b505a, 5.86, 2.20, 0);
+    put(0.08, 0.25, 2.32, steel, 5.87, 1.29, 0);
+    put(7.83, 2.65, 2.75, tint, -1.52, 2.33, 0);
+    put(7.72, 0.10, 2.72, cream, -1.52, 3.68, 0);
+    for (const v of [-1.34, 1.34]) {
+      put(1.22, 0.62, 0.09, 0x3b505a, 5.03, 2.20, v);
+      put(7.60, 0.13, 0.14, cream, -1.52, 1.16, v);
+      for (const u of [-4.85, -3.90, -2.95, 2.96, 5.08]) wheel(u, v * 0.92, 0.49);
+      for (let u = -5.05; u < 2.35; u += 0.72) put(0.08, 2.32, 0.08, tint, u, 2.33, v * 1.04);
+    }
   }
   for (const [x, z] of [[31, -14], [34, -6], [33, 27], [34, 31], [23, 32], [-37, -23], [-34, -22], [-15, 32]]) {
     if (!reserve(x, z, 2.0, 1.45)) continue;
@@ -328,14 +481,90 @@ export function buildBreakerYard(track: readonly Point[], roadHalf: number, coll
       for (const y of [0.35, 0.94]) box(0.49, 0.09, 0.5, bolt, x + 0.52 * k, y, z);
     }
   }
-  const mesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), items.length,
-  );
+  for (const [x, z, levels] of [[-48, 15, 3], [-39, -25, 2], [-16, -50, 3], [-4, -31, 3], [22, -34, 2],
+    [29, -20, 3], [49, -27, 2], [75, -34, 3], [76, 51, 2], [50, 64, 3], [-6, 44, 2], [36, 28, 3],
+    [-83, -7, 3], [-81, 18, 2], [-11, 64, 2]]) {
+    if (!reserve(x, z, 2.2, 1.7, false, 2.5)) continue;
+    for (let k = 0; k < levels; k++) {
+      const u = x + (k % 2) * 0.14, y = k * 0.18;
+      for (const a of [-0.65, 0, 0.65]) box(0.25, 0.14, 1.21, 0x775e45, u + a, y + 0.07, z);
+      for (const b of [-0.52, -0.26, 0, 0.26, 0.52]) box(1.67, 0.055, 0.16, 0xae865a, u, y + 0.15, z + b);
+    }
+  }
+  for (const [x, z] of [[-46, -27], [-20, -53], [32, -28], [44, -23], [77, -28], [91, -8], [80, 48],
+    [56, 38], [42, 27], [36, 34], [14, 17], [-8, 23], [-37, 9], [-86, -45], [-82, 25], [-57, 66], [-6, 69]]) {
+    if (!reserve(x, z, 1.6, 1.6, false, 2.35)) continue;
+    cylinder(0.68, 0.95, bolt, x, 0.53, z);
+    for (let y = 0.19; y < 0.99; y += 0.135) cylinder(0.68, 0.054, 0x444748, x, y, z);
+    for (const y of [0.08, 1.04]) cylinder(0.77, 0.15, 0xb3905d, x, y, z);
+    cylinder(0.19, 0.06, dark, x, 1.14, z);
+  }
+  const fence = (x: number, z: number, span: number, turned: number) => {
+    if (!reserve(x, z, span, 0.72, !!turned, 4.4)) return;
+    const { put, strut } = rig(x, z, turned * Math.PI / 2);
+    const panels = Math.ceil(span / 3), step = span / panels;
+    for (const y of [0.38, 1.21, 2.08]) put(span, 0.08, 0.075, steel, 0, y, 0);
+    for (let i = 0; i <= panels; i++) {
+      const u = i * step - span / 2;
+      put(0.15, 2.2, 0.15, dark, u, 1.12, 0);
+      put(0.31, 0.17, 0.31, steel, u, 0.085, 0);
+      if (i === panels) continue;
+      for (let d = 0.24; d < step - 0.1; d += 0.24) put(0.025, 1.69, 0.022, 0x778582, u + d, 1.22, 0);
+      strut([u, 0.4, 0], [u + step, 2.08, 0], 0.031, dark);
+    }
+  };
+  fence(-96, -17, 47, 1);
+  fence(-96, 23, 22, 1);
+  fence(-35, 77, 48, 0);
+  fence(22, 77, 45, 0);
+  fence(97, -39, 30, 1);
+  fence(97, 26, 31, 1);
+  fence(8, 3.5, 24, 0);
+  fence(-44, 24, 17, 1);
+
+  for (let x = -91; x < 94; x += 6.4) {
+    if (!reserve(x, -78.9, 1.3, 1.3)) continue;
+    cylinder(0.53, 0.15, 0x7d796c, x, 0.08, -78.9);
+    cylinder(0.29, 0.68, bolt, x, 0.42, -78.9);
+    cylinder(0.39, 0.17, rust, x, 0.77, -78.9);
+    box(0.95, 0.15, 0.23, amber, x, 0.74, -78.9);
+  }
+  const tugX = 2, tugZ = -86.4;
+  reserve(tugX, tugZ, 12, 4.4);
+  const tugEdge: [number, number][] = [[-5.5, -1.27], [-4.2, -2.04], [3.3, -2.04], [5.95, -0.67],
+    [5.95, 0.67], [3.3, 2.04], [-4.2, 2.04], [-5.5, 1.27]];
+  const tugPoint = (i: number, y: number, scale: number): XYZ => {
+    const [u, v] = tugEdge[i % tugEdge.length];
+    return [tugX + u * scale, y, tugZ + v * scale];
+  };
+  plate(tugEdge.map((_, i) => [tugPoint(i, 0.02, 0.86), tugPoint(i + 1, 0.02, 0.86),
+    tugPoint(i + 1, 0.88, 1), tugPoint(i, 0.88, 1)]), dark);
+  plate(tugEdge.map((_, i) => [tugPoint(i, 0.89, 1), tugPoint(i + 1, 0.89, 1),
+    [tugX + 0.04, 0.89, tugZ], [tugX, 0.89, tugZ]]), 0x895444);
+  for (let i = 0; i < tugEdge.length; i++) beam(tugPoint(i, 0.92, 1), tugPoint(i + 1, 0.92, 1), 0.14, cream);
+  box(3.3, 1.60, 2.75, cream, tugX + 0.87, 1.69, tugZ);
+  box(2.81, 0.61, 2.89, 0x385058, tugX + 1.13, 2.35, tugZ);
+  box(3.08, 0.18, 2.97, 0xc3bda0, tugX + 1.10, 2.69, tugZ);
+  cylinder(0.36, 1.30, rust, tugX - 1.72, 1.64, tugZ - 0.71);
+  cylinder(0.43, 0.19, bolt, tugX - 1.72, 2.28, tugZ - 0.71);
+  box(0.09, 1.42, 0.09, cream, tugX + 1.6, 3.36, tugZ);
+  box(1.16, 0.08, 0.08, dark, tugX + 1.6, 3.7, tugZ);
+  for (const dx of [-3.43, -1.3, 1.4, 3.35]) {
+    cylinder(0.34, 0.27, bolt, tugX + dx, 0.63, tugZ + 2, 0);
+  }
+  for (const [x, post] of [[-3.6, -7.8], [4.6, 5]]) beam([tugX + x, 1.06, tugZ + 1.15], [post, 0.75, -78.9], 0.07, cream);
+
+  const material = new THREE.MeshLambertMaterial();
   const color = new THREE.Color();
-  items.forEach((item, i) => {
-    mesh.setMatrixAt(i, item.matrix);
-    mesh.setColorAt(i, color.setHex(item.color));
-  });
-  yard.add(mesh);
+  const batch = (geometry: THREE.BufferGeometry, instances: Instance[]) => {
+    const mesh = new THREE.InstancedMesh(geometry, material, instances.length);
+    instances.forEach((item, i) => {
+      mesh.setMatrixAt(i, item.matrix);
+      mesh.setColorAt(i, color.setHex(item.color));
+    });
+    yard.add(mesh);
+  };
+  batch(new THREE.BoxGeometry(1, 1, 1), items);
+  batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 10), rounds);
   return yard;
 }
