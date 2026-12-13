@@ -159,20 +159,58 @@ function fan(box: Box, x: number, y: number, z: number, i: number, press = false
   }
 }
 
-const terrace: Model = (box) => {
-  for (let row = 0; row < 6; row++) {
-    const y = 0.31 + row * 0.43, z = 1.76 - row * 0.68;
-    box(8.9, y, 0.68, row % 2 ? 0x718e78 : 0x547267, 0, y / 2, z);
-    for (let seat = 0; seat < 23; seat++)
-      if (seat !== 7 && seat !== 15) fan(box, (seat - 11) * 0.371, y, z + (seat * 7 % 3 - 1) * 0.064, seat * 11 + row * 7);
+export const terrace: Model = (box) => {
+  for (let row = 0; row < 4; row++) {
+    const y = 0.24 + row * 0.29, z = 0.69 - row * 0.46;
+    box(2.5, y, 0.46, row % 2 ? 0x718e78 : 0x547267, 0, y / 2, z);
+    const crowd: Box = (w, h, d, color, x, localY, z, tilt, yaw) =>
+      box(w * 0.62, h * 0.62, d * 0.62, color, x, y + localY * 0.62, z, tilt, yaw);
+    for (let seat = 0; seat < 9; seat++)
+      fan(crowd, (seat - 4) * 0.26, 0, z + (seat % 3 - 1) * 0.035, seat * 11 + row * 7);
   }
-  for (const x of [-3.9, 0.65, 3.9]) brazilFlag(box, x, 3.2, -1.57, x < 0 ? 1 : -1);
-  for (const [i, x] of [-3.04, 0, 3.04].entries()) {
-    box(2.52, 0.65, 0.12, [green, blue, yellow][i], x, 0.66, 2.11);
-    for (let j = -3; j <= 3; j++)
-      box(0.18, j % 2 ? 0.34 : 0.22, 0.045, i === 2 ? green : cream, x + j * 0.3, 0.71, 2.18, 0.19);
+  brazilFlag((w, h, d, color, x, y, z) => box(w * 0.63, h * 0.63, d, color, x * 0.63, 1.1 + y * 0.63, z),
+    -0.65, 0.88, -0.85);
+  for (const [i, x] of [-0.88, 0, 0.88].entries()) {
+    box(0.85, 0.32, 0.10, [green, blue, yellow][i], x, 0.30, 0.94);
+    box(0.36, 0.13, 0.05, i === 2 ? green : cream, x, 0.32, 1.00, 0.19);
   }
 };
+
+export const juncaoHouse = (variant: number): Model => (box) => {
+  const walls = [0x76bdac, 0xecb16d, 0xe094a5, 0x8fb7d6, 0xf2d786];
+  const h = [1.31, 1.58, 1.17][variant % 3], paint = walls[variant % walls.length];
+  box(1.78, 0.22, 1.48, 0xa27c61, 0, 0.11, 0);
+  box(1.58, h, 1.22, paint, 0, 0.22 + h / 2, 0);
+  for (const side of [-1, 1]) {
+    for (let tile = 0; tile < 4; tile++)
+      box(0.91, 0.13, 0.37, (tile + variant) % 2 ? 0xae4c35 : 0xce6745,
+        side * 0.41, h + 0.34, (tile - 1.5) * 0.33, -side * 0.22);
+    box(0.31, 0.33, 0.07, ink, side * 0.51, h - 0.12, 0.63);
+    box(0.39, 0.075, 0.14, cream, side * 0.51, h - 0.29, 0.65);
+  }
+  box(0.35, 0.81, 0.07, 0x3c6760, 0, 0.62, 0.63);
+  box(0.66, 0.16, 0.28, 0xc9a383, 0, 0.08, 0.78);
+  if (variant % 3 === 0) {
+    box(0.53, 0.31, 0.51, 0x326997, 0, h + 0.57, -0.24);
+    box(0.57, 0.075, 0.55, 0x5995bd, 0, h + 0.75, -0.24);
+  } else {
+    box(1.14, 0.045, 0.04, cream, 0, 1.12, 0.80);
+    for (let j = 0; j < 3; j++)
+      box(0.21, 0.23 + j % 2 * 0.09, 0.05, walls[(variant + j + 1) % walls.length],
+        (j - 1) * 0.31, 1, 0.81, (j - 1) * 0.14);
+  }
+  if (variant % 4 === 1) {
+    for (let j = 0; j < 4; j++)
+      box(0.15, 0.16, 0.06, j % 2 ? green : cream, -0.61 + j * 0.15, 0.46, 0.65, 0.43);
+  } else {
+    crowdAtDoor(box, variant);
+  }
+};
+
+function crowdAtDoor(box: Box, variant: number) {
+  fan((w, h, d, color, x, y, z, tilt) =>
+    box(w * 0.69, h * 0.69, d * 0.69, color, x, y * 0.69, z, tilt), 0.53, 0, 0.91, variant);
+}
 
 const press: Model = (box) => {
   box(3.7, 0.27, 1.45, 0x928777, 0, 0.14, 0);
@@ -318,7 +356,6 @@ export const skyline: Model = (box) => {
 
 export const interlagosSetPieces: { name: string; sample: number; side: number; radius: number; draw: Model; origin?: [number, number, number] }[] = [
   { name: 'Junção hillside', sample: 760, side: 1, radius: 9.5, draw: houses, origin: [45, 105, -1.36] },
-  { name: 'Senna terrace', sample: 385, side: 1, radius: 4.92, draw: terrace, origin: [87.5, 59, -2.65] },
   { name: 'Senna tribute', sample: 378, side: 1, radius: 3.1, draw: helmet },
   { name: 'Senna photographers', sample: 385, side: 1, radius: 2.1, draw: press },
   { name: 'Lago marshal post', sample: 517, side: -1, radius: 2.35, draw: lookout },

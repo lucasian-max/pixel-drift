@@ -4,7 +4,7 @@ import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef }
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
-import { bakeInterlagosChunks, blossom, brazilFlag, buildInterlagosModel, cornerBoard, cornerRange, corners, interlagosBoat, interlagosCornerDressing, interlagosSetPieces, skyline } from './interlagos';
+import { bakeInterlagosChunks, blossom, brazilFlag, buildInterlagosModel, cornerBoard, cornerRange, corners, interlagosBoat, interlagosCornerDressing, interlagosSetPieces, juncaoHouse, skyline, terrace } from './interlagos';
 import { createSakuraCanopy, dressSakuraCircuit } from './sakura-scenery';
 
 /* All five are set from the active map in buildWorld. A map may widen its
@@ -725,7 +725,7 @@ function dotted(ctx: CanvasRenderingContext2D, pts: P2[], color: string, width: 
   ctx.restore();
 }
 
-function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean): HTMLCanvasElement {
+function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean, runoff?: P2[][]): HTMLCanvasElement {
   const cv = document.createElement('canvas');
   cv.width = cv.height = PX;
   const g = cv.getContext('2d')!;
@@ -1330,6 +1330,9 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
     path([[35, 96], [43, 95], [48, 98], [50, 106], [47, 115], [40, 117]], '#97694c', 10.2);
     path([[33, 90], [35, 96], [39, 101], [42, 108], [37, 114], [31, 117], [23, 121]], '#b3a28a', 1.75);
     path([[38, 100], [44, 98], [47, 101], [47, 110], [43, 115], [37, 114]], '#c2a07c', 1.35);
+    path([[-2, 80], [0.5, 83.6], [3.6, 85.6], [4, 89.2], [8, 94.5], [11, 96.5]], '#9e7651', 2.7);
+    path([[26, 74], [27.5, 78.4], [32.1, 85.9], [35.6, 91.6], [36, 96], [38, 101]], '#b3a28a', 2.5);
+    path([[18, 102.7], [11.8, 104.3], [7.2, 101.3], [2.2, 103.1], [-3, 104]], '#9e7651', 2.6);
   }
 
   /* Gravel: every corner that actually asks something of the car gets a
@@ -1361,6 +1364,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       // a run-off that would run into a lake just muddles the shore: skip it
       if (outer.some((p) => [map.lake, ...(map.lakes ?? [])].some((l) => l
         && ((p.x - l.x) / (l.rx + 1.6)) ** 2 + ((p.z - l.z) / (l.rz + 1.6)) ** 2 < 1))) continue;
+      runoff?.push(inner.concat([...outer].reverse()));
       g.beginPath();
       inner.forEach((p, idx) => {
         const x = (p.x + HALF_G) * PPU, y = (p.z + HALF_G) * PPU;
@@ -1828,11 +1832,12 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     return false;
   };
 
+  const runoff: P2[][] = [];
   const canvas = paintGround(track, map, (i) => {
     const p = track[i];
     return !!bridge && onUpperBranch(i)
       && Math.abs((p.x - bridge.cx) * bridge.dirx + (p.z - bridge.cz) * bridge.dirz) < bridge.ramp;
-  });
+  }, map.id === 'interlagos' ? runoff : undefined);
   const groundTex = new THREE.CanvasTexture(canvas);
   groundTex.magFilter = THREE.NearestFilter;
   groundTex.minFilter = THREE.NearestFilter;
@@ -3538,7 +3543,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         if (placeBoard(x, z, rot, tex, w, h, banner ? 1.15 : 1.2)) brSpots.push(i);
       };
       spot(50, true, 'SENNA', true, 5.4, 1.7);          // run-up to turn 1
-      spot(56, true, 'AYRTON', false, 4.2, 1.35);
+      spot(56, true, 'S DO SENNA', false, 4.2, 1.35);
       spot(64, false, 'SENNA', true, 1.6, 3.6, true);   // inside of turn 1
       spot(72, true, 'S DO SENNA', true, 4.6, 1.45);    // outside of turn 2
       spot(80, true, 'BRASIL', false, 4.2, 1.35);
@@ -3700,22 +3705,39 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       Math.abs(x) < HALF - 2 && Math.abs(z) < HALF - 2
       && !nearbyRoad(x, z, ROAD_HALF + 6 + r) && !inLake(x, z, r + 0.5)
       && !touches(x, z, r, colliders) && !touches(x, z, r, visualObstacles);
-    const place = ({ name, sample, side, radius, draw, origin }: (typeof interlagosSetPieces)[number]) => {
-      const fallback = sitesAt(sample, side, [8, 10, 12, 14, 16, 19, 22]).flatMap(([x, z, rot]) =>
-        name === 'Infield fan bus' ? [[x, z, rot], [x, z, rot + Math.PI / 2]] as const : [[x, z, rot]] as const);
-      const candidates = origin
-        ? [origin, ...[0, -3, 3, -6, 6].flatMap((dz) => [2, 4, 6, 8].map((dx) => [origin[0] + dx, origin[1] + dz, origin[2]] as const))]
-          .concat(fallback)
-        : fallback;
+    const fitsFrontage = (x: number, z: number, r: number) => {
+      if (Math.abs(x) >= HALF - 2 || Math.abs(z) >= HALF - 2
+        || nearbyRoad(x, z, ROAD_HALF + 2.2 + r) || inLake(x, z, r + 0.5)
+        || touches(x, z, r, colliders) || touches(x, z, r, visualObstacles)) return false;
+      for (const apron of runoff) {
+        let inside = false;
+        for (let i = 0; i < apron.length; i++) {
+          const a = apron[i], b = apron[(i + 1) % apron.length];
+          const dx = b.x - a.x, dz = b.z - a.z;
+          const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+          if (Math.hypot(x - a.x - t * dx, z - a.z - t * dz) <= r + 0.55) return false;
+          if ((a.z > z) !== (b.z > z) && x < a.x + (z - a.z) * dx / dz) inside = !inside;
+        }
+        if (inside) return false;
+      }
+      return true;
+    };
+    const modelFits = (x: number, z: number, rot: number, draw: (typeof interlagosSetPieces)[number]['draw'],
+      fits: typeof fitting) => {
+      const c = Math.cos(rot), s = Math.sin(rot);
+      let clear = true;
+      draw((w, h, d, _color, bx, _by, bz, tilt = 0) => {
+        const width = w * Math.abs(Math.cos(tilt)) + h * Math.abs(Math.sin(tilt));
+        if (clear) clear = fits(x + c * bx + s * bz, z - s * bx + c * bz,
+          Math.hypot(width, d) / 2);
+      });
+      return clear;
+    };
+    const placeModel = (name: string, radius: number, draw: (typeof interlagosSetPieces)[number]['draw'],
+      candidates: readonly (readonly [number, number, number])[], fits = fitting) => {
       for (const [x, z, rot] of candidates) {
         if (touches(x, z, radius, sites)) continue;
-        const c = Math.cos(rot), s = Math.sin(rot);
-        let clear = true;
-        draw((w, h, d, _color, bx, _by, bz, tilt = 0) => {
-          if (clear) clear = fitting(x + c * bx + s * bz, z - s * bx + c * bz,
-            Math.hypot(w * Math.abs(Math.cos(tilt)) + h * Math.abs(Math.sin(tilt)), d) / 2);
-        });
-        if (!clear) continue;
+        if (!modelFits(x, z, rot, draw, fits)) continue;
         const model = buildInterlagosModel(name, draw, characterGeometry, characterMaterial);
         model.position.set(x, terrainHeight(x, z), z);
         model.rotation.y = rot;
@@ -3724,6 +3746,27 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         break;
       }
     }
+    const place = ({ name, sample, side, radius, draw, origin }: (typeof interlagosSetPieces)[number]) => {
+      const fallback = sitesAt(sample, side, [8, 10, 12, 14, 16, 19, 22]).flatMap(([x, z, rot]) =>
+        name === 'Infield fan bus' ? [[x, z, rot], [x, z, rot + Math.PI / 2]] as const : [[x, z, rot]] as const);
+      const candidates = origin
+        ? [origin, ...[0, -3, 3, -6, 6].flatMap((dz) => [2, 4, 6, 8].map((dx) => [origin[0] + dx, origin[1] + dz, origin[2]] as const))]
+          .concat(fallback)
+        : fallback;
+      placeModel(name, radius, draw, candidates);
+    };
+    const frontage = (x: number, z: number) => {
+      const home = track[nearestIndex(x, z)];
+      return [[x, z, Math.atan2(home.x - x, home.z - z)]] as const;
+    };
+    const terraces = [[87.09, 46.15], [85.65, 52.94], [80.37, 61.40], [49.59, 64.65]];
+    for (const [x, z] of terraces) placeModel('Senna terrace', 1.55, terrace, frontage(x, z), fitsFrontage);
+    const streetHouses = [[0.40, 82.41], [4.01, 85.32], [4.48, 88.89], [19.73, 68.93],
+      [20.86, 77.34], [24.36, 82.94], [13.98, 94.61], [32, 84.74], [36.28, 92.66],
+      [38.17, 97.72], [36.84, 107.78], [25.51, 120], [18.33, 118.53], [11.98, 104.42],
+      [22.33, 122.33], [7.30, 101.41], [2.21, 103.09], [17.02, 102.75]];
+    for (const [i, [x, z]] of streetHouses.entries())
+      placeModel('Junção street house', 1.35, juncaoHouse(i), frontage(x, z), fitsFrontage);
     interlagosSetPieces.forEach(place);
     const retaining = buildInterlagosModel('Junção retaining wall', (box) => {
       const wall = [[35, 96], [38, 100], [40, 104], [39, 109], [35, 114], [31, 117], [27, 119]];
@@ -3773,8 +3816,9 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         .sort((a, b) => Math.abs(a - sample) - Math.abs(b - sample))];
       const slots = candidates.flatMap((i) => [hero ? 1 : -1, hero ? -1 : 1].flatMap((side) =>
         [7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 20].map((gap) => edgeAt(track, i, side * (ROAD_HALF + gap)))));
-      for (const [w, { x, z }] of (hero ? [7.2] : [4.6, 3.25, 2.4]).flatMap((width) =>
-        slots.map((slot) => [width, slot] as const))) {
+      const boards = (hero ? [7.2] : [4.6, 3.25, 2.4]).flatMap((width) =>
+        slots.map((slot) => [width, slot] as const));
+      for (const [w, { x, z }] of boards) {
         const radius = Math.hypot(w + 0.18, hero ? 2.62 : 1.53) / 2;
         const i = nearestIndex(x, z);
         if (i < lo || i > hi || !fitting(x, z, radius) || touches(x, z, radius, sites)) continue;

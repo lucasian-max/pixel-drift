@@ -18,7 +18,7 @@ const paint = new Proxy({
   createRadialGradient: () => ({ addColorStop: noop }),
   createLinearGradient: () => ({ addColorStop: noop }),
   measureText: () => ({ width: 0 }),
-  fill() { paintOrder?.push({ color: this.fillStyle }); },
+  fill() { paintOrder?.push({ color: this.fillStyle, points: path }); },
   beginPath() { if (paintOrder) path = []; },
   moveTo(x, y) { if (paintOrder) path.push([x, y]); },
   lineTo(x, y) { if (paintOrder) path.push([x, y]); },
@@ -274,7 +274,14 @@ test('scenery is bounded and its solid footprints clear the racing line on all f
 });
 
 test('Interlagos corner scenery stays beyond runoff and existing collision footprints', async () => {
-  const race = await buildWorld(new Scene(), 'interlagos');
+  const operations = [];
+  paintOrder = operations;
+  let race;
+  try {
+    race = await buildWorld(new Scene(), 'interlagos');
+  } finally {
+    paintOrder = undefined;
+  }
   const character = race.group.getObjectByName('interlagos-character');
   assert.equal(trackLayouts().interlagos, '7a9611ecedc2a9fa');
   assert.deepEqual(character.children.filter((model) => model.getObjectByName('Painted corner sign'))
@@ -288,11 +295,16 @@ test('Interlagos corner scenery stays beyond runoff and existing collision footp
   }
   assert.equal(character.children.filter(({ name }) => name === 'Represa fishing boat').length, 3);
   for (const [name, minimum] of [
-    ['Junção hillside', 510], ['Senna terrace', 650], ['Senna photographers', 30],
+    ['Junção hillside', 510], ['Senna photographers', 30],
     ['Senna tribute', 10], ['Lago marshal post', 15], ['Infield food stalls', 75],
     ['Infield fan bus', 20], ['Infield fan cars', 45], ['Infield fan club', 95],
     ['Infield supporters', 95], ['Infield fence banners', 25],
   ]) assert.ok(character.getObjectByName(name)?.count >= minimum, name);
+  const streetHouses = character.getObjectsByProperty('name', 'Junção street house');
+  assert.ok(streetHouses.length >= 12);
+  const terraces = character.getObjectsByProperty('name', 'Senna terrace');
+  assert.ok(terraces.length >= 3);
+  assert.ok(terraces.every(({ count }) => count >= 180));
   assert.ok(race.group.getObjectByName('São Paulo skyline').count >= 31);
   assert.ok(character.getObjectByName('Junção retaining wall').count >= 12);
   const chunks = race.group.getObjectByName('Interlagos furniture chunks');
@@ -307,8 +319,15 @@ test('Interlagos corner scenery stays beyond runoff and existing collision footp
   const size = new Vector3();
   const center = new Vector3();
   const vertical = new Vector3();
+  const terrain = race.group.getObjectByName('terrain-surface');
+  const { width } = terrain.material.map.image;
+  const span = terrain.geometry.parameters.width;
+  const aprons = operations.filter(({ color }) => color === '#b9ae8e').map(({ points }) =>
+    points.map(([x, z]) => [(x / width - 0.5) * span, (z / width - 0.5) * span]));
+  assert.ok(aprons.length > 0);
   race.group.updateMatrixWorld(true);
   for (const model of character.children) {
+    const frontage = ['Junção street house', 'Senna terrace'].includes(model.name);
     for (let i = 0; i < model.count; i++) {
       model.getMatrixAt(i, matrix);
       matrix.premultiply(model.matrixWorld);
@@ -316,7 +335,19 @@ test('Interlagos corner scenery stays beyond runoff and existing collision footp
       size.setFromMatrixScale(matrix);
       vertical.setFromMatrixColumn(matrix, 1);
       const radius = Math.hypot(Math.hypot(matrix.elements[0], matrix.elements[2]) + Math.hypot(vertical.x, vertical.z), size.z) / 2;
-      assert.ok(race.track.every((p) => Math.hypot(p.x - center.x, p.z - center.z) > race.roadHalf + 5.5 + radius), model.name);
+      assert.ok(race.track.every((p) =>
+        Math.hypot(p.x - center.x, p.z - center.z) > race.roadHalf + (frontage ? 2 : 5.5) + radius), model.name);
+      if (frontage) for (const apron of aprons) {
+        let crossings = 0;
+        for (const [j, [x, z]] of apron.entries()) {
+          const [bx, bz] = apron[(j + 1) % apron.length];
+          const dx = bx - x, dz = bz - z;
+          const t = Math.max(0, Math.min(1, ((center.x - x) * dx + (center.z - z) * dz) / (dx * dx + dz * dz || 1)));
+          assert.ok(Math.hypot(center.x - x - t * dx, center.z - z - t * dz) > radius + 0.39, model.name);
+          if ((z > center.z) !== (bz > center.z) && x + (center.z - z) * dx / dz > center.x) crossings++;
+        }
+        assert.equal(crossings % 2, 0, model.name);
+      }
       assert.ok(race.colliders.every((p) => Math.hypot(p.x - center.x, p.z - center.z) > p.r + radius), model.name);
     }
   }
