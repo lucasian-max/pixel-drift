@@ -170,6 +170,57 @@ test('Interlagos paints gravel aprons and outer kerbs beneath the full road', as
 test('scenery is bounded and its solid footprints clear the racing line on all five tracks', async () => {
   for (const { id } of MAPS) {
     const race = await buildWorld(new Scene(), id);
+    const sakuraDistricts = race.group.getObjectByName('sakura-districts');
+    if (id === 'sakura') {
+      assert.ok(sakuraDistricts);
+      for (const name of ['Torii approach', 'Hanami market', 'Bamboo walk', 'Pagoda court', 'Pond bank', 'Koi pond']) {
+        assert.ok(sakuraDistricts.children.some((district) => district.name.startsWith(name)), name);
+      }
+      for (const { name, position: { x, z } } of sakuraDistricts.children) {
+        assert.ok(Math.min(...race.track.map((p) => Math.hypot(x - p.x, z - p.z))) > race.roadHalf + 1, name);
+        assert.ok(!race.colliders.some((c) => c.x === x && c.z === z), name);
+      }
+      const stalls = sakuraDistricts.children.filter(({ name }) => name.startsWith('Hanami market'));
+      assert.ok(stalls.length >= 6, `only ${stalls.length} market stalls fit`);
+      const crossings = race.group.getObjectByName('Hanami lantern crossings');
+      assert.ok(crossings.children.length >= 3);
+      const moving = race.group.getObjectByName('sakura-moving-scenery');
+      assert.ok(moving.isInstancedMesh);
+      const before = moving.instanceMatrix.array.slice();
+      race.update(race.start);
+      assert.notDeepEqual(moving.instanceMatrix.array, before);
+      race.update();
+      const canopy = race.group.getObjectByName('sakura-canopy');
+      assert.ok(canopy.isInstancedMesh);
+      const depth = race.group.getObjectByName('sakura-canopy-depth');
+      assert.equal(depth.instanceMatrix, canopy.instanceMatrix);
+      assert.ok(depth.renderOrder < canopy.renderOrder);
+      assert.equal(depth.material.colorWrite, false);
+      assert.equal(canopy.material.depthWrite, false);
+      const shader = { uniforms: {}, vertexShader: '#include <project_vertex>', fragmentShader: '#include <alphatest_fragment>' };
+      canopy.material.onBeforeCompile(shader);
+      const strength = () => shader.uniforms.sakuraCutaway.value;
+      assert.equal(strength(), 0);
+      const approach = race.track[85];
+      race.update(approach);
+      assert.equal(strength(), 1);
+      assert.equal(shader.uniforms.sakuraSightline.value.x, approach.x);
+      assert.equal(shader.uniforms.sakuraSightline.value.z, approach.z);
+      for (const side of [-1, 1]) {
+        const edge = race.roadHalf * side / Math.sqrt(2);
+        race.update({ x: approach.x + edge, z: approach.z - edge });
+        assert.equal(strength(), 1);
+      }
+      race.update(race.start);
+      assert.equal(strength(), 0);
+      race.update(approach);
+      race.update();
+      assert.equal(strength(), 0);
+    } else {
+      assert.equal(sakuraDistricts, undefined, id);
+      assert.equal(race.group.getObjectByName('sakura-moving-scenery'), undefined, id);
+      assert.equal(race.group.getObjectByName('sakura-canopy'), undefined, id);
+    }
     const scenery = race.group.getObjectByName('scenery');
     const { r, h } = sceneryDimensions[id];
     assert.ok(scenery.children.length >= 3 && scenery.children.length <= 5, id);
