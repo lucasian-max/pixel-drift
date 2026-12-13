@@ -104,13 +104,34 @@ test('Mirage Mesa keeps each hand-placed landmark present and beyond the runoff'
   assert.deepEqual(sites.map(({ name }) => name), [
     'last-gas', 'dry-windmill', 'old-claim', 'cracked-clay',
     'telegraph-pole', 'telegraph-pole', 'telegraph-pole',
+    'welcome-board', 'no-water', 'speed-sign', 'cattle-skull',
+    'arch-scrub', 'saguaro-undergrowth', 'hairpin-cacti', 'pickup-shell', 'dust-devil',
   ]);
-  assert.equal(details.getObjectsByProperty('isMesh', true).length, 3);
+  assert.equal(details.getObjectsByProperty('isMesh', true).length, 6);
+  for (const sign of ['LAST GAS', 'MIRAGE MESA', 'NO WATER', 'SPEED 25']) {
+    assert.ok(details.getObjectByName(sign)?.isMesh, sign);
+  }
+  assert.equal(details.getObjectByName('vulture')?.parent.name, 'telegraph-pole');
   for (const { name, userData: { footprint: { x, z, r } } } of sites) {
-    const solid = name !== 'cracked-clay';
+    const solid = name !== 'cracked-clay' && name !== 'dust-devil';
     const clearance = fromTrack(x, z) - r - (solid ? CAR_COLLISION_RADIUS : 0);
     assert.ok(clearance >= world.roadHalf + 1.5, name);
     assert.equal(world.colliders.some((c) => c.x === x && c.z === z && c.r === r), solid, name);
+  }
+});
+
+test('Mirage Mesa paints dark tyre wear and skid scuffs on the hairpin runoff', async () => {
+  const operations = [];
+  paintOrder = operations;
+  try {
+    await buildWorld(new Scene(), 'mesa');
+  } finally {
+    paintOrder = undefined;
+  }
+  const asphalt = operations.findIndex(({ color }) => color === map.palette.asphalt);
+  assert.ok(asphalt > 0);
+  for (const [color, count] of [['#754832', 8], ['#593b2f', 4], ['#6c4835', 4]]) {
+    assert.equal(operations.slice(asphalt + 1).filter((op) => op.color === color && op.width > 0).length, count);
   }
 });
 

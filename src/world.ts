@@ -1451,6 +1451,24 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
     });
   }
 
+  if (map.id === 'mesa') {
+    for (const [x, z] of [[35, -23], [-28, 4], [34, 15], [-50, -22]]) {
+      const center = track.reduce((best, p, i) =>
+        Math.hypot(p.x - x, p.z - z) < Math.hypot(track[best].x - x, track[best].z - z) ? i : best, 0);
+      const side = Math.sign(curvature(track, center));
+      const scuff = (from: number, length: number, offset: number, sweep: number) =>
+        Array.from({ length }, (_, j) => {
+          const i = (center + from + j + track.length) % track.length;
+          const bow = Math.sin(j * Math.PI / (length - 1));
+          return edgeAt(track, i, side * (ROAD_HALF + offset + bow * sweep));
+        });
+      strokePath(g, scuff(-13, 36, 0.74, 0.18), '#754832', 0.27 * PPU, false);
+      strokePath(g, scuff(-9, 34, 1.17, 0.15), '#754832', 0.23 * PPU, false);
+      dotted(g, scuff(-9, 28, 0.74, 0.18), '#593b2f', 0.16 * PPU, 0.27 * PPU, 0.17 * PPU, false);
+      strokePath(g, scuff(-21, 14, 1.05, 0.17), '#6c4835', 0.24 * PPU, false);
+    }
+  }
+
   /* Flag kerbs: the corners the gravel belongs to also swap the plain white
      and red pair for the flag's green and yellow, so the kerb itself tells you
      where the work is. */
@@ -2601,8 +2619,21 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         const f = 1 - i * 0.11;
         const wx = (i % 2 ? 1.08 : 0.92) * f;
         const wz = (i % 2 ? 0.88 : 1.04) * f;
-        addBox(g, m.r * 2 * wx, band, m.r * 1.55 * wz, strata[i % strata.length],
-          (i % 2 ? -0.05 : 0.06) * m.r, band * (i + 0.5), (i % 2 ? 0.05 : -0.06) * m.r);
+        const x = (i % 2 ? -0.05 : 0.06) * m.r;
+        const z = (i % 2 ? 0.05 : -0.06) * m.r;
+        const w = m.r * 2 * wx, d = m.r * 1.55 * wz;
+        const seam = (i % 2 ? 0.48 : 0.37) * band;
+        const layers = map.id === 'mesa' ? [
+          [seam - band * 0.16, strata[i]],
+          [band * 0.16, 0xe5ab75],
+          [band * 0.10, 0x833f34],
+          [band - seam - band * 0.10, strata[i]],
+        ] : [[band, strata[i]]];
+        let y = band * i;
+        for (const [h, color] of layers) {
+          addBox(g, w, h, d, color, x, y + h / 2, z);
+          y += h;
+        }
       }
       addBox(g, m.r * 2 * 0.72, 0.5, m.r * 1.55 * 0.72, 0xd79566, 0, m.h + 0.25, 0);
       /* talus: the scree apron the rock has shed, with a few slabs come loose.
