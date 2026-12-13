@@ -443,7 +443,7 @@ export const MAPS: MapDef[] = [
     mesas: [
       { x: -63.8, z: -17, r: 4.8, h: 5.7, rot: 0.3 },  // west carousel
       { x: 35, z: 0, r: 3.8, h: 4.8, rot: -0.4 },     // east hairpin pocket
-      { x: -19, z: 0, r: 1.45, h: 5.4, rot: 0.2 },   // middle hairpin spires
+      { x: -19, z: 0, r: 1.45, h: 9.1, rot: 0.2 },   // middle hairpin spires
       { x: -15.1, z: 1, r: 1.15, h: 4.3, rot: -0.5 },
       { x: -16.4, z: -2.2, r: 0.85, h: 3.4, rot: 0.7 },
     ],
@@ -3557,16 +3557,16 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     updateSakura = dressSakuraCircuit(group, addBox, sakuraCanopy.box, clear, map.lake, track);
   }
 
-  if (map.id === 'mesa') {
-    group.add(buildMesaScenery(addBox, (bounds, solid) => {
+  const mesaScenery = map.id === 'mesa'
+    ? buildMesaScenery(addBox, (bounds, solid) => {
       const { x, z, r } = bounds;
       const runoff = ROAD_HALF + 1.5;
       if (nearbyRoad(x, z, r + runoff + (solid ? CAR_COLLISION_RADIUS : 0) + 0.1)) return false;
       visualObstacles.push(bounds);
       if (solid) colliders.push({ x, z, r });
       return true;
-    }));
-  }
+    }, bakeBoxes) : undefined;
+  if (mesaScenery) group.add(mesaScenery.group);
 
   const life = sceneryExists(map.id) ? createSceneryLife(map.id, HALF) : undefined;
   if (sceneryExists(map.id)) {
@@ -3669,6 +3669,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     update(racer) {
       updateArch?.(racer);
       sakuraCanopy?.update(racer);
+      mesaScenery?.update(performance.now() / 1000);
       life?.update(racer);
       if (racer) updateSakura?.();
       if (skidDirty) {

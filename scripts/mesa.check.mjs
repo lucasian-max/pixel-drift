@@ -107,7 +107,7 @@ test('Mirage Mesa keeps each hand-placed landmark present and beyond the runoff'
     'welcome-board', 'no-water', 'speed-sign', 'cattle-skull',
     'arch-scrub', 'saguaro-undergrowth', 'hairpin-cacti', 'pickup-shell', 'dust-devil',
   ]);
-  assert.equal(details.getObjectsByProperty('isMesh', true).length, 6);
+  assert.equal(details.getObjectsByProperty('isMesh', true).filter((mesh) => !mesh.isInstancedMesh).length, 6);
   for (const sign of ['LAST GAS', 'MIRAGE MESA', 'NO WATER', 'SPEED 25']) {
     assert.ok(details.getObjectByName(sign)?.isMesh, sign);
   }
@@ -118,6 +118,24 @@ test('Mirage Mesa keeps each hand-placed landmark present and beyond the runoff'
     assert.ok(clearance >= world.roadHalf + 1.5, name);
     assert.equal(world.colliders.some((c) => c.x === x && c.z === z && c.r === r), solid, name);
   }
+});
+
+test('Mirage Mesa updates baked race-camera animation without changing collision geometry', (t) => {
+  const details = world.group.getObjectByName('mesa-handplaced');
+  const rotor = details.getObjectByName('windmill-rotor');
+  const dust = details.getObjectByName('dust-funnel');
+  const tumbleweeds = details.getObjectsByProperty('name', 'rolling-tumbleweed');
+  assert.equal(tumbleweeds.length, 2);
+  assert.ok(rotor.children.every((mesh) => mesh.isInstancedMesh) && rotor.children.length > 0);
+  const measured = () => [rotor.rotation.z, dust.rotation.y, ...tumbleweeds.map((weed) => weed.parent.position.z)];
+  const hits = structuredClone(world.colliders);
+  const clock = t.mock.method(performance, 'now', () => 0);
+  world.update(world.start);
+  const before = measured();
+  clock.mock.mockImplementation(() => 500);
+  world.update(world.start);
+  measured().forEach((value, i) => assert.notEqual(value, before[i]));
+  assert.deepEqual(world.colliders, hits);
 });
 
 test('Mirage Mesa paints dark tyre wear and skid scuffs on the hairpin runoff', async () => {

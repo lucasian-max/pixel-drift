@@ -8,15 +8,20 @@ const timber = 0x654637, rust = 0xa1553c, steel = 0x66564a, cream = 0xe6ca93;
 const teal = 0x52847c, dark = 0x352e28, bone = 0xf0dbad;
 
 function placard(g: THREE.Group, label: string, subtitle: string, w: number, h: number,
-  x: number, y: number, z: number, speedSign = false) {
+  x: number, y: number, z: number, style: 'paint' | 'shot' | 'neon' = 'paint') {
   const canvas = document.createElement('canvas');
   canvas.width = 128; canvas.height = 48;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#713f32';
   ctx.fillRect(0, 0, 128, 48);
-  ctx.fillStyle = speedSign ? '#ddd1a9' : '#dfbf87';
+  ctx.fillStyle = style === 'neon' ? '#432027' : style === 'shot' ? '#ddd1a9' : '#dfbf87';
   ctx.fillRect(3, 3, 122, 42);
-  ctx.fillStyle = '#714737';
+  if (style === 'neon') {
+    ctx.fillStyle = '#fd7650';
+    ctx.fillRect(4, 4, 120, 2);
+    ctx.fillRect(4, 42, 120, 2);
+    ctx.fillStyle = '#fff1b5';
+  } else ctx.fillStyle = '#714737';
   ctx.textAlign = 'center';
   ctx.font = 'bold 19px monospace';
   ctx.fillText(label, 64, 22, 115);
@@ -24,7 +29,7 @@ function placard(g: THREE.Group, label: string, subtitle: string, w: number, h: 
   ctx.fillText(subtitle, 64, 37);
   ctx.fillStyle = '#a97951';
   for (const [a, b, c] of [[6, 9, 11], [112, 34, 8], [24, 43, 17], [100, 5, 12]]) ctx.fillRect(a, b, c, 1);
-  if (speedSign) {
+  if (style === 'shot') {
     for (const [a, b] of [[19, 14], [28, 28], [101, 8], [113, 30], [91, 35]]) {
       ctx.fillStyle = '#f2e5c1';
       ctx.fillRect(a - 1, b - 1, 7, 7);
@@ -39,13 +44,16 @@ function placard(g: THREE.Group, label: string, subtitle: string, w: number, h: 
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, alphaTest: 0.5 }));
   sign.name = label;
   sign.position.set(x, y, z);
-  sign.rotation.x = -Math.PI / 4;
+  sign.rotation.x = style === 'neon' ? -1.05 : -Math.PI / 4;
   g.add(sign);
+  return sign;
 }
 
-export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: boolean) => boolean) {
+export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: boolean) => boolean,
+  bakeMovingBoxes: (group: THREE.Group) => void) {
   const root = new THREE.Group();
   root.name = 'mesa-handplaced';
+  const animations: ((seconds: number) => void)[] = [];
   const site = (name: string, x: number, z: number, r: number, top: number, yaw = 0, solid = true) => {
     const bounds = { x, z, r, base: 0, top };
     if (!reserve(bounds, solid)) return;
@@ -67,7 +75,7 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
     for (const x of width > 3 ? [-width * 0.35, width * 0.35] : [0]) {
       box(g, 0.18, 2.1, 0.18, shot ? steel : timber, x, 1.05, -0.35);
     }
-    placard(g, label, subtitle, width, 1.35, 0, 1.95, 0, shot);
+    placard(g, label, subtitle, width, 1.35, 0, 1.95, 0, shot ? 'shot' : 'paint');
   };
   const wheel = (g: THREE.Group, x: number, y: number, z: number, r: number) => {
     const point = (i: number) => v(x + r * Math.sin(i * Math.PI / 6), y + r * Math.cos(i * Math.PI / 6), z);
@@ -118,33 +126,60 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
     }
   };
 
-  const station = site('last-gas', -25, -46, 5.2, 4);
+  const rollingTumbleweed = (g: THREE.Group, x: number, z: number, s: number, phase: number) => {
+    const rolling = new THREE.Group();
+    rolling.name = 'rolling-tumbleweed';
+    tumble(rolling, 0, 0, s);
+    const pivot = new THREE.Group();
+    rolling.position.y = -0.46 * s;
+    pivot.add(rolling);
+    bakeMovingBoxes(pivot);
+    g.add(pivot);
+    pivot.position.set(x, 0.49 * s, z);
+    animations.push((t) => {
+      const drift = Math.sin(t * 1.9 + phase);
+      pivot.position.z = z + drift * 0.72;
+      pivot.rotation.x = drift * 1.1;
+    });
+  };
+
+  const station = site('last-gas', -25, -46, 6.0, 7.8, -0.12);
   if (station) {
     const put = box.bind(null, station);
-    put(8.1, 0.15, 5.65, 0xa48666, 0, 0.075, 0);
-    put(6.8, 2.25, 2.55, cream, 0, 1.25, -1.0);
-    put(6.83, 0.72, 2.59, teal, 0, 0.52, -1.0);
-    put(7.3, 0.27, 3.1, rust, 0, 2.47, -1.05);
+    put(9.0, 0.15, 6.45, 0xa48666, 0, 0.075, 0);
+    put(6.8, 2.25, 2.55, cream, 0, 1.25, -1.8);
+    put(6.83, 0.72, 2.59, teal, 0, 0.52, -1.8);
+    put(7.3, 0.27, 3.1, rust, 0, 2.47, -1.8);
     for (const x of [-2.3, 1.2]) {
-      put(1.35, 0.83, 0.1, dark, x, 1.43, 0.32);
-      for (const y of [1.24, 1.55]) put(1.45, 0.105, 0.12, timber, x, y, 0.41).rotation.z = y < 1.4 ? -0.07 : 0.09;
+      put(1.35, 0.83, 0.1, dark, x, 1.43, -0.48);
+      for (const y of [1.24, 1.55]) put(1.45, 0.105, 0.12, timber, x, y, -0.39).rotation.z = y < 1.4 ? -0.07 : 0.09;
     }
-    put(0.88, 1.8, 0.15, teal, -0.52, 1.04, 0.37);
-    put(6.0, 0.20, 1.8, cream, -0.35, 2.07, 1.18);
-    put(6.0, 0.17, 0.08, rust, -0.35, 2.15, 2.1);
-    for (const x of [-3.2, 2.5]) put(0.15, 2.02, 0.15, timber, x, 1.14, 2.0);
-    for (const x of [-1.5, 0.65]) {
-      put(0.57, 1.12, 0.46, rust, x, 0.72, 1.73);
-      put(0.47, 0.3, 0.48, cream, x, 1.23, 1.74);
-      put(0.24, 0.11, 0.04, dark, x, 1.24, 2.0);
-      put(0.06, 0.77, 0.08, dark, x + 0.34, 0.65, 1.79).rotation.z = -0.17;
+    put(0.88, 1.8, 0.15, teal, -0.52, 1.04, -0.43);
+    put(7.5, 0.27, 1.6, 0xf2d2a2, 0, 3.0, 0.65);
+    put(7.5, 0.27, 0.30, 0xe06744, 0, 3.06, 1.52);
+    put(6.3, 0.20, 0.33, teal, 0, 3.14, 0.51);
+    for (const x of [-3.3, 3.3]) put(0.22, 2.65, 0.22, timber, x, 1.47, 1.43);
+    put(4.5, 0.18, 0.95, 0xb19b79, 0, 0.23, 2.29);
+    for (const x of [-1.5, 0, 1.5]) {
+      put(0.76, 1.24, 0.53, 0xbd4e39, x, 0.83, 2.32);
+      put(0.69, 0.36, 0.54, bone, x, 1.59, 2.34);
+      put(0.38, 0.16, 0.05, dark, x, 1.61, 2.63);
+      put(0.07, 0.79, 0.11, dark, x + 0.42, 0.93, 2.42).rotation.z = -0.21;
     }
-    for (const x of [-2.4, 2.4]) put(0.16, 1.4, 0.18, steel, x, 3.1, -0.7);
-    placard(station, 'LAST GAS', '200 MI  /  CLOSED', 5.6, 1.55, 0, 3.42, -0.15);
-    tumble(station, 3.4, 1.75, 0.88);
+    put(0.4, 6.8, 0.46, teal, -1.35, 3.4, -0.87);
+    const marque = new THREE.Group();
+    marque.position.set(-1.35, 6.75, -0.38);
+    marque.rotation.y = -0.95;
+    station.add(marque);
+    const sign = placard(marque, 'LAST GAS', '200 MI  /  CLOSED', 6.7, 2.25, 0, 0, 0, 'neon');
+    animations.push((t) => {
+      const flicker = Math.sin(t * 7.5) > 0.70 && Math.sin(t * 22) > 0.15;
+      sign.material.color.setScalar(flicker ? 0.63 : 1);
+    });
+    rollingTumbleweed(station, 3.4, 1.75, 1.03, 0);
   }
 
-  const mill = site('dry-windmill', 42, 6, 3.4, 7.4, -1.24);
+  const mill = site('dry-windmill', 42, 6, 4.3, 9.4, 0.56);
   if (mill) {
     for (const x of [-1, 1]) for (const z of [-1, 1]) {
       beam(mill, v(x * 1.22, 0, z * 0.95), v(x * 0.28, 5.4, z * 0.24), 0.16, steel);
@@ -156,17 +191,22 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
     beam(mill, v(-1.1, 0.6, 0.83), v(0.65, 3.2, 0.48), 0.11, steel);
     beam(mill, v(0.65, 3.2, 0.48), v(-0.33, 5.3, 0.25), 0.11, steel);
     const rotor = new THREE.Group();
-    rotor.position.set(0, 5.4, 0.58);
-    rotor.rotation.x = -0.35;
-    mill.add(rotor);
-    box(rotor, 0.32, 0.32, 0.45, steel, 0, 0, 0);
-    for (let i = 0; i < 10; i++) {
-      const angle = i * Math.PI / 5;
+    rotor.name = 'windmill-rotor';
+    box(rotor, 0.67, 0.67, 0.45, bone, 0, 0, 0);
+    for (let i = 0; i < 12; i++) {
+      const angle = i * Math.PI / 6;
       const x = Math.sin(angle), y = Math.cos(angle);
-      box(rotor, 0.065, 1.54, 0.08, steel, x * 0.77, y * 0.77, 0).rotation.z = -angle;
-      if (i !== 6) box(rotor, 0.39, 0.91, 0.07, i % 2 ? rust : 0xb88d67,
-        x * 1.41, y * 1.41, 0.04).rotation.z = 0.24 - angle;
+      const next = angle + Math.PI / 6;
+      beam(rotor, v(x * 2.8, y * 2.8, 0), v(Math.sin(next) * 2.8, Math.cos(next) * 2.8, 0), 0.19, rust);
+      box(rotor, 0.14, 2.8, 0.13, steel, x * 1.4, y * 1.4, 0).rotation.z = -angle;
+      if (i !== 6) box(rotor, 0.72, 1.42, 0.12, i % 2 ? 0xc27a4d : bone,
+        x * 1.96, y * 1.96, 0.09).rotation.z = 0.24 - angle;
     }
+    bakeMovingBoxes(rotor);
+    rotor.position.set(0, 5.45, 1.10);
+    rotor.rotation.x = -0.75;
+    mill.add(rotor);
+    animations.push((t) => { rotor.rotation.z = t * 1.85 + Math.sin(t * 0.8) * 0.38; });
     box(mill, 0.16, 0.15, 1.45, steel, 0, 5.4, -0.65);
     box(mill, 0.09, 0.65, 0.85, cream, 0, 5.57, -1.43);
     box(mill, 1.7, 0.39, 0.76, timber, 1.35, 0.22, 1.1);
@@ -277,7 +317,7 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
     bush(garden, -0.8, 0.54, 0.76);
     barrel(garden, -1.64, -0.52, 1.1);
     barrel(garden, 1.49, 0.82, 0.78);
-    tumble(garden, -0.25, 1.78, 1.31);
+    rollingTumbleweed(garden, -0.25, 1.18, 1.15, 2.4);
   }
   const pocket = site('hairpin-cacti', 24, 21, 2.15, 2.85, 0.66);
   if (pocket) {
@@ -309,14 +349,22 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
   const dust = site('dust-devil', -25, 20, 3.1, 4.1, 0, false);
   if (dust) {
     const swirls = new THREE.Group();
-    dust.add(swirls);
+    swirls.name = 'dust-funnel';
     for (let i = 0; i < 37; i++) {
       const a = i * 0.61;
       const y = 0.18 + i * 0.10;
       const r = 0.46 + i * 0.043;
-      box(swirls, 0.42 + i * 0.016, 0.095 + i * 0.004, 0.18, i % 3 ? 0xe6bd8f : 0xf3d3a6,
+      box(swirls, 0.47 + i * 0.018, 0.095 + i * 0.004, 0.20, i % 3 ? 0xe6bd8f : 0xf3d3a6,
         r * Math.cos(a) + y * 0.12, y, r * Math.sin(a)).rotation.y = -a - Math.PI / 2;
     }
+    bakeMovingBoxes(swirls);
+    dust.add(swirls);
+    animations.push((t) => {
+      swirls.rotation.y = t * 3.4;
+      swirls.position.set(Math.sin(t * 0.72) * 0.38, 0, Math.cos(t * 0.72) * 0.31);
+    });
   }
-  return root;
+  return { group: root, update: (seconds: number) => {
+    for (const animate of animations) animate(seconds);
+  } };
 }
