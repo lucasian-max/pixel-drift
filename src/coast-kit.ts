@@ -174,8 +174,12 @@ export class TrackFrame {
   at(s: number, side = 0, dist = 0) {
     const i = this.indexAt(s);
     const { nx, nz, tx, tz } = normalAt(this.track, i);
-    const p = this.track[i];
-    return { x: p.x + nx * side * dist, z: p.z + nz * side * dist, tx, tz, nx, nz, i };
+    const p = this.track[i], q = this.track[(i + 1) % this.track.length];
+    const m = ((s % this.total) + this.total) % this.total;
+    const seg = (this.cum[i + 1] ?? this.total) - this.cum[i];
+    const f = seg > 0 ? (m - this.cum[i]) / seg : 0;
+    const x = p.x + (q.x - p.x) * f, z = p.z + (q.z - p.z) * f;
+    return { x: x + nx * side * dist, z: z + nz * side * dist, tx, tz, nx, nz, i };
   }
   nearRoad(x: number, z: number, r: number) {
     const r2 = r * r;
