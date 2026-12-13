@@ -45,7 +45,7 @@ export interface WormAimRing {
   /** move the disc under the car; heading only steers the forward chevrons */
   place(x: number, z: number, heading: number): void;
   /** where the pointer sits inside the disc, as a world position (clamped to the radius) */
-  marker(x: number, z: number): void;
+  marker(x: number, z: number, elevation?: number, valid?: boolean): void;
   show(on: boolean): void;
   dispose(): void;
 }
@@ -187,20 +187,21 @@ export function createWormAimRing(radius = 22): WormAimRing {
       chevrons.rotation.y = heading;
       marker.position.set(x, 0, z);
     },
-    marker(x, z) {
+    marker(x, z, elevation = 0, valid = true) {
       const dx = x - bed.position.x, dz = z - bed.position.z;
       const d = Math.hypot(dx, dz);
       const k = d > radius ? radius / d : 1;
-      marker.position.set(bed.position.x + dx * k, 0.07, bed.position.z + dz * k);
+      marker.visible = route.visible = routeOutline.visible = valid;
+      marker.position.set(bed.position.x + dx * k, 0.07 + elevation, bed.position.z + dz * k);
       const length = d * k;
       for (let i = 0; i < 16; i++) {
         const f = (i + 1) / 17;
-        dash.position.set(bed.position.x + dx * k * f, 0.13, bed.position.z + dz * k * f);
+        dash.position.set(bed.position.x + dx * k * f, 0.13 + elevation * f, bed.position.z + dz * k * f);
         dash.rotation.y = Math.atan2(dx, dz);
         dash.scale.setScalar(length * f > 2.8 && length * (1 - f) > 2.8 ? 1 : 0);
         dash.updateMatrix();
         route.setMatrixAt(i, dash.matrix);
-        dash.position.y = 0.075;
+        dash.position.y = 0.075 + elevation * f;
         dash.updateMatrix();
         routeOutline.setMatrixAt(i, dash.matrix);
       }

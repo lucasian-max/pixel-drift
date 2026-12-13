@@ -369,6 +369,7 @@ async function boot() {
 
   const wantedMap = params.get('map');
   const mapId = MAPS.some((m) => m.id === wantedMap) ? wantedMap! : 'coast';
+  const midnight = mapId === 'midnight-spiral';
   const sessionReady = account.refresh(mapId);   // session + this map's leaderboard
   const world = await buildWorld(scene, mapId);
   gamePix?.loading(75);
@@ -396,6 +397,7 @@ async function boot() {
   scene.add(aimUI.group);
   const aimRay = new THREE.Raycaster();
   const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const aimDeck = midnight ? world.group.getObjectByName('concrete-road') : undefined;
   const aimNdc = new THREE.Vector2();
   const aimPoint = new THREE.Vector3();
   const aimAt = (cx: number, cy: number) => {
@@ -403,6 +405,11 @@ async function boot() {
     if (!r.width || !r.height) return;
     aimNdc.set(((cx - r.left) / r.width) * 2 - 1, -(((cy - r.top) / r.height) * 2 - 1));
     aimRay.setFromCamera(aimNdc, camera);
+    if (aimDeck) {
+      const hit = aimRay.intersectObject(aimDeck, false)[0];
+      if (hit) { aimPoint.copy(hit.point); return; }
+      aimPlane.constant = -car.groundY;
+    }
     aimRay.ray.intersectPlane(aimPlane, aimPoint);
   };
   /** the aimed point, clamped to the power's blink radius around the car */
@@ -769,7 +776,9 @@ async function boot() {
   /* honest lap floors: track metres (server/track-data.json) at the validator's
      top speed of 72 u/s, minus the same 0.85 mercy as the circuit gate. Any
      stored best below them predates the gate and is ignored on load */
-  const LAP_FLOOR: Record<string, number> = { coast: 5070, alpine: 5000, sakura: 5490, mesa: 4740, interlagos: 11650 };
+  const LAP_FLOOR: Record<string, number> = {
+    coast: 5070, alpine: 5000, sakura: 5490, mesa: 4740, interlagos: 11650, 'midnight-spiral': 22240,
+  };
   const localBest = (map: string) => {
     try {
       return readLocalBest(localStorage, map, clientLayouts[map], LAP_FLOOR[map] ?? 0);
@@ -788,6 +797,7 @@ async function boot() {
   const setGarage = (on: boolean) => {
     if (on === garage) return;
     garage = on;
+    if (midnight) world.group.visible = !on;
     inStudio = on;
     powerInfo = false;
     raceFx.clear();
@@ -1151,6 +1161,7 @@ async function boot() {
   const placeWormhole = () => {
     if (!car.aiming) return;
     const a = clampedAim();
+    if (midnight && !world.roadAt(a.x, a.z)) return;
     const departure: LapTracePoint = {
       x: +car.x.toFixed(2), z: +car.z.toFixed(2), h: +car.heading.toFixed(2), s: +car.slip.toFixed(2),
       t: Math.round(lapTime * 1000),
@@ -1509,7 +1520,12 @@ async function boot() {
         /* the wrap is open: the sim freezes while the aim disc tracks the pointer */
         input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyV', 'KeyX', 'KeyR');
         aimUI.place(car.x, car.z, car.heading);
-        aimUI.marker(aimPoint.x, aimPoint.z);
+        if (midnight) {
+          const a = clampedAim();
+          const height = world.groundAt!(a.x, a.z, car.heading, car.trackIndex);
+          aimUI.group.position.y = car.groundY;
+          aimUI.marker(a.x, a.z, height - car.groundY, world.roadAt(a.x, a.z));
+        } else aimUI.marker(aimPoint.x, aimPoint.z);
         aimUI.show(true);
       } else {
         aimUI.show(false);
@@ -1535,6 +1551,7 @@ async function boot() {
         if (devFrozen) acc = 0;   // a stepped frame leaves no remainder behind
         if ((input.consumeKey('ShiftLeft') || input.consumeKey('ShiftRight') || input.consumeKey('KeyF')) && running) {
           const fired = car.activatePower(world);
+          if (midnight && car.aiming) aimPoint.set(car.x, car.groundY, car.z);
           if (fired) sound.power(car.power.name);   // every power has a voice
           if (fired && !car.power.aim) {
             recorder.markPower();
@@ -1689,9 +1706,11 @@ async function boot() {
       overview ? 0 : car.z + car.vz * 0.3,
     );
     focus.lerp(desired, 1 - Math.exp(-dt * 7));
-    const cx = Math.sin(camYaw) * Math.cos(PITCH) * CAM_DIST;
-    const cz = Math.cos(camYaw) * Math.cos(PITCH) * CAM_DIST;
-    camera.position.set(focus.x + cx, Math.sin(PITCH) * CAM_DIST, focus.z + cz);
+    const parkingView = midnight && running && !overview && !garage;
+    const pitch = parkingView ? THREE.MathUtils.degToRad(36) : PITCH;
+    const cx = Math.sin(camYaw) * Math.cos(pitch) * CAM_DIST;
+    const cz = Math.cos(camYaw) * Math.cos(pitch) * CAM_DIST;
+    camera.position.set(focus.x + cx, Math.sin(pitch) * CAM_DIST + (parkingView ? focus.y : 0), focus.z + cz);
     camera.lookAt(focus.x, focus.y, focus.z);
 
     shadowDummy.position.set(car.x + 0.1, car.groundY + 0.016, car.z + 0.12);

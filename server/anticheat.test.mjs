@@ -755,6 +755,21 @@ function course(track) {
 
 const ALPINE_COURSE = course(ALPINE);
 
+test('Midnight Spiral accepts a complete timed lap', () => {
+  const id = 'midnight-spiral';
+  const { path, total } = course(DATA[id]);
+  const ms = Math.round(total / 23 * 1000);
+  const trace = [];
+  let i = 0;
+  for (let t = 0; t < ms; t += SAMPLE_MS) {
+    while (i + 1 < path.length && path[i + 1].s <= t * 0.023) i++;
+    trace.push({ x: path[i].x, z: path[i].z, t });
+  }
+  trace.push({ x: path.at(-1).x, z: path.at(-1).z, t: ms });
+  const result = validateLap(id, ms, trace);
+  assert.equal(result.ok, true, result.reason);
+});
+
 test('the shorter Interlagos circuit accepts a full lap', () => {
   const track = DATA.interlagos;
   assert.notEqual(trackLayoutIds().interlagos, legacyLayoutId('interlagos'));

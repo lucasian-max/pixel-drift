@@ -53,7 +53,7 @@ test('roster owns unique ids and slots; full closes 4005 and a departure frees i
 
 test('every circuit the game ships opens a room; a name off the list does not', () => {
   const rooms = new Rooms(() => 100000);
-  const codes = ['MAPA', 'MAPB', 'MAPC', 'MAPD', 'MAPE'];
+  const codes = ['MAPA', 'MAPB', 'MAPC', 'MAPD', 'MAPE', 'MAPG'];
   Object.keys(DATA).forEach((id, i) => {
     const room = rooms.get(codes[i], id);
     assert.equal(room.map, id);
