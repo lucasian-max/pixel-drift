@@ -11,6 +11,7 @@ export const MAX_RACERS = 2;
 export const TICK_MS = 50;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const LAPS = 3, COUNTDOWN = 3600, MIN_LAP_MS = 12000, MAX_LAP_MS = 600000;
+const INDEX_WINDOW = 60;
 
 function send(ws, body) {
   if (ws.readyState === 1 && ws.bufferedAmount < 65536) ws.send(JSON.stringify(body));
@@ -18,9 +19,9 @@ function send(ws, body) {
 function nearest(track, x, z, guess = null) {
   const n = track.points.length - 1;
   let best = Infinity, at = 0;
-  const range = guess === null ? n : 121;
+  const range = guess === null ? n : INDEX_WINDOW * 2 + 1;
   for (let k = 0; k < range; k++) {
-    const i = guess === null ? k : (guess + k - 60 + n) % n;
+    const i = guess === null ? k : (guess + k - INDEX_WINDOW + n) % n;
     const p = track.points[i];
     const d = (p[0] - x) ** 2 + (p[1] - z) ** 2;
     if (d < best) { best = d; at = i; }
@@ -190,7 +191,8 @@ export class Rooms {
         c.lastBlinkAt = now;
       } else if (c.lastStateAt !== null && jump > 12 && jump / (elapsed / 1000) > RULES.MAX_SPEED * 3) c.dirty = true;
       const track = TRACKS[room.map];
-      const p = nearest(track, x, z, c.index);
+      const midnightBlink = room.map === 'midnight-spiral' && msg.e === 'blink';
+      const p = nearest(track, x, z, midnightBlink ? null : c.index);
       c.index = p.i;
       const n = track.points.length - 1;
       const start = nearest(track, track.start.x, track.start.z).i;
@@ -202,9 +204,12 @@ export class Rooms {
       if (c.lastU !== null) {
         let d = u - c.lastU;
         if (d < -0.5) d++; else if (d > 0.5) d--;
+        const branchBlink = midnightBlink && Math.round(Math.abs(d) * n) > INDEX_WINDOW;
         // Signed progress prevents forward/backward jitter from building a lap.
-        if (Math.abs(d) < 0.08) c.progress += d;
-        else c.dirty = true;
+        if (!branchBlink) {
+          if (Math.abs(d) < 0.08) c.progress += d;
+          else c.dirty = true;
+        }
       }
       c.y = Number.isFinite(msg.y) ? Math.max(0, Math.min(50, msg.y)) : 0;
       Object.assign(c, { x, z, h, speed: Math.max(-80, Math.min(80, sp)),

@@ -1167,6 +1167,14 @@ async function boot() {
       t: Math.round(lapTime * 1000),
     };
     if (car.confirmAim(world, a.x, a.z)) {
+      if (midnight) {
+        const landing = nearestIndex(car.x, car.z);
+        const gap = Math.abs(landing - nearest);
+        if (Math.min(gap, track.length - gap) > 60) {
+          car.trackIndex = nearest = landing;
+          prevU = ((landing - startIdx + track.length) % track.length) / track.length;
+        }
+      }
       net.markBlink();
       sound.powerLand();   // the snap, once the placement is committed
       recorder.markPower();
