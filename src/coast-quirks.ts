@@ -712,7 +712,8 @@ export function buildCoastQuirks(ctx: CoastQuirkContext) {
         const dist = spec.side * (roadHalf + spec.offset + dof);
         const x = track[i].x + nx * dist, z = track[i].z + nz * dist;
         if (Math.abs(x) > ctx.half - 1 || Math.abs(z) > ctx.half - 1) continue;
-        if (ctx.nearbyRoad(x, z, roadHalf + 0.9 + spec.r)) continue;
+        // solid pieces stay out of reach of the car's 1.9 m collision radius while it is on the tarmac
+        if (ctx.nearbyRoad(x, z, roadHalf + spec.r + (spec.ghost ? 0.9 : 2.3))) continue;
         if (spec.wet ? !inSea(water, x, z, -spec.r) : inSea(water, x, z, spec.r * 0.5)) continue;
         if (!clearOf(x, z, spec.r)) continue;
         const g = new THREE.Group();
