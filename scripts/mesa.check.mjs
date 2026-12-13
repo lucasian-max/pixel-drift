@@ -35,7 +35,7 @@ globalThis.requestAnimationFrame = queueMicrotask;
 const { buildWorld, MAPS, trackLayouts } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
 const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions } = await import('../src/scenery.ts');
-const { corners } = await import('../src/interlagos.ts');
+const { cornerRange, corners } = await import('../src/interlagos.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
@@ -213,6 +213,13 @@ test('Interlagos corner scenery stays beyond runoff and existing collision footp
   assert.equal(trackLayouts().interlagos, '7a9611ecedc2a9fa');
   assert.deepEqual(character.children.filter((model) => model.getObjectByName('Painted corner sign'))
     .map(({ name }) => name), corners.map(([label]) => label));
+  for (const [variant, [label]] of corners.entries()) {
+    const { x, z } = character.getObjectByName(label).position;
+    const distance = (p) => Math.hypot(p.x - x, p.z - z);
+    const closest = race.track.reduce((best, p, i) => distance(p) < distance(race.track[best]) ? i : best, 0);
+    const [lo, hi] = cornerRange(variant);
+    assert.ok(closest >= lo && closest <= hi, `${label}: sample ${closest} outside ${lo}–${hi}`);
+  }
   assert.equal(character.children.filter(({ name }) => name === 'Represa fishing boat').length, 3);
   for (const [name, minimum] of [
     ['Junção hillside', 475], ['Senna terrace', 350], ['Senna photographers', 30],

@@ -207,10 +207,17 @@ export const corners = [
   ['Junção', 768, 0x296c57], ['Subida dos Boxes', 818, 0x774f81], ['Café', 875, 0x804438],
 ] as const;
 
+export function cornerRange(index: number) {
+  const sample = corners[index][1];
+  const lo = index ? Math.floor((corners[index - 1][1] + sample) / 2) + 1 : 302;
+  const hi = index + 1 < corners.length ? Math.floor((sample + corners[index + 1][1]) / 2) : 899;
+  return [lo, hi] as const;
+}
+
 const sponsors = ['CAFÉ VOLTA', 'IPÊ SODA', 'OFICINA JATOBÁ', 'RÁDIO REPRESA'];
 
-export function cornerBoard(label: string, color: number, hero: boolean, variant: number) {
-  const w = hero ? 7.2 : 4.6, h = hero ? 2.65 : 1.5;
+export function cornerBoard(label: string, color: number, hero: boolean, variant: number, w: number) {
+  const h = hero ? 2.65 : 1.5;
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 88;

@@ -4,7 +4,7 @@ import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef }
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
-import { blossom, brazilFlag, buildInterlagosModel, cornerBoard, corners, interlagosBoat, interlagosCornerDressing, interlagosSetPieces, skyline } from './interlagos';
+import { blossom, brazilFlag, buildInterlagosModel, cornerBoard, cornerRange, corners, interlagosBoat, interlagosCornerDressing, interlagosSetPieces, skyline } from './interlagos';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -3643,14 +3643,21 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     interlagosSetPieces.forEach(place);
     for (const [variant, [label, sample, color]] of corners.entries()) {
       const hero = label === 'S do Senna';
-      const radius = hero ? 3.85 : 2.48;
       const home = track[sample];
-      for (const [x, z] of sitesAt(sample, hero ? 1 : -1, [7, 9, 11, 13, 15, 17, 20, 22, 25])) {
-        if (!fitting(x, z, radius) || touches(x, z, radius, sites)) continue;
-        const sign = cornerBoard(label, color, hero, variant);
+      const [lo, hi] = cornerRange(variant);
+      const candidates = [sample, ...Array.from({ length: hi - lo + 1 }, (_, i) => lo + i)
+        .sort((a, b) => Math.abs(a - sample) - Math.abs(b - sample))];
+      const slots = candidates.flatMap((i) => [hero ? 1 : -1, hero ? -1 : 1].flatMap((side) =>
+        [7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 20].map((gap) => edgeAt(track, i, side * (ROAD_HALF + gap)))));
+      for (const [w, { x, z }] of (hero ? [7.2] : [4.6, 3.25, 2.4]).flatMap((width) =>
+        slots.map((slot) => [width, slot] as const))) {
+        const radius = Math.hypot(w + 0.18, hero ? 2.62 : 1.53) / 2;
+        const i = nearestIndex(x, z);
+        if (i < lo || i > hi || !fitting(x, z, radius) || touches(x, z, radius, sites)) continue;
+        const sign = cornerBoard(label, color, hero, variant, w);
         const plinth = buildInterlagosModel(label, (box) => {
-          box(hero ? 7.41 : 4.78, 0.27, hero ? 2.62 : 1.53, 0xa18d70, 0, 0.14, 0);
-          for (const dx of hero ? [-3.25, 3.25] : [-2.02, 2.02])
+          box(w + 0.18, 0.27, hero ? 2.62 : 1.53, 0xa18d70, 0, 0.14, 0);
+          for (const dx of [-w * 0.44, w * 0.44])
             box(0.12, hero ? 1.82 : 1.19, 0.16, color, dx, hero ? 0.94 : 0.61, -0.27);
         }, characterGeometry, characterMaterial);
         plinth.position.set(x, 0, z);
