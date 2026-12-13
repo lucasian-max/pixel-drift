@@ -3,6 +3,7 @@ import * as THREE from 'three';
 type Box = (g: THREE.Group, w: number, h: number, d: number, color: number,
   x: number, y: number, z: number) => THREE.Object3D;
 type Footprint = { x: number; z: number; r: number; base: number; top: number };
+type Collider = Pick<Footprint, 'x' | 'z' | 'r'>;
 
 const timber = 0x654637, rust = 0xa1553c, steel = 0x66564a, cream = 0xe6ca93;
 const teal = 0x52847c, dark = 0x352e28, bone = 0xf0dbad;
@@ -50,7 +51,7 @@ function placard(g: THREE.Group, label: string, subtitle: string, w: number, h: 
 }
 
 export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: boolean) => boolean,
-  bakeMovingBoxes: (group: THREE.Group) => void) {
+  bakeMovingBoxes: (group: THREE.Group) => void, addCollider: (collider: Collider) => void) {
   const root = new THREE.Group();
   root.name = 'mesa-handplaced';
   const animations: ((seconds: number) => void)[] = [];
@@ -71,9 +72,25 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
       .setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
   };
   const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const solidBox: Box = (g, w, h, d, color, x, y, z) => {
+    const mesh = box(g, w, h, d, color, x, y, z);
+    const r = Math.min(w, d) / 2;
+    const span = Math.max(w, d) - r * 2;
+    const steps = Math.max(1, Math.ceil(span / Math.min(r * 3, 1.1)));
+    const circles: Collider[] = [];
+    for (let i = 0; i <= (span ? steps : 0); i++) {
+      const offset = span * (i / steps - 0.5);
+      const p = g.localToWorld(v(x + (w > d ? offset : 0), 0, z + (w > d ? 0 : offset)));
+      const circle = { x: p.x, z: p.z, r };
+      circles.push(circle);
+      addCollider(circle);
+    }
+    (g.userData.contacts ??= []).push({ x, z, w, d, circles });
+    return mesh;
+  };
   const signpost = (g: THREE.Group, label: string, subtitle: string, width: number, shot = false) => {
     for (const x of width > 3 ? [-width * 0.35, width * 0.35] : [0]) {
-      box(g, 0.18, 2.1, 0.18, shot ? steel : timber, x, 1.05, -0.35);
+      solidBox(g, 0.18, 2.1, 0.18, shot ? steel : timber, x, 1.05, -0.35);
     }
     placard(g, label, subtitle, width, 1.35, 0, 1.95, 0, shot ? 'shot' : 'paint');
   };
@@ -86,7 +103,7 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
     box(g, 0.31, 0.31, 0.25, dark, x, y, z);
   };
   const skull = (g: THREE.Group) => {
-    box(g, 0.23, 2.55, 0.26, timber, 0, 1.27, -0.17);
+    solidBox(g, 0.23, 2.55, 0.26, timber, 0, 1.27, -0.17);
     box(g, 0.69, 0.43, 0.36, bone, 0, 2.48, 0.05);
     box(g, 0.33, 0.51, 0.31, cream, 0, 2.1, 0.13);
     box(g, 0.21, 0.18, 0.09, dark, 0, 1.96, 0.31);
@@ -97,6 +114,7 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
     }
   };
   const bush = (g: THREE.Group, x: number, z: number, s: number) => {
+    solidBox(g, 0.26 * s, 0.32 * s, 0.26 * s, 0x67593c, x, 0.16 * s, z);
     for (let i = 0; i < 9; i++) {
       const a = i * 2.4;
       const tip = v(x + Math.cos(a) * 0.56 * s, (1.55 + (i % 3) * 0.33) * s, z + Math.sin(a) * 0.56 * s);
@@ -107,7 +125,7 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
     }
   };
   const barrel = (g: THREE.Group, x: number, z: number, s: number) => {
-    box(g, 0.88 * s, 0.95 * s, 0.88 * s, 0x5f7744, x, 0.48 * s, z);
+    solidBox(g, 0.88 * s, 0.95 * s, 0.88 * s, 0x5f7744, x, 0.48 * s, z);
     box(g, 0.75 * s, 0.24 * s, 0.75 * s, 0x98a95d, x, 0.97 * s, z);
     box(g, 0.44 * s, 0.12 * s, 0.44 * s, 0xe3bb66, x, 1.12 * s, z);
     for (const i of [-1, 0, 1]) for (const side of [-1, 1]) {
@@ -146,8 +164,9 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
   const station = site('last-gas', -25, -46, 6.0, 7.8, -0.12);
   if (station) {
     const put = box.bind(null, station);
+    const solid = solidBox.bind(null, station);
     put(9.0, 0.15, 6.45, 0xa48666, 0, 0.075, 0);
-    put(6.8, 2.25, 2.55, cream, 0, 1.25, -1.8);
+    solid(6.8, 2.25, 2.55, cream, 0, 1.25, -1.8);
     put(6.83, 0.72, 2.59, teal, 0, 0.52, -1.8);
     put(7.3, 0.27, 3.1, rust, 0, 2.47, -1.8);
     for (const x of [-2.3, 1.2]) {
@@ -158,15 +177,15 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
     put(7.5, 0.27, 1.6, 0xf2d2a2, 0, 3.0, 0.65);
     put(7.5, 0.27, 0.30, 0xe06744, 0, 3.06, 1.52);
     put(6.3, 0.20, 0.33, teal, 0, 3.14, 0.51);
-    for (const x of [-3.3, 3.3]) put(0.22, 2.65, 0.22, timber, x, 1.47, 1.43);
+    for (const x of [-3.3, 3.3]) solid(0.22, 2.65, 0.22, timber, x, 1.47, 1.43);
     put(4.5, 0.18, 0.95, 0xb19b79, 0, 0.23, 2.29);
     for (const x of [-1.5, 0, 1.5]) {
-      put(0.76, 1.24, 0.53, 0xbd4e39, x, 0.83, 2.32);
+      solid(0.76, 1.24, 0.53, 0xbd4e39, x, 0.83, 2.32);
       put(0.69, 0.36, 0.54, bone, x, 1.59, 2.34);
       put(0.38, 0.16, 0.05, dark, x, 1.61, 2.63);
       put(0.07, 0.79, 0.11, dark, x + 0.42, 0.93, 2.42).rotation.z = -0.21;
     }
-    put(0.4, 6.8, 0.46, teal, -1.35, 3.4, -0.87);
+    solid(0.4, 6.8, 0.46, teal, -1.35, 3.4, -0.87);
     const marque = new THREE.Group();
     marque.position.set(-1.35, 6.75, -0.38);
     marque.rotation.y = -0.95;
@@ -182,6 +201,7 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
   const mill = site('dry-windmill', 42, 6, 4.3, 9.4, 0.56);
   if (mill) {
     for (const x of [-1, 1]) for (const z of [-1, 1]) {
+      solidBox(mill, 0.36, 0.30, 0.36, steel, x * 1.22, 0.15, z * 0.95);
       beam(mill, v(x * 1.22, 0, z * 0.95), v(x * 0.28, 5.4, z * 0.24), 0.16, steel);
     }
     for (const [y, s] of [[1.55, 0.95], [3.2, 0.62]]) {
@@ -209,7 +229,7 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
     animations.push((t) => { rotor.rotation.z = t * 1.85 + Math.sin(t * 0.8) * 0.38; });
     box(mill, 0.16, 0.15, 1.45, steel, 0, 5.4, -0.65);
     box(mill, 0.09, 0.65, 0.85, cream, 0, 5.57, -1.43);
-    box(mill, 1.7, 0.39, 0.76, timber, 1.35, 0.22, 1.1);
+    solidBox(mill, 1.7, 0.39, 0.76, timber, 1.35, 0.22, 1.1);
     box(mill, 1.49, 0.04, 0.55, 0x947156, 1.35, 0.42, 1.1);
     tumble(mill, -1.75, 1.4, 1.1);
   }
@@ -218,13 +238,13 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
   if (claim) {
     for (const x of [-1.4, 1.4]) {
       box(claim, 0.27, 2.6, 0.31, timber, x, 1.3, -0.74).rotation.z = x * 0.025;
-      box(claim, 0.85, 0.38, 0.8, rust, x, 0.19, -0.76);
+      solidBox(claim, 0.85, 0.38, 0.8, rust, x, 0.19, -0.76);
     }
     box(claim, 3.5, 0.29, 0.34, timber, 0, 2.55, -0.74);
     placard(claim, 'OLD CLAIM', 'NO. 07', 3.05, 1.05, 0, 2.15, -0.40);
     for (const x of [-0.5, 0.52]) box(claim, 0.08, 0.07, 1.86, steel, x, 0.11, 0.65);
     for (const z of [-0.06, 0.51, 1.09, 1.62]) box(claim, 1.44, 0.08, 0.18, timber, 0, 0.042, z);
-    box(claim, 1.25, 0.52, 0.92, rust, 0, 0.48, 0.7);
+    solidBox(claim, 1.25, 0.52, 0.92, rust, 0, 0.48, 0.7);
     box(claim, 1.06, 0.04, 0.73, dark, 0, 0.76, 0.7);
     for (const x of [-0.69, 0.69]) for (const z of [0.38, 1.03]) box(claim, 0.14, 0.28, 0.28, steel, x, 0.21, z);
     const fallenWheel = new THREE.Group();
@@ -260,7 +280,7 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
   const poles = [-10, -3, 4].map((x) => site('telegraph-pole', x, -43.8, 1.35, 5.7));
   for (const [i, pole] of poles.entries()) {
     if (!pole) continue;
-    box(pole, 0.24, 4.8, 0.24, timber, 0, 2.4, 0);
+    solidBox(pole, 0.24, 4.8, 0.24, timber, 0, 2.4, 0);
     box(pole, 0.18, 0.16, 2.2, timber, 0, 4.45, 0);
     for (const z of [-0.85, 0.85]) box(pole, 0.17, 0.16, 0.18, 0x719294, 0, 4.61, z);
     if (i === 1) {
@@ -328,7 +348,7 @@ export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: b
 
   const pickup = site('pickup-shell', -16, -43.5, 3.25, 2.05, 1.12);
   if (pickup) {
-    box(pickup, 2.1, 0.38, 5.1, 0x824230, 0, 0.33, 0);
+    solidBox(pickup, 2.1, 0.38, 5.1, 0x824230, 0, 0.33, 0);
     box(pickup, 2.19, 0.54, 1.48, 0xbd6944, 0, 0.77, 1.88);
     box(pickup, 1.97, 0.08, 1.18, 0xd38b61, 0, 1.07, 1.9);
     box(pickup, 1.66, 0.25, 0.06, dark, 0, 0.82, 2.64);

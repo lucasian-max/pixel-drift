@@ -3563,9 +3563,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       const runoff = ROAD_HALF + 1.5;
       if (nearbyRoad(x, z, r + runoff + (solid ? CAR_COLLISION_RADIUS : 0) + 0.1)) return false;
       visualObstacles.push(bounds);
-      if (solid) colliders.push({ x, z, r });
       return true;
-    }, bakeBoxes) : undefined;
+    }, bakeBoxes, (collider) => colliders.push(collider)) : undefined;
   if (mesaScenery) group.add(mesaScenery.group);
 
   const life = sceneryExists(map.id) ? createSceneryLife(map.id, HALF) : undefined;

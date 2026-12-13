@@ -112,12 +112,37 @@ test('Mirage Mesa keeps each hand-placed landmark present and beyond the runoff'
     assert.ok(details.getObjectByName(sign)?.isMesh, sign);
   }
   assert.equal(details.getObjectByName('vulture')?.parent.name, 'telegraph-pole');
-  for (const { name, userData: { footprint: { x, z, r } } } of sites) {
+  for (const site of sites) {
+    const { name, userData: { footprint: { x, z, r }, contacts = [] } } = site;
     const solid = name !== 'cracked-clay' && name !== 'dust-devil';
     const clearance = fromTrack(x, z) - r - (solid ? CAR_COLLISION_RADIUS : 0);
     assert.ok(clearance >= world.roadHalf + 1.5, name);
-    assert.equal(world.colliders.some((c) => c.x === x && c.z === z && c.r === r), solid, name);
+    assert.equal(contacts.length > 0, solid, name);
+    assert.ok(!world.colliders.some((c) => c.x === x && c.z === z && c.r === r), name);
+    for (const { x: localX, z: localZ, w, d, circles } of contacts) {
+      for (const c of circles) {
+        assert.ok(world.colliders.includes(c), name);
+        const local = site.worldToLocal(new Vector3(c.x, 0, c.z));
+        assert.ok(Math.abs(local.x - localX) + c.r <= w / 2 + 1e-8, name);
+        assert.ok(Math.abs(local.z - localZ) + c.r <= d / 2 + 1e-8, name);
+        assert.ok(fromTrack(c.x, c.z) - c.r - CAR_COLLISION_RADIUS >= world.roadHalf + 1.5, name);
+      }
+    }
   }
+});
+
+test('Mirage Mesa welcome board collides on its two posts, not empty runoff-facing ground', () => {
+  const board = world.group.getObjectByName('welcome-board');
+  const { footprint, contacts } = board.userData;
+  assert.equal(contacts.filter(({ w, d }) => w === 0.18 && d === 0.18).length, 2);
+  const nearest = track.reduce((best, p) =>
+    Math.hypot(p.x - footprint.x, p.z - footprint.z) < Math.hypot(best.x - footprint.x, best.z - footprint.z) ? p : best);
+  const dx = footprint.x - nearest.x, dz = footprint.z - nearest.z;
+  const offset = (world.roadHalf + 2) / Math.hypot(dx, dz);
+  const x = nearest.x + dx * offset, z = nearest.z + dz * offset;
+  const hits = (c) => Math.hypot(c.x - x, c.z - z) < c.r + CAR_COLLISION_RADIUS;
+  assert.ok(hits(footprint), 'the old scenery envelope hit this empty patch');
+  assert.ok(!contacts.flatMap(({ circles }) => circles).some(hits), 'the rendered posts and cactus do not reach it');
 });
 
 test('Mirage Mesa updates baked race-camera animation without changing collision geometry', (t) => {
