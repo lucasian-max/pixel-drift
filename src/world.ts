@@ -1123,11 +1123,19 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean,
       const ca2 = Math.cos(0.35), sa2 = Math.sin(0.35);
       const nearRoad = (x: number, z: number, r: number) =>
         track.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r);
-      const shelf = (f: number, w: number, color: string) => {
+      const shelf = (f: number, w: number, color: string, wet = false) => {
         g.strokeStyle = color;
         g.lineWidth = w;
         g.lineCap = 'round';
         g.beginPath();
+        if (waterMask) {
+          waterMask.save();
+          waterMask.globalCompositeOperation = wet ? 'source-over' : 'destination-out';
+          waterMask.strokeStyle = '#fff';
+          waterMask.lineWidth = w;
+          waterMask.lineCap = 'round';
+          waterMask.beginPath();
+        }
         let pen = false;
         for (let s = 0; s <= 96; s++) {
           const t = (s / 96) * Math.PI * 2;
@@ -1138,16 +1146,23 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean,
           if (!nearRoad(wx, wz, ROAD_HALF + 18)) { pen = false; continue; }
           const px = (wx + HALF_G) * PPU, py = (wz + HALF_G) * PPU;
           pen ? g.lineTo(px, py) : g.moveTo(px, py);
+          if (waterMask) {
+            pen ? waterMask.lineTo(px, py) : waterMask.moveTo(px, py);
+          }
           pen = true;
         }
         g.stroke();
+        if (waterMask) {
+          waterMask.stroke();
+          waterMask.restore();
+        }
       };
       // the shelf itself, sand run out from the waterline toward the verge
       shelf(1.04, 5.5 * PPU, map.palette.sand);
       // dry cream at the top of it, where feet and tyres have been
       shelf(1.09, 1.2 * PPU, 'rgba(246,236,206,0.8)');
       // and shallow water lapping over the lip, inside the waterline
-      shelf(0.975, 1.6 * PPU, map.palette.waterLt);
+      shelf(0.975, 1.6 * PPU, map.palette.waterLt, true);
       g.lineCap = 'butt';
     }
   }
