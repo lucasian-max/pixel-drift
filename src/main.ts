@@ -10,7 +10,7 @@ import { LAST_TRAIN_ID } from './lastTrain';
 import { createWormAimRing } from './wormFx';
 import { Music, trackForMap } from './music';
 import { Car } from './car';
-import { RaceFx } from './raceFx';
+import { RaceFx, renderedGroundAt } from './raceFx';
 import { CAR_NAMES } from './carModel';
 import { carStatRows } from './carStats';
 import { CAR_POWERS, powerColour } from './powers';
@@ -403,6 +403,7 @@ async function boot() {
   const aimSurfaces = railPass
     ? ['terrain-surface', 'last-train-bridge-deck'].flatMap(name => world.group.getObjectByName(name) ?? [])
     : [];
+  const aimGroundAt = railPass ? (x: number, z: number) => renderedGroundAt(world, car, x, z) : undefined;
   const aimAt = (cx: number, cy: number) => {
     const r = gameCanvas.getBoundingClientRect();
     if (!r.width || !r.height) return;
@@ -1518,8 +1519,8 @@ async function boot() {
       } else if (car.aiming) {
         /* the wrap is open: the sim freezes while the aim disc tracks the pointer */
         input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyV', 'KeyX', 'KeyR');
-        aimUI.place(car.x, car.z, car.heading);
-        aimUI.marker(aimPoint.x, aimPoint.z);
+        aimUI.place(car.x, car.z, car.heading, aimGroundAt?.(car.x, car.z));
+        aimUI.marker(aimPoint.x, aimPoint.z, aimPoint.y, aimGroundAt);
         aimUI.show(true);
       } else {
         aimUI.show(false);

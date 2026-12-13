@@ -36,6 +36,7 @@ const { buildWorld, MAPS } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
 const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions, sceneryExists } = await import('../src/scenery.ts');
 const { LAST_TRAIN_ID, RAIL_Z, onRailBridge, passTerrainHeight } = await import('../src/lastTrain.ts');
+const { createWormAimRing } = await import('../src/wormFx.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
@@ -250,6 +251,28 @@ test('Last Train Pass climbs to the switchbacks and takes the road over a moving
   }
   race.update(race.start, 0);
   assert.equal(train.position.x, startingX, 'starts another race for the next lap');
+});
+
+test('Tunnel aim uses the hit height and samples the surface at the radius limit', () => {
+  const aim = createWormAimRing(10);
+  const target = aim.group.getObjectByName('wormMarker');
+  const groundAt = (x) => 5 + x / 2;
+  const [bed, , , , route] = aim.group.children;
+  aim.place(0, 0, 0, groundAt(0));
+  assert.equal(bed.position.y, 5.04);
+  aim.marker(6, 0, 8, groundAt);
+  assert.deepEqual(target.position.toArray(), [6, 8.07, 0]);
+  aim.marker(20, 0, 15, groundAt);
+  assert.deepEqual(target.position.toArray(), [10, 10.07, 0]);
+  const matrix = new Matrix4();
+  route.getMatrixAt(7, matrix);
+  const [x, y] = new Vector3().setFromMatrixPosition(matrix).toArray();
+  assert.ok(Math.abs(y - groundAt(x) - 0.13) < 1e-6);
+  aim.place(0, 0, 0);
+  aim.marker(6, 0);
+  assert.equal(bed.position.y, 0.04);
+  assert.equal(target.position.y, 0.07);
+  aim.dispose();
 });
 
 test('ambient scenery drifts without adding colliders', () => {
