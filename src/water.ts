@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 
 type Lake = { x: number; z: number; rx: number; rz: number };
-type MooredBoat = { x: number; z: number; rotation: number };
 
 export const SHORE_ROTATION = 0.35;
 export const SWASH_WIDTH = 1.6;
@@ -11,7 +10,7 @@ export function waterRadii(lake: Pick<Lake, 'rx' | 'rz'>): [number, number] {
 }
 
 export function animateWater(material: THREE.MeshBasicMaterial, mask: HTMLCanvasElement, size: number,
-  lakes: Lake[], coast: boolean, boats: MooredBoat[]) {
+  lakes: Lake[], coast: boolean, boats: readonly THREE.Object3D[]) {
   const texture = new THREE.CanvasTexture(mask);
   texture.magFilter = texture.minFilter = THREE.NearestFilter;
   texture.generateMipmaps = false;
@@ -19,8 +18,18 @@ export function animateWater(material: THREE.MeshBasicMaterial, mask: HTMLCanvas
 
   const phase = { value: 0 };
   const shores = lakes.map(lake => new THREE.Vector4(lake.x, lake.z, ...waterRadii(lake)));
-  const moorings = boats.map(boat => new THREE.Vector4(
-    boat.x, boat.z, Math.sin(boat.rotation), Math.cos(boat.rotation)));
+  const rippleBoats = boats.map(() => new THREE.Vector4());
+  const update = (seconds: number) => {
+    phase.value = (seconds % 6) * Math.PI / 3;
+    for (let i = 0; i < boats.length; i++) {
+      const boat = boats[i];
+      boat.updateWorldMatrix(true, false);
+      const m = boat.matrixWorld.elements;
+      const length = Math.hypot(m[8], m[10]) || 1;
+      rippleBoats[i].set(m[12], m[14], m[8] / length, m[10] / length);
+    }
+  };
+  update(0);
   material.customProgramCacheKey = () => `water:${lakes.length}:${coast}:${boats.length}`;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
@@ -28,14 +37,14 @@ export function animateWater(material: THREE.MeshBasicMaterial, mask: HTMLCanvas
       waterWorldSize: { value: size },
       waterPhase: phase,
       waterShores: { value: shores },
-      ...(moorings.length ? { waterMoorings: { value: moorings } } : {}),
+      ...(rippleBoats.length ? { waterBoats: { value: rippleBoats } } : {}),
     });
     shader.fragmentShader = /* glsl */ `
       uniform sampler2D waterMask;
       uniform float waterWorldSize;
       uniform float waterPhase;
       uniform vec4 waterShores[${lakes.length}];
-      ${moorings.length ? `uniform vec4 waterMoorings[${moorings.length}];` : ''}
+      ${rippleBoats.length ? `uniform vec4 waterBoats[${rippleBoats.length}];` : ''}
 
       float shoreDistance(vec2 p, vec4 lake) {
         vec2 q = p - lake.xy;
@@ -61,10 +70,10 @@ export function animateWater(material: THREE.MeshBasicMaterial, mask: HTMLCanvas
           float strength = mask.r < 0.5 ? 0.47 : ${coast ? '1.0' : '0.67'};
           color = mix(base * (1.0 - 0.23 * trough * strength), vec3(0.29, 0.61, 0.67),
                       strength * (0.10 * max(swell, 0.0) + 0.42 * crest));
-          ${moorings.length ? `
+          ${rippleBoats.length ? `
           float ripples = 0.0;
-          for (int i = 0; i < ${moorings.length}; ++i) {
-            vec4 boat = waterMoorings[i];
+          for (int i = 0; i < ${rippleBoats.length}; ++i) {
+            vec4 boat = waterBoats[i];
             vec2 d = p - boat.xy;
             if (dot(d, d) > 35.0) continue;
             float r = length(vec2(dot(d, vec2(boat.w, -boat.z)), dot(d, boat.zw) * 0.55));
@@ -97,5 +106,5 @@ export function animateWater(material: THREE.MeshBasicMaterial, mask: HTMLCanvas
     `);
   };
 
-  return (seconds: number) => { phase.value = (seconds % 6) * Math.PI / 3; };
+  return update;
 }

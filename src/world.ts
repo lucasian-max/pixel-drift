@@ -2421,7 +2421,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     cum, indexAt, nearestIndex, nearbyRoad, colliders, taken, shadows, addBox,
   }) : undefined;
   const updateWater = waterMask
-    ? animateWater(groundMat, waterMask.canvas, GX, lakes, map.id === 'coast', coastQuirks?.moorings ?? [])
+    ? animateWater(groundMat, waterMask.canvas, GX, lakes, map.id === 'coast', coastQuirks?.rippleBoats ?? [])
     : undefined;
 
   /* Cacti: a desert garden in three species, built from the same flat box and
@@ -3656,8 +3656,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       life?.update(racer);
       if (updateWater || coastQuirks) {
         const now = performance.now() / 1000;
-        updateWater?.(now);
         coastQuirks?.update(now, racer);
+        updateWater?.(now);
       }
       if (racer) updateSakura?.();
       if (skidDirty) {

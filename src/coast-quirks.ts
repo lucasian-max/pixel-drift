@@ -516,7 +516,7 @@ export function buildCoastQuirks(ctx: CoastQuirkContext) {
   statics.name = 'coast-quirks';
   const movers: { obj: THREE.Object3D; motion: Motion; phase: number; base: THREE.Euler; y: number }[] = [];
   const placed: string[] = [], skipped: string[] = [];
-  const moorings: { x: number; z: number; rotation: number }[] = [];
+  const rippleBoats: THREE.Object3D[] = [];
 
   const clearOf = (x: number, z: number, r: number) =>
     !colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + r + 0.15)
@@ -594,25 +594,27 @@ export function buildCoastQuirks(ctx: CoastQuirkContext) {
     }
     if (!spot) { skipped.push(`boat ${boat.kind}`); continue; }
     const holder = new THREE.Object3D();
+    holder.name = 'coast-moored-boat';
     holder.position.set(spot[0], 0, spot[1]);
     holder.rotation.y = boat.rot;
     const mesh = merged(boatParts(boat.kind, boat.hull));
     holder.add(mesh);
     live.add(holder);
     movers.push({ obj: mesh, motion: { kind: 'bob', amp: 0.08, roll: 0.07, speed: 1.2 + rnd() * 0.5 }, phase: rnd() * 6.28, base: mesh.rotation.clone(), y: 0 });
-    moorings.push({ x: holder.position.x, z: holder.position.z, rotation: holder.rotation.y });
+    rippleBoats.push(holder);
     placed.push(`boat ${boat.kind}`);
   }
 
   const landmarks = buildCoastLandmarks(ctx, statics, live);
   placed.push(...landmarks.placed);
   skipped.push(...landmarks.skipped);
+  rippleBoats.push(...landmarks.rippleBoats);
 
   ctx.group.add(statics, live);
   live.userData.coastQuirks = { placed, skipped };
 
   return {
-    placed, skipped, moorings,
+    placed, skipped, rippleBoats,
     update(time: number, racer?: P2) {
       landmarks.update(time, racer);
       for (const m of movers) {

@@ -26,6 +26,7 @@ export function buildCoastLandmarks(ctx: CoastQuirkContext, statics: THREE.Group
   const rnd = seeded(7313);
   const ticks: Tick[] = [];
   const placed: string[] = [], skipped: string[] = [];
+  const rippleBoats: THREE.Object3D[] = [];
   const abs = new THREE.Group();
   abs.name = 'coast-landmarks';
   statics.add(abs);
@@ -259,7 +260,9 @@ export function buildCoastLandmarks(ctx: CoastQuirkContext, statics: THREE.Group
     // a trawler working the basin, wake and gulls behind it
     const pathAt = trawlerPath(basin);
     const trawler = mover(boatParts('trawler', C.red), 0, 0, 0);
+    trawler.name = 'coast-working-trawler';
     trawler.scale.setScalar(1.15);
+    rippleBoats.push(trawler);
     const wakeMat = new THREE.MeshBasicMaterial({ color: 0xeef6f2, transparent: true, opacity: 0.6, toneMapped: false });
     const wake: THREE.Mesh[] = [];
     for (let k2 = 0; k2 < 16; k2++) {
@@ -745,7 +748,7 @@ export function buildCoastLandmarks(ctx: CoastQuirkContext, statics: THREE.Group
 
   let last = -1;
   return {
-    placed, skipped,
+    placed, skipped, rippleBoats,
     update(time: number, racer?: Racer) {
       const dt = last < 0 ? 0 : Math.min(0.1, time - last);
       last = time;

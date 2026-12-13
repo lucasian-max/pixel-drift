@@ -6,26 +6,36 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
-import { MeshBasicMaterial } from 'three';
+import { Group, MeshBasicMaterial, Object3D } from 'three';
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition } from '../src/trackside.ts';
 import { animateWater } from '../src/water.ts';
 
-test('water shader uses carved-out lake radii and actual mooring transforms', () => {
+test('water shader uses carved-out lake radii and follows boats in world space', () => {
   const material = new MeshBasicMaterial();
   const mask = {};
+  const harbour = new Group();
+  harbour.position.set(2, 0, -3);
+  const boat = new Object3D();
+  boat.position.set(72.2, 0, -10.4);
+  boat.rotation.y = Math.PI / 2;
+  harbour.add(boat);
   const update = animateWater(material, mask, 216,
-    [{ x: 92, z: -22, rx: 20, rz: 54 }], true, [{ x: 74.2, z: -13.4, rotation: Math.PI / 2 }]);
+    [{ x: 92, z: -22, rx: 20, rz: 54 }], true, [boat]);
   const shader = { uniforms: {}, fragmentShader: '#include <map_fragment>' };
   material.onBeforeCompile(shader);
 
   assert.equal(shader.uniforms.waterMask.value.image, mask);
   assert.deepEqual(shader.uniforms.waterShores.value[0].toArray(), [92, -22, 18, 52.2]);
-  const [x, z, sin, cos] = shader.uniforms.waterMoorings.value[0].toArray();
+  const [x, z, sin, cos] = shader.uniforms.waterBoats.value[0].toArray();
   assert.deepEqual([x, z, sin], [74.2, -13.4, 1]);
   assert.ok(Math.abs(cos) < 1e-10);
   assert.match(shader.fragmentShader, /waterColor\(diffuseColor\.rgb, vMapUv\)/);
 
+  boat.position.set(75, 0.1, -8);
+  boat.rotation.set(0.07, 0, -0.04);
   update(1.5);
+  const [movedX, movedZ, headingX, headingZ] = shader.uniforms.waterBoats.value[0].toArray();
+  assert.deepEqual([movedX, movedZ, headingX, headingZ], [77, -11, 0, 1]);
   assert.equal(shader.uniforms.waterPhase.value, Math.PI / 2);
   update(7.5);
   assert.equal(shader.uniforms.waterPhase.value, Math.PI / 2);
