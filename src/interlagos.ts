@@ -55,7 +55,9 @@ const houses: Model = (box) => {
     [-6.2, 0.15, 1.23], [-3.6, -0.48, 1.71], [-1.65, 0.55, 1.57], [1.45, -0.25, 1.86], [3.75, 0.45, 1.42], [6.06, -0.08, 1.21],
     [-5.78, -3.05, 2.4], [-3.56, -3.65, 3.02], [-0.86, -2.85, 2.94], [1.39, -3.65, 3.2], [3.88, -2.69, 2.63], [6.07, -3.04, 2.22],
   ];
-  for (const [i, [x, z, floor]] of plots.entries()) {
+  for (const [i, [plotX, plotZ, floor]] of plots.entries()) {
+      const x = plotX * (plotZ < -1 ? 0.92 : 1.28) + (plotZ < -1 ? 1.2 : 0);
+      const z = plotZ + plotX * plotX * 0.048 + (i % 5 === 0 ? 0.85 : 0);
       const w = 1.1 + i * 7 % 6 * 0.15, d = 1.12 + i * 3 % 7 * 0.11;
       const storeys = [1, 2, 1, 3, 1, 2][(i * 5 + Math.floor(i / 6)) % 6];
       const h = 0.70 + storeys * 0.84, yaw = (i * 11 % 13 - 6) * 0.056;
@@ -310,14 +312,12 @@ export const skyline: Model = (box) => {
     const h = 4.5 + i * 59 % 13;
     box(3.7 + i % 4 * 0.38, h, 3.6, [0x696775, 0x7d7380, 0x8a7780, 0x817f83][i % 4], x, h / 2, z);
     box(2.7, 0.65, 2.75, 0x9b8386, x, h + 0.22, z);
-    for (let f = 1.53; f < h - 0.6; f += 1.96)
-      for (const j of [-1, 0, 1]) box(0.45, 0.21, 0.07, j ? 0xc4a393 : 0xa98b88, x + j * 0.91, f, z + 1.81);
     if (i % 4 === 0) box(0.09, 2.1, 0.09, 0xa98b88, x, h + 1.39, z);
   }
 };
 
 export const interlagosSetPieces: { name: string; sample: number; side: number; radius: number; draw: Model; origin?: [number, number, number] }[] = [
-  { name: 'Junção hillside', sample: 760, side: 1, radius: 9.5, draw: houses, origin: [45, 96, -1.36] },
+  { name: 'Junção hillside', sample: 760, side: 1, radius: 9.5, draw: houses, origin: [45, 105, -1.36] },
   { name: 'Senna terrace', sample: 385, side: 1, radius: 4.92, draw: terrace, origin: [87.5, 59, -2.65] },
   { name: 'Senna tribute', sample: 378, side: 1, radius: 3.1, draw: helmet },
   { name: 'Senna photographers', sample: 385, side: 1, radius: 2.1, draw: press },
@@ -335,7 +335,7 @@ export const interlagosCornerDressing = corners.flatMap(([, sample], i) => [
     ...(i > 1 && i !== 4 ? [{ name: 'Corner flaggers', sample: sample - 6, side: i % 2 ? -1 : 1, radius: 2.35, draw: lookout }] : []),
 ]);
 
-export function buildInterlagosModel(name: string, draw: Model, geometry: THREE.BoxGeometry, material: THREE.MeshBasicMaterial) {
+export function buildInterlagosModel(name: string, draw: Model, geometry: THREE.BufferGeometry, material: THREE.MeshBasicMaterial) {
   const boxes: { matrix: THREE.Matrix4; color: number }[] = [];
   const prop = new THREE.Object3D();
   draw((w, h, d, color, x, y, z, tilt = 0, yaw = 0) => {
@@ -353,6 +353,49 @@ export function buildInterlagosModel(name: string, draw: Model, geometry: THREE.
   });
   mesh.name = name;
   return mesh;
+}
+
+export function bakeInterlagosChunks(boxes: { matrix: THREE.Matrix4; color: number }[]) {
+  const chunks = new Map<string, typeof boxes>();
+  for (const box of boxes) {
+    const e = box.matrix.elements;
+    const key = `${Math.floor(e[12] / 23)}:${Math.floor(e[14] / 23)}`;
+    const chunk = chunks.get(key);
+    if (chunk) chunk.push(box); else chunks.set(key, [box]);
+  }
+  const cube = new THREE.BoxGeometry(1, 1, 1);
+  const vertices = cube.attributes.position;
+  const faces = cube.index!;
+  const material = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  const color = new THREE.Color();
+  const point = new THREE.Vector3();
+  const group = new THREE.Group();
+  group.name = 'Interlagos furniture chunks';
+  for (const chunk of chunks.values()) {
+    const positions = [], colors = [], indices = [];
+    for (const { matrix, color: hex } of chunk) {
+      color.setHex(hex);
+      const e = matrix.elements;
+      const groundBox = e[13] <= (Math.abs(e[1]) + Math.abs(e[5]) + Math.abs(e[9])) / 2 + 0.001;
+      for (let i = 0; i < 6; i++) {
+        if (groundBox && i === 3) continue;
+        const base = positions.length / 3;
+        for (let j = 0; j < 4; j++) {
+          point.fromBufferAttribute(vertices, i * 4 + j).applyMatrix4(matrix);
+          positions.push(point.x, point.y, point.z);
+          colors.push(color.r, color.g, color.b);
+        }
+        for (let j = 0; j < 6; j++) indices.push(base + faces.getX(i * 6 + j) - i * 4);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setIndex(indices);
+    group.add(new THREE.Mesh(geometry, material));
+  }
+  cube.dispose();
+  return group;
 }
 
 export const interlagosBoat = boat;

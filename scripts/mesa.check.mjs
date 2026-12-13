@@ -15,6 +15,7 @@ const noop = () => {};
 let paintOrder;
 const paint = new Proxy({
   createRadialGradient: () => ({ addColorStop: noop }),
+  createLinearGradient: () => ({ addColorStop: noop }),
   measureText: () => ({ width: 0 }),
   fill() { paintOrder?.push({ color: this.fillStyle }); },
   stroke() { paintOrder?.push({ color: this.strokeStyle, width: this.lineWidth }); },
@@ -227,7 +228,12 @@ test('Interlagos corner scenery stays beyond runoff and existing collision footp
     ['Infield fan bus', 20], ['Infield fan cars', 45], ['Infield fan club', 95],
     ['Infield supporters', 95], ['Infield fence banners', 25],
   ]) assert.ok(character.getObjectByName(name)?.count >= minimum, name);
-  assert.ok(race.group.getObjectByName('São Paulo skyline').count > 100);
+  assert.ok(race.group.getObjectByName('São Paulo skyline').count >= 31);
+  assert.ok(character.getObjectByName('Junção retaining wall').count >= 12);
+  const chunks = race.group.getObjectByName('Interlagos furniture chunks');
+  assert.ok(chunks.children.length > 1);
+  assert.ok(chunks.children.every(({ geometry }) => geometry.hasAttribute('color')));
+  assert.equal(race.group.getObjectByName('terrain-surface').geometry.parameters.width, 330);
   assert.ok(race.group.getObjectByName('Interlagos flowering groves').children.length > 0);
   const mainStands = race.group.getObjectsByProperty('name', 'Arquibancada crowd');
   assert.equal(mainStands.length, 4);

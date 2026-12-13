@@ -4,7 +4,7 @@ import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef }
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
-import { blossom, brazilFlag, buildInterlagosModel, cornerBoard, cornerRange, corners, interlagosBoat, interlagosCornerDressing, interlagosSetPieces, skyline } from './interlagos';
+import { bakeInterlagosChunks, blossom, brazilFlag, buildInterlagosModel, cornerBoard, cornerRange, corners, interlagosBoat, interlagosCornerDressing, interlagosSetPieces, skyline } from './interlagos';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -478,6 +478,7 @@ export const MAPS: MapDef[] = [
     // survey centreline assembled, smoothed and fitted to 160 control points
     // with the tightest folds opened for the game's road width.
     world: 250,
+    groundPad: 40,
     ctrl: [
       [-118.34, 69.83], [-119.11, 59.96], [-120.72, 50.12], [-121.73, 40.20], [-121.75, 30.24], [-120.50, 20.35], [-118.79, 10.53],
       [-116.71, 0.77], [-114.44, -8.93], [-114.21, -18.88], [-113.78, -28.81], [-110.93, -38.36], [-108.06, -47.91], [-105.30, -57.49],
@@ -525,9 +526,7 @@ export const MAPS: MapDef[] = [
       [47, -15], [49, -6.5], [51.5, 2.3], [54, 11],
       [56.5, 19.5], [59, 28], [61.5, 36.5], [64, 43],
     ],
-    // late afternoon in São Paulo: the sun is low and warm and the haze takes
-    // the edge off the green
-    sky: '#e9a173',
+    sky: '#63754f',
     grandstands: true,
     armco: true,
     flagKerbs: true,
@@ -1323,6 +1322,15 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
     }
   }
 
+  if (map.id === 'interlagos') {
+    const path = (points: number[][], color: string, width: number) =>
+      strokePath(g, points.map(([x, z]) => ({ x: (x + HALF_G) * PPU, z: (z + HALF_G) * PPU })), color, width * PPU, false);
+    path([[33, 90], [35, 96], [39, 101], [42, 108], [37, 114], [31, 117], [23, 121]], '#9e7651', 4.6);
+    path([[35, 96], [43, 95], [48, 98], [50, 106], [47, 115], [40, 117]], '#97694c', 10.2);
+    path([[33, 90], [35, 96], [39, 101], [42, 108], [37, 114], [31, 117], [23, 121]], '#b3a28a', 1.75);
+    path([[38, 100], [44, 98], [47, 101], [47, 110], [43, 115], [37, 114]], '#c2a07c', 1.35);
+  }
+
   /* Gravel: every corner that actually asks something of the car gets a
      painted run-off apron behind it, with the red and white band along its far
      edge. Paint both before the shoulders and asphalt so the full width of
@@ -1480,6 +1488,17 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
     }
   }
   g.restore();
+
+  if (map.id === 'interlagos') {
+    const span = 26 * PPU;
+    for (const [x, z, dx, dz] of [[0, 0, span, 0], [PX, 0, -span, 0], [0, 0, 0, span], [0, PX, 0, -span]]) {
+      const fade = g.createLinearGradient(x, z, x + dx, z + dz);
+      fade.addColorStop(0, map.sky!);
+      fade.addColorStop(1, '#63754f00');
+      g.fillStyle = fade;
+      g.fillRect(Math.min(x, x + dx), Math.min(z, z + dz), Math.abs(dx) || PX, Math.abs(dz) || PX);
+    }
+  }
 
   return cv;
 }
@@ -1677,7 +1696,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   GX = WORLD + 2 * (map.groundPad ?? 4);
   // a wide playfield needs more pixels per unit or the ground goes soft; a
   // padded one keeps the default 2048 px over 180 m so its pixel art holds
-  PX = WORLD > 300 ? 3072 : Math.round((2048 * GX) / 180);
+  PX = WORLD > 300 ? 3072 : Math.round((2048 * (map.id === 'interlagos' ? WORLD + 8 : GX)) / 180);
   HALF_G = GX / 2;
   PPU = PX / GX;
   HALF = WORLD / 2;
@@ -2203,6 +2222,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   const bakeBoxes = (root: THREE.Object3D) => {
     const byColor = new Map<number, THREE.Matrix4[]>();
     const marked: THREE.Object3D[] = [];
+    const chunks: { matrix: THREE.Matrix4; color: number }[] = [];
     root.traverse((o) => {
       const box = o.userData.box as { w: number; h: number; d: number; color: number } | undefined;
       if (!box) return;
@@ -2210,10 +2230,15 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       o.updateWorldMatrix(true, false);
       const s = new THREE.Matrix4().makeScale(box.w, box.h, box.d);
       const m = new THREE.Matrix4().multiplyMatrices(o.matrixWorld, s);
+      if (map.id === 'interlagos') {
+        chunks.push({ matrix: m, color: box.color });
+        return;
+      }
       const list = byColor.get(box.color);
       if (list) list.push(m); else byColor.set(box.color, [m]);
     });
     for (const o of marked) o.removeFromParent();
+    if (chunks.length) root.add(bakeInterlagosChunks(chunks));
     for (const [color, mats] of byColor) {
       const mesh = new THREE.InstancedMesh(UNIT_BOX, basic(color), mats.length);
       mats.forEach((m, i) => mesh.setMatrixAt(i, m));
@@ -3206,13 +3231,13 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   group.add(instancedStack(palmTex, defs.palm, palms, tint));
   const gardenRocks = character ? rocks.filter(({ x, z }, i) => i % 4 !== 0
     && nearbyRoad(x, z, ROAD_HALF + 23) && !nearbyRoad(x, z, ROAD_HALF + 6.4)) : [];
-  group.add(instancedStack(rockTex, defs.rock, rocks.filter((rock) => !gardenRocks.includes(rock)), tint));
+  if (!character) group.add(instancedStack(rockTex, defs.rock, rocks, tint));
   if (character && characterGeometry && characterMaterial && gardenRocks.length) {
     const garden = new THREE.Group();
     garden.name = 'Interlagos flowering groves';
     const beds = new Map<string, Placement[]>();
-    for (const rock of gardenRocks) {
-      const key = `${Math.floor(rock.x / 19)}:${Math.floor(rock.z / 19)}`;
+    for (const rock of rocks) {
+      const key = `${Math.floor(rock.x / 23)}:${Math.floor(rock.z / 23)}`;
       const bed = beds.get(key) ?? [];
       bed.push(rock);
       beds.set(key, bed);
@@ -3220,8 +3245,15 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     let tree = 0;
     for (const bed of beds.values()) {
       garden.add(buildInterlagosModel('Ipê and jacaranda', (put) => {
-        for (const { x, z } of bed)
-          blossom((w, h, d, color, dx, y, dz, tilt) => put(w, h, d, color, x + dx, y, z + dz, tilt), tree++ % 3, 0.8);
+        for (const rock of bed) {
+          const { x, z, scale } = rock;
+          if (gardenRocks.includes(rock) && tree++ % 3 === 0) {
+            blossom((w, h, d, color, dx, y, dz, tilt) => put(w, h, d, color, x + dx, y, z + dz, tilt), Math.floor(tree / 3) % 3, 0.8);
+          } else {
+            put(0.93 * scale, 0.43 * scale, 0.76 * scale, 0x8c806b, x, 0.18 * scale, z, 0, rock.rot);
+            put(0.67 * scale, 0.22 * scale, 0.64 * scale, 0xaa9a7e, x + 0.05, 0.42 * scale, z, 0.15, rock.rot);
+          }
+        }
       }, characterGeometry, characterMaterial));
     }
     group.add(garden);
@@ -3660,6 +3692,46 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       }
     }
     interlagosSetPieces.forEach(place);
+    const retaining = buildInterlagosModel('Junção retaining wall', (box) => {
+      const wall = [[35, 96], [38, 100], [40, 104], [39, 109], [35, 114], [31, 117], [27, 119]];
+      for (let i = 1; i < wall.length; i++) {
+        const [ax, az] = wall[i - 1], [bx, bz] = wall[i];
+        const length = Math.hypot(bx - ax, bz - az);
+        const yaw = Math.atan2(az - bz, bx - ax);
+        for (let j = 0; j < Math.ceil(length / 1.25); j++) {
+          const step = length / Math.ceil(length / 1.25);
+          const t = (j + 0.5) * step / length;
+          const x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+          if (!fitting(x, z, step / 2 + 0.17)) continue;
+          box(step, 0.73, 0.36, j % 2 ? 0xb08669 : 0xa77b60, x, 0.365, z, 0, yaw);
+          box(step, 0.11, 0.45, 0xe1bd99, x, 0.785, z, 0, yaw);
+          if (j === 0) {
+            box(0.15, 2.9, 0.15, 0x655843, x, 1.45, z);
+            box(0.68, 0.1, 0.1, 0x655843, x, 2.78, z);
+          }
+        }
+      }
+      const stepside = [[37.5, 95.5, -1.08], [38.5, 99, -1.22], [41.7, 103.7, -0.88],
+        [41.3, 108.4, -0.67], [37, 114.6, -0.42], [33.7, 118.1, -0.22], [27.5, 121.4, 0.15]];
+      for (const [i, [x, z, yaw]] of stepside.entries()) {
+        if (!fitting(x, z, 1.55)) continue;
+        sites.push({ x, z, r: 1.55 });
+        const h = 1.3 + (i % 3) * 0.39;
+        const plaster = [0xe4a073, 0x88b3a9, 0xc092ae, 0xe6c078][i % 4];
+        box(2.02, 0.54, 1.63, 0xb89573, x, 0.27, z, 0, yaw);
+        box(1.75, h, 1.4, plaster, x, 0.54 + h / 2, z, 0, yaw);
+        box(1.97, 0.27, 1.57, 0xa84832, x, 0.65 + h, z, 0, yaw);
+        const faceX = x + Math.sin(yaw) * 0.71, faceZ = z + Math.cos(yaw) * 0.71;
+        box(0.46, 0.82, 0.12, 0x415a55, faceX, 1.01, faceZ, 0, yaw);
+        box(0.82, 0.24, 0.12, 0xffd4a8, faceX, 0.32 + h, faceZ, 0, yaw);
+        for (let j = 0; j < 3; j++) {
+          const d = 0.89 + j * 0.19;
+          box(0.69, 0.44 - j * 0.13, 0.21, 0xc4a47f,
+            x + Math.sin(yaw) * d, 0.22 - j * 0.065, z + Math.cos(yaw) * d, 0, yaw);
+        }
+      }
+    }, characterGeometry, characterMaterial);
+    character.add(retaining);
     for (const [variant, [label, sample, color]] of corners.entries()) {
       const hero = label === 'S do Senna';
       const home = track[sample];
