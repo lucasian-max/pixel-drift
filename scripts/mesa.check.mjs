@@ -261,6 +261,23 @@ test('Breaker Yard stops every car nose before it clips the bow support', async 
   }
 });
 
+test('Breaker Yard ignores the elevated spare wheel when reversing into the bow support', async () => {
+  const race = await buildWorld(new Scene(), 'breaker');
+  const car = new Car();
+  car.variant = 2;
+  await car.init(race);
+  car.place(57, -30, 0);
+  car.vz = 8;
+  let impacts = 0;
+  car.onImpact = () => impacts++;
+  for (let tick = 0; tick < 100 && !impacts; tick++) {
+    car.update(1 / 120, { steer: 0, throttle: 0, handbrake: false }, race);
+  }
+  assert.equal(impacts, 1);
+  const bumperGap = -25.375 - (car.z + 2.32);
+  assert.ok(bumperGap < 0.1, `bow impact with a ${bumperGap.toFixed(3)} m rear bumper gap`);
+});
+
 test('Breaker Yard allows every car to cut across the bow runoff', async () => {
   const race = await buildWorld(new Scene(), 'breaker');
   for (const variant of [0, 1, 2]) for (const angle of [-100, -90, 90, 100]) {

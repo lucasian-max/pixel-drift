@@ -6,6 +6,7 @@ type XYZ = [number, number, number];
 type XZ = [number, number];
 
 const carFootprints = new WeakMap<THREE.Object3D, XZ[]>();
+const bowFootTop = 0.365;
 function carFootprint(model: THREE.Object3D) {
   const cached = carFootprints.get(model);
   if (cached) return cached;
@@ -14,14 +15,18 @@ function carFootprint(model: THREE.Object3D) {
   const local = new THREE.Matrix4(), vertex = new THREE.Vector3();
   const points: XZ[] = [];
   model.traverse((part) => {
-    if (!(part instanceof THREE.Mesh)) return;
+    if (!(part instanceof THREE.Mesh) || part.userData.isOutline) return;
     const vertices = part.geometry.getAttribute('position');
     if (!vertices) return;
     local.multiplyMatrices(inverse, part.matrixWorld);
+    const start = points.length;
+    let minY = Infinity;
     for (let i = 0; i < vertices.count; i++) {
       vertex.fromBufferAttribute(vertices, i).applyMatrix4(local);
+      minY = Math.min(minY, vertex.y);
       points.push([-vertex.x, -vertex.z]);
     }
+    if (minY > bowFootTop) points.length = start;
   });
   const halfHull = (sorted: XZ[]) => {
     const edge: XZ[] = [];
