@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { Rooms, ROOM_TTL_MS } from './rooms.mjs';
 
 const DATA = JSON.parse(fs.readFileSync(new URL('./track-data.json', import.meta.url)));
@@ -177,6 +178,77 @@ test('three driven laps finish once in race order; reset rematches every racer',
     assert.equal(c.lap, 0); assert.equal(c.bestLapMs, 0); assert.equal(c.lastStateAt, null);
   }
   assert.equal(s.ws.frames.at(-1).t, 'start');
+});
+
+test('the finish display compares accepted room laps and marks a faster unfinished racer', async (t) => {
+  globalThis.location = { hostname: 'localhost' };
+  t.after(() => { delete globalThis.location; });
+  const sourceDir = new URL('../src/', import.meta.url).href;
+  const accountUrl = new URL('../src/account.ts', import.meta.url).href;
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier.startsWith('.') && !/\.[cm]?[jt]s$/.test(specifier)) {
+        return next(`${specifier}.ts`, context);
+      }
+      return next(specifier, context);
+    },
+    load(url, context, next) {
+      const loaded = next(url, context);
+      if (!url.startsWith(sourceDir) || !url.endsWith('.ts')) return loaded;
+      const source = String(loaded.source);
+      const javascript = stripTypeScriptTypes(url === accountUrl
+        ? source.replaceAll('import.meta.env', '({ MODE: "test" })') : source, {
+        mode: 'transform',
+      });
+      return { ...loaded, format: 'module', source: javascript };
+    },
+  });
+  t.after(() => hooks.deregister());
+  const { Net } = await import('../src/net.ts');
+  const { PixelUI } = await import('../src/pixelui.ts');
+
+  const s = setup();
+  const other = s.rooms.join(new Socket(), s.room, { username: 'quick' });
+  const net = new Net();
+  const toasts = [];
+  net.onLapAccepted = (lap) => toasts.push(lap);
+  start(s);
+  lap({ ...s, c: other }, 28800);
+  lap(s, 32700);
+  s.rooms.message(s.room, s.c, { t: 'lap', ms: 31000 }); // invalid between crossings
+  lap(s, 32700);
+  lap(s, 35850);
+  for (const frame of s.ws.frames) net.handle(frame);
+
+  assert.deepEqual(toasts, [
+    { ms: 32700, pb: true, delta: null },
+    { ms: 32700, pb: false, delta: 0 },
+    { ms: 35850, pb: false, delta: 3150 },
+  ]);
+  assert.equal(net.finished, true);
+  const labels = [];
+  const ui = Object.assign(Object.create(PixelUI.prototype), {
+    w: 320, h: 180,
+    ctx: {
+      fillRect() {},
+      measureText: (label) => ({ width: label.length * 5 }),
+      fillText: (label) => labels.push(label),
+    },
+  });
+  ui.drawRoomResults({ results: net.finalStandings, lapsToFinish: net.lapsToFinish, winner: net.winner.name });
+  assert.ok(labels.includes('1  ACE  0:32.70'));
+  assert.ok(labels.includes('2  QUICK  0:28.80  DNF 1/3'));
+
+  const pastFinish = s.ws.frames.length;
+  s.rooms.message(s.room, s.c, { t: 'reset' });
+  s.advance(3600);
+  lap(s, 36000);
+  lap(s, 34000);
+  for (const frame of s.ws.frames.slice(pastFinish)) net.handle(frame);
+  assert.deepEqual(toasts.slice(3), [
+    { ms: 36000, pb: true, delta: null },
+    { ms: 34000, pb: true, delta: -2000 },
+  ]);
 });
 
 test('parked progress spoof, short clock, off-road and teleport laps are rejected', () => {

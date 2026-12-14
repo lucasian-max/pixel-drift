@@ -13,11 +13,16 @@ registerHooks({
 // Keep the real scene, collision generation and physics; stub only texture I/O.
 const noop = () => {};
 let paintOrder;
+let path;
 const paint = new Proxy({
   createRadialGradient: () => ({ addColorStop: noop }),
+  createLinearGradient: () => ({ addColorStop: noop }),
   measureText: () => ({ width: 0 }),
-  fill() { paintOrder?.push({ color: this.fillStyle }); },
-  stroke() { paintOrder?.push({ color: this.strokeStyle, width: this.lineWidth }); },
+  fill() { paintOrder?.push({ color: this.fillStyle, points: path }); },
+  beginPath() { if (paintOrder) path = []; },
+  moveTo(x, y) { if (paintOrder) path.push([x, y]); },
+  lineTo(x, y) { if (paintOrder) path.push([x, y]); },
+  stroke() { paintOrder?.push({ color: this.strokeStyle, width: this.lineWidth, points: path }); },
 }, {
   get: (target, key) => target[key] ?? noop,
 });
@@ -32,10 +37,11 @@ globalThis.document = {
 };
 globalThis.requestAnimationFrame = queueMicrotask;
 
-const { buildWorld, MAPS } = await import('../src/world.ts');
+const { buildWorld, MAPS, trackLayouts } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
 const { nextLapProgress } = await import('../src/lapProgress.ts');
 const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions } = await import('../src/scenery.ts');
+const { chaseMarkerSites, cornerRange, corners } = await import('../src/interlagos.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
@@ -99,6 +105,86 @@ test('Mirage Mesa sandstone sprites and their collisions clear the runoff', () =
   }
 });
 
+test('Mirage Mesa keeps each hand-placed landmark present and beyond the runoff', () => {
+  const details = world.group.getObjectByName('mesa-handplaced');
+  const sites = details.children.filter((child) => child.userData.footprint);
+  assert.deepEqual(sites.map(({ name }) => name), [
+    'last-gas', 'dry-windmill', 'old-claim', 'cracked-clay',
+    'telegraph-pole', 'telegraph-pole', 'telegraph-pole',
+    'welcome-board', 'no-water', 'speed-sign', 'cattle-skull',
+    'arch-scrub', 'saguaro-undergrowth', 'hairpin-cacti', 'pickup-shell', 'dust-devil',
+  ]);
+  assert.equal(details.getObjectsByProperty('isMesh', true).filter((mesh) => !mesh.isInstancedMesh).length, 6);
+  for (const sign of ['LAST GAS', 'MIRAGE MESA', 'NO WATER', 'SPEED 25']) {
+    assert.ok(details.getObjectByName(sign)?.isMesh, sign);
+  }
+  assert.equal(details.getObjectByName('vulture')?.parent.name, 'telegraph-pole');
+  for (const site of sites) {
+    const { name, userData: { footprint: { x, z, r }, contacts = [] } } = site;
+    const solid = name !== 'cracked-clay' && name !== 'dust-devil';
+    const clearance = fromTrack(x, z) - r - (solid ? CAR_COLLISION_RADIUS : 0);
+    assert.ok(clearance >= world.roadHalf + 1.5, name);
+    assert.equal(contacts.length > 0, solid, name);
+    assert.ok(!world.colliders.some((c) => c.x === x && c.z === z && c.r === r), name);
+    for (const { x: localX, z: localZ, w, d, circles } of contacts) {
+      for (const c of circles) {
+        assert.ok(world.colliders.includes(c), name);
+        const local = site.worldToLocal(new Vector3(c.x, 0, c.z));
+        assert.ok(Math.abs(local.x - localX) + c.r <= w / 2 + 1e-8, name);
+        assert.ok(Math.abs(local.z - localZ) + c.r <= d / 2 + 1e-8, name);
+        assert.ok(fromTrack(c.x, c.z) - c.r - CAR_COLLISION_RADIUS >= world.roadHalf + 1.5, name);
+      }
+    }
+  }
+});
+
+test('Mirage Mesa welcome board collides on its two posts, not empty runoff-facing ground', () => {
+  const board = world.group.getObjectByName('welcome-board');
+  const { footprint, contacts } = board.userData;
+  assert.equal(contacts.filter(({ w, d }) => w === 0.18 && d === 0.18).length, 2);
+  const nearest = track.reduce((best, p) =>
+    Math.hypot(p.x - footprint.x, p.z - footprint.z) < Math.hypot(best.x - footprint.x, best.z - footprint.z) ? p : best);
+  const dx = footprint.x - nearest.x, dz = footprint.z - nearest.z;
+  const offset = (world.roadHalf + 2) / Math.hypot(dx, dz);
+  const x = nearest.x + dx * offset, z = nearest.z + dz * offset;
+  const hits = (c) => Math.hypot(c.x - x, c.z - z) < c.r + CAR_COLLISION_RADIUS;
+  assert.ok(hits(footprint), 'the old scenery envelope hit this empty patch');
+  assert.ok(!contacts.flatMap(({ circles }) => circles).some(hits), 'the rendered posts and cactus do not reach it');
+});
+
+test('Mirage Mesa updates baked race-camera animation without changing collision geometry', (t) => {
+  const details = world.group.getObjectByName('mesa-handplaced');
+  const rotor = details.getObjectByName('windmill-rotor');
+  const dust = details.getObjectByName('dust-funnel');
+  const tumbleweeds = details.getObjectsByProperty('name', 'rolling-tumbleweed');
+  assert.equal(tumbleweeds.length, 2);
+  assert.ok(rotor.children.every((mesh) => mesh.isInstancedMesh) && rotor.children.length > 0);
+  const measured = () => [rotor.rotation.z, dust.rotation.y, ...tumbleweeds.map((weed) => weed.parent.position.z)];
+  const hits = structuredClone(world.colliders);
+  const clock = t.mock.method(performance, 'now', () => 0);
+  world.update(world.start);
+  const before = measured();
+  clock.mock.mockImplementation(() => 500);
+  world.update(world.start);
+  measured().forEach((value, i) => assert.notEqual(value, before[i]));
+  assert.deepEqual(world.colliders, hits);
+});
+
+test('Mirage Mesa paints dark tyre wear and skid scuffs on the hairpin runoff', async () => {
+  const operations = [];
+  paintOrder = operations;
+  try {
+    await buildWorld(new Scene(), 'mesa');
+  } finally {
+    paintOrder = undefined;
+  }
+  const asphalt = operations.findIndex(({ color }) => color === map.palette.asphalt);
+  assert.ok(asphalt > 0);
+  for (const [color, count] of [['#754832', 8], ['#593b2f', 4], ['#6c4835', 4]]) {
+    assert.equal(operations.slice(asphalt + 1).filter((op) => op.color === color && op.width > 0).length, count);
+  }
+});
+
 test('Mirage Mesa fades the arch roof on approach and exit, not the supports', () => {
   const arch = world.group.getObjectByName('rockArch');
   const roof = arch.getObjectByName('rockArchRoof');
@@ -150,8 +236,9 @@ test('Mirage Mesa completes an on-road lap with production car physics and no im
 test('Interlagos paints gravel aprons and outer kerbs beneath the full road', async () => {
   const operations = [];
   paintOrder = operations;
+  let race;
   try {
-    await buildWorld(new Scene(), 'interlagos');
+    race = await buildWorld(new Scene(), 'interlagos');
   } finally {
     paintOrder = undefined;
   }
@@ -159,6 +246,15 @@ test('Interlagos paints gravel aprons and outer kerbs beneath the full road', as
   const shoulder = operations.findIndex(({ color }) => color === palette.shoulder);
   const asphalt = operations.findIndex(({ color }) => color === palette.asphalt);
   assert.ok(asphalt > shoulder && shoulder > 0);
+  const terrain = race.group.getObjectByName('terrain-surface');
+  const { width } = terrain.material.map.image;
+  const span = terrain.geometry.parameters.width;
+  for (const color of ['#9e7651', '#97694c', '#b3a28a', '#c2a07c']) {
+    const { points } = operations.slice(0, shoulder).find((op) => op.color === color);
+    assert.ok(points.length >= 2 && points.every(([x, z]) =>
+      x / width * span - span / 2 >= 23 && x / width * span - span / 2 <= 51
+      && z / width * span - span / 2 >= 89 && z / width * span - span / 2 <= 122), color);
+  }
   const outerKerbWidth = operations.find(({ color }) => color === '#efe9d8')?.width;
   assert.ok(outerKerbWidth > 0);
   const runoff = ({ color, width }) => color === '#b9ae8e' || color === '#efe9d8'
@@ -335,6 +431,90 @@ test('Midnight Spiral lap progress starts fresh after each counted Tunnel lap', 
     progress = nextLapProgress(progress, true);
   }
   assert.equal(progress, 0);
+});
+
+test('Interlagos corner scenery stays beyond runoff and existing collision footprints', async () => {
+  const operations = [];
+  paintOrder = operations;
+  let race;
+  try {
+    race = await buildWorld(new Scene(), 'interlagos');
+  } finally {
+    paintOrder = undefined;
+  }
+  const character = race.group.getObjectByName('interlagos-character');
+  assert.equal(trackLayouts().interlagos, '7a9611ecedc2a9fa');
+  assert.deepEqual(character.children.filter((model) => model.getObjectByName('Painted corner sign'))
+    .map(({ name }) => name), corners.map(([label]) => label));
+  for (const [variant, [label]] of corners.entries()) {
+    const { x, z } = character.getObjectByName(label).position;
+    const distance = (p) => Math.hypot(p.x - x, p.z - z);
+    const closest = race.track.reduce((best, p, i) => distance(p) < distance(race.track[best]) ? i : best, 0);
+    const [lo, hi] = cornerRange(variant);
+    assert.ok(closest >= lo && closest <= hi, `${label}: sample ${closest} outside ${lo}–${hi}`);
+  }
+  assert.equal(character.children.filter(({ name }) => name === 'Represa fishing boat').length, 3);
+  for (const [name, minimum] of [
+    ['Junção hillside', 510], ['Senna photographers', 30],
+    ['Senna tribute', 10], ['Lago marshal post', 15], ['Infield food stalls', 75],
+    ['Infield fan bus', 20], ['Infield fan cars', 45], ['Infield fan club', 95],
+    ['Infield supporters', 95], ['Infield fence banners', 25],
+  ]) assert.ok(character.getObjectByName(name)?.count >= minimum, name);
+  const streetHouses = character.getObjectsByProperty('name', 'Junção street house');
+  assert.ok(streetHouses.length >= 12);
+  const terraces = character.getObjectsByProperty('name', 'Senna terrace');
+  assert.ok(terraces.length >= 3);
+  assert.ok(terraces.every(({ count }) => count >= 180));
+  assert.equal(chaseMarkerSites.length, corners.length);
+  for (const [x, z, style] of chaseMarkerSites.flat())
+    assert.ok(character.getObjectsByProperty('name', style === 0 ? 'Senna terrace' : 'Interlagos chase marker')
+      .some(({ position }) => position.x === x && position.z === z), `chase marker at ${x}, ${z}`);
+  assert.ok(race.group.getObjectByName('São Paulo skyline').count >= 31);
+  assert.ok(character.getObjectByName('Junção retaining wall').count >= 12);
+  const chunks = race.group.getObjectByName('Interlagos furniture chunks');
+  assert.ok(chunks.children.length > 1);
+  assert.ok(chunks.children.every(({ geometry }) => geometry.hasAttribute('color')));
+  assert.equal(race.group.getObjectByName('terrain-surface').geometry.parameters.width, 330);
+  assert.ok(race.group.getObjectByName('Interlagos flowering groves').children.length > 0);
+  const mainStands = race.group.getObjectsByProperty('name', 'Arquibancada crowd');
+  assert.equal(mainStands.length, 4);
+  assert.ok(mainStands.every(({ count }) => count >= 300));
+  const matrix = new Matrix4();
+  const size = new Vector3();
+  const center = new Vector3();
+  const vertical = new Vector3();
+  const terrain = race.group.getObjectByName('terrain-surface');
+  const { width } = terrain.material.map.image;
+  const span = terrain.geometry.parameters.width;
+  const aprons = operations.filter(({ color }) => color === '#b9ae8e').map(({ points }) =>
+    points.map(([x, z]) => [(x / width - 0.5) * span, (z / width - 0.5) * span]));
+  assert.ok(aprons.length > 0);
+  race.group.updateMatrixWorld(true);
+  for (const model of character.children) {
+    const frontage = ['Junção street house', 'Senna terrace', 'Interlagos chase marker'].includes(model.name);
+    for (let i = 0; i < model.count; i++) {
+      model.getMatrixAt(i, matrix);
+      matrix.premultiply(model.matrixWorld);
+      center.setFromMatrixPosition(matrix);
+      size.setFromMatrixScale(matrix);
+      vertical.setFromMatrixColumn(matrix, 1);
+      const radius = Math.hypot(Math.hypot(matrix.elements[0], matrix.elements[2]) + Math.hypot(vertical.x, vertical.z), size.z) / 2;
+      assert.ok(race.track.every((p) =>
+        Math.hypot(p.x - center.x, p.z - center.z) > race.roadHalf + (frontage ? 2 : 5.5) + radius), model.name);
+      if (frontage) for (const apron of aprons) {
+        let crossings = 0;
+        for (const [j, [x, z]] of apron.entries()) {
+          const [bx, bz] = apron[(j + 1) % apron.length];
+          const dx = bx - x, dz = bz - z;
+          const t = Math.max(0, Math.min(1, ((center.x - x) * dx + (center.z - z) * dz) / (dx * dx + dz * dz || 1)));
+          assert.ok(Math.hypot(center.x - x - t * dx, center.z - z - t * dz) > radius + 0.39, model.name);
+          if ((z > center.z) !== (bz > center.z) && x + (center.z - z) * dx / dz > center.x) crossings++;
+        }
+        assert.equal(crossings % 2, 0, model.name);
+      }
+      assert.ok(race.colliders.every((p) => Math.hypot(p.x - center.x, p.z - center.z) > p.r + radius), model.name);
+    }
+  }
 });
 
 test('ambient scenery drifts without adding colliders', () => {
