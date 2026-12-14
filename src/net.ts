@@ -104,6 +104,7 @@ export class Net {
   racing = false;
   roomError = '';
   onFinish?: () => void;
+  onLapAccepted?: (lap: { ms: number; pb: boolean; delta: number | null }) => void;
   onRematch?: () => void;
   onStart?: (ms: number) => void;
   /** the room moved to another circuit: rebuild on it */
@@ -326,6 +327,15 @@ export class Net {
       const ms = Number(msg.ms);
       if (id === this.id) this.myLap = Number(msg.lap) || this.myLap;
       if (msg.valid !== false) {
+        if (id === this.id && msg.valid === true && Number.isFinite(ms)) {
+          const previousBest = this.myBest;
+          this.myBest = Number(msg.bestLap) || ms;
+          this.onLapAccepted?.({
+            ms,
+            pb: previousBest === 0 || ms < previousBest,
+            delta: previousBest > 0 ? ms - previousBest : null,
+          });
+        }
         if (peer && Number.isFinite(ms)) {
           peer.laps.push(ms);
           const best = Number(msg.bestLap) || ms;
