@@ -50,7 +50,7 @@ cool idea that I wanted to pursue.
 
 
 
-## FIVE CIRCUITS
+## CIRCUITS
 
 | | |
 | --- | --- |
@@ -58,8 +58,8 @@ cool idea that I wanted to pursue.
 | ![coast](docs/coast.png) | ![ice](docs/alpine.png) |
 | **Sakura Circuit** - a Japanese-themed figure-eight with sakura trees, torii and an overpass | **Mirage Mesa** - a curvy and technical desert themed map |
 | ![sakura](docs/sakura.png) | ![mesa](docs/mesa.png) |
-| **Interlagos** - a São Paulo style circuit| |
-| ![interlagos](docs/interlagos.png) | |
+| **Interlagos** - a São Paulo style circuit | **Midnight Spiral** - climb colour-coded parking decks and drift onto the roof above the city |
+| ![interlagos](docs/interlagos.png) | ![Midnight Spiral rooftop](docs/screenshots/midnight-spiral/04-rooftop.png) |
 
 
 ## PROBLEMS I HAD TO FIX
@@ -106,7 +106,7 @@ The game runs without the API however you just can't save lap times, see the boa
 | Look around | Q / E or drag |
 | Lock / free the chase camera | T |
 | Zoom | mouse wheel |
-| Pick car / circuit on the title | Up/Down, Left/Right, or 1-5 |
+| Pick car / circuit on the title | Up/Down, Left/Right, or 1-6 |
 | Swap car at the start line | C |
 | Full leaderboard | L |
 | Back to the title | M |

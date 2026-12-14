@@ -6,6 +6,7 @@ import { layoutId } from './layout-id.mjs';
 import { alpineSign, createLiftChairs, drawFisher, drawRescueSled, drawSkiRack } from './frostbite';
 import { drawFrostbiteSectors, paintFrostbiteSectors } from './frostbite-sectors';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
+import { buildMidnightSpiral, midnightCtrl } from './midnightSpiral';
 import { bakeInterlagosChunks, blossom, brazilFlag, buildInterlagosModel, chaseMarker, chaseMarkerRadius, chaseMarkerSites, cornerBoard, cornerRange, corners, interlagosBoat, interlagosCornerDressing, interlagosSetPieces, juncaoHouse, skyline, terrace } from './interlagos';
 import { createSakuraCanopy, dressSakuraCircuit } from './sakura-scenery';
 import { dressMesa } from './mesaScenery';
@@ -24,7 +25,7 @@ let HALF_G = GX / 2;
 let PPU = PX / GX;
 let HALF = WORLD / 2;
 
-export interface Collider { x: number; z: number; r: number }
+export interface Collider { x: number; z: number; r: number; solidDuringPower?: boolean }
 
 export interface World {
   group: THREE.Group;
@@ -69,6 +70,7 @@ export interface Dressing {
 export interface MapDef {
   id: string;
   name: string;
+  label?: string;
   ctrl: [number, number][];
   roadHalf: number;
   smooth?: boolean;
@@ -558,6 +560,16 @@ export const MAPS: MapDef[] = [
       ],
     },
   },
+  {
+    id: 'midnight-spiral', name: 'Midnight Spiral', label: 'MIDNIGHT', roadHalf: 5.4,
+    world: 306, startNear: midnightCtrl[0], ctrl: midnightCtrl,
+    palette: {
+      grass: '#111827', tones: ['#111827', '#151d31', '#171f30', '#192335', '#1b263d'],
+      bladeA: '#182134', bladeB: '#202740', sand: '#373f51', water: '#1a253a',
+      waterLt: '#2d344b', shoulder: '#596174', asphalt: '#414954',
+      grainA: '#424b55', grainB: '#444c56', line: '#b9a9a4', kerbA: '#a391ff', kerbB: '#6659a3',
+    },
+  },
 ];
 
 // Fill long polygon edges with points so roadAt/minimap see the whole straight.
@@ -575,12 +587,12 @@ function densify(pts: P2[], maxStep = 0.55): P2[] {
   return out;
 }
 
-function sampleTrack(ctrl: [number, number][], smooth = true): P2[] {
+function sampleTrack(ctrl: [number, number][], smooth = true, divisions = 900): P2[] {
   if (smooth) {
     const curve = new THREE.CatmullRomCurve3(
       ctrl.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'catmullrom', 0.5,
     );
-    return curve.getPoints(900).map((p) => ({ x: p.x, z: p.z }));
+    return curve.getPoints(divisions).map((p) => ({ x: p.x, z: p.z }));
   }
   // Polygon with filleted corners: keeps the hard layout while giving the
   // kerb offset a radius to work with.
@@ -661,10 +673,14 @@ function trackStart(track: P2[], si: number) {
 
 export function trackLayouts(): Record<string, string> {
   return Object.fromEntries(MAPS.map((map) => {
-    const track = sampleTrack(map.ctrl, map.smooth !== false);
+    const track = sampleMapTrack(map);
     const start = trackStart(track, startIndex(track, map));
     return [map.id, layoutId(map.roadHalf, start, track.map(({ x, z }) => [x, z]))];
   }));
+}
+
+function sampleMapTrack(map: MapDef) {
+  return sampleTrack(map.ctrl, map.smooth !== false, map.id === 'midnight-spiral' ? 1800 : 900);
 }
 
 function offsetPath(pts: P2[], dist: number): P2[] {
@@ -1745,6 +1761,11 @@ function arrowTexture(dir: number): THREE.Texture {
 
 export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<World> {
   const map = MAPS.find((m) => m.id === mapId) ?? MAPS[0];
+  WORLD = map.world ?? 172;
+  const track = sampleMapTrack(map);
+  if (map.id === 'midnight-spiral') {
+    return buildMidnightSpiral(scene, track, trackStart(track, startIndex(track, map)), map.roadHalf, WORLD / 2);
+  }
   const rockSprite = map.id === 'mesa' ? 'rock-mesa' : map.snow ? 'rock-snow' : 'rock';
   const markerSprite = map.id === 'coast' ? 'harbor-post' : map.id === 'sakura' ? 'toro'
     : map.snow ? 'slalom-pole' : 'lamp';
@@ -1763,7 +1784,6 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       : null,
   ]);
   ROAD_HALF = map.roadHalf ?? 4.4;
-  WORLD = map.world ?? 172;
   GX = WORLD + 2 * (map.groundPad ?? 4);
   // a wide playfield needs more pixels per unit or the ground goes soft; a
   // padded one keeps the default 2048 px over 180 m so its pixel art holds
@@ -1773,8 +1793,6 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   HALF = WORLD / 2;
   const group = new THREE.Group();
   scene.add(group);
-
-  const track = sampleTrack(map.ctrl, map.smooth !== false);
 
   // Fig-eight overpass: one branch climbs a short bridge, the other passes
   // underneath; which branch rises is picked by x-tangent, not heading.

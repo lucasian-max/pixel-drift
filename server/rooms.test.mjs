@@ -54,7 +54,7 @@ test('roster owns unique ids and slots; full closes 4005 and a departure frees i
 
 test('every circuit the game ships opens a room; a name off the list does not', () => {
   const rooms = new Rooms(() => 100000);
-  const codes = ['MAPA', 'MAPB', 'MAPC', 'MAPD', 'MAPE'];
+  const codes = ['MAPA', 'MAPB', 'MAPC', 'MAPD', 'MAPE', 'MAPG'];
   Object.keys(DATA).forEach((id, i) => {
     const room = rooms.get(codes[i], id);
     assert.equal(room.map, id);
@@ -347,6 +347,44 @@ test('wormhole-sized placement is allowed once; repeated placements dirty the la
   s.advance(50);
   s.rooms.message(s.room, s.c, { ...state, e: 'blink' });
   assert.equal(s.c.dirty, true);
+});
+
+test('Midnight Spiral tracks a roof-to-descent Tunnel without awarding skipped progress', () => {
+  const id = 'midnight-spiral';
+  const s = setup(id);
+  start(s);
+  const points = DATA[id].points;
+  const pose = (i, e) => {
+    const [x, z] = points[i];
+    s.advance(50);
+    s.rooms.message(s.room, s.c, { t: 'state', x, z, h: 0, sp: 25, e });
+  };
+  for (let i = 0; i <= 692; i++) pose(i);
+  const before = s.c.progress;
+  pose(942, 'blink');
+  assert.equal(s.c.index, 942);
+  assert.equal(s.c.progress, before);
+  assert.equal(s.c.dirty, false);
+  for (let i = 943; i < points.length; i++) pose(i);
+  s.rooms.message(s.room, s.c, { t: 'lap', ms: 77500 });
+  assert.equal(s.ws.frames.at(-1).valid, true);
+});
+
+test('Midnight Spiral debits progress when Tunnel returns to an earlier branch', () => {
+  const s = setup('midnight-spiral');
+  start(s);
+  const points = DATA['midnight-spiral'].points;
+  const sendPose = ([x, z], e) => {
+    s.advance(50);
+    s.rooms.message(s.room, s.c, { t: 'state', x, z, h: 0, sp: 20, e });
+  };
+  sendPose(points[942]);
+  const before = s.c.progress;
+  sendPose(points[692], 'blink');
+  assert.equal(s.c.index, 692);
+  assert.equal(s.c.dirty, false);
+  assert.ok(Math.abs(s.c.progress - (before - 250 / (points.length - 1))) < 1e-9,
+    'returning to an earlier branch must debit the intervening progress');
 });
 
 test('sustained corridor departure is rejected without needing a teleport', () => {

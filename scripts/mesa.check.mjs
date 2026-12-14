@@ -39,6 +39,7 @@ globalThis.requestAnimationFrame = queueMicrotask;
 
 const { buildWorld, MAPS, trackLayouts } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
+const { nextLapProgress } = await import('../src/lapProgress.ts');
 const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions } = await import('../src/scenery.ts');
 const { chaseMarkerSites, cornerRange, corners } = await import('../src/interlagos.ts');
 const world = await buildWorld(new Scene(), 'mesa');
@@ -263,8 +264,8 @@ test('Interlagos paints gravel aprons and outer kerbs beneath the full road', as
   assert.ok(operations.findLastIndex(runoff) < shoulder);
 });
 
-test('scenery is bounded and its solid footprints clear the racing line on all five tracks', async () => {
-  for (const { id } of MAPS) {
+test('biome scenery is bounded and its solid footprints clear the racing line', async () => {
+  for (const id of Object.keys(sceneryDimensions)) {
     const race = await buildWorld(new Scene(), id);
     const sakuraDistricts = race.group.getObjectByName('sakura-districts');
     if (id === 'sakura') {
@@ -351,6 +352,85 @@ test('scenery is bounded and its solid footprints clear the racing line on all f
     race.update();
     assert.equal(life.visible, false, id);
   }
+});
+
+test('Midnight Spiral climbs four marked decks, returns to street level and can be lapped', async () => {
+  const race = await buildWorld(new Scene(), 'midnight-spiral');
+  const { track } = race;
+  const n = track.length - 1;
+  const height = (x, z) => race.groundAt(x, z, 0);
+  const decks = [0, 6.4, 12.8, 21];
+  for (let f = 0; f < decks.length; f++) {
+    const level = track.filter(({ x, z }) => Math.abs(height(x, z) - decks[f]) < 0.001);
+    assert.ok(level.length >= 60, `level ${f + 1} has a flat deck`);
+  }
+  assert.equal(height(race.start.x, race.start.z), 0);
+  assert.equal(height(track[n - 2].x, track[n - 2].z), 0);
+  const stripe = race.group.getObjectByName('wayfinding-line').geometry.getAttribute('color');
+  assert.equal(new Set(Array.from({ length: stripe.count / 6 }, (_, i) =>
+    [stripe.getX(i * 6), stripe.getY(i * 6), stripe.getZ(i * 6)].join(','))).size, decks.length);
+
+  const car = await new Car().init(race);
+  let i = 0, progress = 0, impacts = 0, highest = 0;
+  car.onImpact = () => impacts++;
+  for (let tick = 0; tick < 120 * 160 && progress < n; tick++) {
+    let ahead = 1;
+    while (Math.hypot(track[(i + ahead) % n].x - car.x, track[(i + ahead) % n].z - car.z) < 5) ahead++;
+    const target = track[(i + ahead) % n];
+    const error = Math.atan2(car.x - target.x, car.z - target.z) - car.heading;
+    car.update(1 / 120, {
+      steer: Math.max(-1, Math.min(1, Math.atan2(Math.sin(error), Math.cos(error)) * 2.4)),
+      throttle: Math.max(-1, Math.min(1, (15 - car.speed) * 0.35)),
+      handbrake: false,
+    }, race);
+    highest = Math.max(highest, car.groundY);
+    assert.ok(car.onRoad, `left concrete at (${car.x.toFixed(2)}, ${car.z.toFixed(2)})`);
+    let next = i, d = Infinity;
+    for (let k = -8; k <= 8; k++) {
+      const j = (i + k + n) % n;
+      const gap = (track[j].x - car.x) ** 2 + (track[j].z - car.z) ** 2;
+      if (gap < d) { d = gap; next = j; }
+    }
+    progress += ((next - i + n + n / 2) % n) - n / 2;
+    i = next;
+  }
+  assert.ok(progress >= n, 'failed to complete a lap');
+  assert.ok(Math.abs(highest - 21) < 1e-6);
+  assert.equal(car.groundY, 0);
+  assert.equal(impacts, 0);
+});
+
+test('Midnight Spiral barriers stop a Tunnel exit with outward momentum', async () => {
+  const race = await buildWorld(new Scene(), 'midnight-spiral');
+  const car = await new Car().init(race);
+  car.setVariant(2);
+  const p = race.track[660], next = race.track[661];
+  const length = Math.hypot(next.x - p.x, next.z - p.z);
+  const nx = (next.z - p.z) / length, nz = (p.x - next.x) / length;
+  car.place(p.x, p.z, Math.atan2(-nx, -nz), race.groundAt(p.x, p.z, 0));
+  car.vx = nx * 24;
+  car.vz = nz * 24;
+  assert.ok(car.activatePower(race));
+  const x = p.x + nx * 3.25, z = p.z + nz * 3.25;
+  assert.ok(race.roadAt(x, z));
+  assert.ok(car.confirmAim(race, x, z));
+  for (let i = 0; i < 50; i++) {
+    car.update(1 / 120, { steer: 0, throttle: 1, handbrake: false }, race);
+    assert.ok((car.x - p.x) * nx + (car.z - p.z) * nz < 6.2,
+      `Tunnel crossed the deck barrier at step ${i + 1}`);
+  }
+});
+
+test('Midnight Spiral lap progress starts fresh after each counted Tunnel lap', async () => {
+  const { track } = await buildWorld(new Scene(), 'midnight-spiral');
+  const driven = 1 - (942 - 692) / track.length;
+  let progress = 0;
+  for (let lap = 1; lap <= 2; lap++) {
+    progress += driven;
+    assert.ok(progress > 0.85, `lap ${lap} reached the finish after driving ${progress} circuits`);
+    progress = nextLapProgress(progress, true);
+  }
+  assert.equal(progress, 0);
 });
 
 test('Interlagos corner scenery stays beyond runoff and existing collision footprints', async () => {

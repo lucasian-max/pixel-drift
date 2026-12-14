@@ -34,6 +34,7 @@ const MAP_ACCENTS: Record<string, string> = {
   sakura: '#d4547e',      // Sakura Circuit: petal pink, the blossom tint given weight
   mesa: '#d0803a',        // Mirage Mesa: baked dust between the terracotta kerbs and the sand sky
   interlagos: '#2f9e55',  // Interlagos: the flag green its kerbs and boards fly
+  'midnight-spiral': '#a391ff',
 };
 const mapAccent = (id: string | undefined) => (id && MAP_ACCENTS[id]) || ACCENT;
 export { mapAccent };
@@ -1897,7 +1898,8 @@ export class PixelUI {
       this.miniOutline(maps[i].id, x + 6, y + 5, cardW - 12, cardH - (portrait ? 28 : 19),
         mapAccent(maps[i].id), on ? 2 : 1);
       const labelSize = portrait ? 12 : 8;
-      this.text(this.fit((maps[i].id || maps[i].name).toUpperCase(), cardW - 8, labelSize, 700),
+      const label = MAPS.find((m) => m.id === maps[i].id)?.label ?? (maps[i].id || maps[i].name).toUpperCase();
+      this.text(this.fit(label, cardW - 8, labelSize, 700),
         x + cardW / 2, y + cardH - (portrait ? 21 : 14), {
           size: labelSize, weight: 700, align: 'center',
         });
@@ -2304,7 +2306,7 @@ export class PixelUI {
     const KEYS: [string, string][] = [
       ['DRIVE', 'W A S D'], ['DRIFT', 'SPACE'], ['POWER', 'SHIFT / F'], ['RESET', 'R'],
       ['PAUSE', 'P / ESC'], ['MUTE', 'N'], ['LOOK', 'Q / E'], ['CAMERA', 'T'],
-      ['BOARDS', 'L'], ['SWAP CAR', 'C'], ['CIRCUITS', '1-5'], ['MENU', 'M'],
+      ['BOARDS', 'L'], ['SWAP CAR', 'C'], ['CIRCUITS', '1-' + MAPS.length], ['MENU', 'M'],
     ];
     const w = 244, h = this.settingsKeys ? 30 + KEYS.length * 14 + 30 : 204 + rows.length * 20;
     const x = Math.round((this.w - w) / 2), y = Math.round((this.h - h) / 2);
