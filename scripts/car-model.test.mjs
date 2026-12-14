@@ -60,3 +60,49 @@ for (const [variant, name] of CAR_NAMES.entries()) {
     });
   });
 }
+
+test('original wedge, rally coupe, and long-roof raid silhouettes retain their signature equipment', () => {
+  const [pearl, rally, dune] = CAR_NAMES.map((_, i) => buildCarModel(i));
+  const roofHeight = car => {
+    car.updateMatrixWorld(true);
+    return new THREE.Box3().setFromObject(car.getObjectByName('cabin')).max.y;
+  };
+  assert.ok(roofHeight(pearl) < 1.05, 'Pearl must stay a low wedge');
+  assert.ok(roofHeight(rally) > roofHeight(pearl) + .25, 'rally coupe must read taller than the wedge');
+  const cabinLength = car => new THREE.Box3().setFromObject(car.getObjectByName('cabin')).getSize(new THREE.Vector3()).z;
+  assert.ok(cabinLength(dune) > cabinLength(rally) + .5, 'raid wagon must retain its long greenhouse');
+  assert.ok(rally.getObjectByName('roof-scoop'));
+  assert.ok(rally.getObjectByName('wing'));
+  assert.ok(dune.getObjectByName('spare-wheel'));
+  const basket = dune.getObjectByName('roof-basket');
+  assert.ok(basket);
+  assert.equal(basket.children.filter(c => c.name === 'recovery-board').length, 2);
+  for (const car of [pearl, rally, dune]) {
+    for (const brake of car.userData.brakes) {
+      assert.ok(brake.material.emissive, 'brake lights must retain the runtime emissive material');
+      assert.ok(brake.position.z < -2, 'brake lights belong on the tail');
+    }
+  }
+});
+
+test('Pearl front fenders cover the tyres from above without headlight-like holes', () => {
+  const car = buildCarModel(0);
+  car.updateMatrixWorld(true);
+  for (const side of [-1, 1]) {
+    for (const z of [1.25, 1.45, 1.65]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(side * .84, 3, z), new THREE.Vector3(0, -1, 0));
+      const hits = ray.intersectObject(car.getObjectByName('body'), false);
+      assert.ok(hits.length, `open fender on side ${side}, z=${z}`);
+      const crown = .33 + Math.sqrt(.365 ** 2 - (z - 1.45) ** 2);
+      assert.ok(hits[0].point.y > crown, 'fender should cover the wheel pocket crown');
+    }
+  }
+  // CPU raycasts cannot see WebGL polygon offset. Keep the confirmed render fix:
+  // pushing the recessed tubs forward in depth produced paired dark hood patches.
+  const tubs = [];
+  car.traverse(mesh => {
+    if (mesh.isMesh && !Array.isArray(mesh.material) && mesh.material.color.getHex() === 0x10171c) tubs.push(mesh);
+  });
+  assert.equal(tubs.length, 8, 'each wheel pocket has a back sheet and surrounding walls');
+  for (const tub of tubs) assert.equal(tub.material.polygonOffset, false);
+});

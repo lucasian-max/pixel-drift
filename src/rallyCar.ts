@@ -116,7 +116,9 @@ export function buildRallyCar(): THREE.Group {
   outline(box(1.20, 0.030, 1.12, M.white, 0, 1.300, -0.40), 1.012); // roof panel
   shell.deckStrip(CABIN, -0.14, 0.14, -0.22, -0.86, M.dRed, 0.025); // roof racing stripe, visible from chase view
   // Body-colour roof scoop with a black outline and side vents, as on the sheet.
-  outline(box(0.36, 0.075, 0.30, M.white, 0, 1.335, 0.01), 1.04);
+  const scoop = outline(box(0.36, 0.075, 0.30, M.white, 0, 1.335, 0.01), 1.04);
+  scoop.name = 'roof-scoop';
+  box(0.27, 0.035, 0.018, M.ink, 0, 1.34, 0.17); // recessed intake mouth
   for (const side of [1, -1] as const) {
     box(0.012, 0.032, 0.18, M.ink, side * 0.185, 1.338, 0.02); // vent slot
   }
@@ -192,8 +194,8 @@ export function buildRallyCar(): THREE.Group {
   box(0.10, 0.06, 0.05, M.red, -0.62, 0.235, 2.255); // tow hook
 
   for (const side of [1, -1] as const) {
-    shell.cylZ(0.086, 0.035, 14, M.lamp, side * 0.36, 0.615, 2.222);   // main lamp
-    shell.torusZ(0.094, 0.012, 14, M.ink, side * 0.36, 0.615, 2.242); // lamp ring
+    shell.cylZ(0.110, 0.050, 14, M.lamp, side * 0.36, 0.615, 2.222);   // main lamp
+    shell.torusZ(0.120, 0.014, 14, M.ink, side * 0.36, 0.615, 2.242); // lamp ring
     for (const x of [0.50, 0.17]) {
       shell.cylZ(0.052, 0.030, 10, M.lamp, side * x, 0.500, 2.224);   // pod lamp
       shell.torusZ(0.059, 0.009, 10, M.ink, side * x, 0.500, 2.242);   // pod rim
@@ -214,9 +216,11 @@ export function buildRallyCar(): THREE.Group {
 
   for (const side of [1, -1] as const) {
     beam(new THREE.Vector3(side * 0.42, 0.840, -2.020), new THREE.Vector3(side * 0.42, 1.200, -2.120), 0.050, M.ink);
-    outline(box(0.045, 0.15, 0.28, M.ink, side * 0.800, 1.225, -2.140), 1.05);
+    outline(box(0.045, 0.15, 0.30, M.ink, side * 0.800, 1.225, -2.140), 1.05);
+    box(0.012, 0.065, 0.16, M.yellow, side * 0.830, 1.235, -2.14); // small competition endplate inset
   }
-  outline(box(1.60, 0.040, 0.26, M.ink, 0, 1.225, -2.140), 1.02);
+  const wing = outline(box(1.60, 0.040, 0.30, M.ink, 0, 1.225, -2.140), 1.02);
+  wing.name = 'wing';
   box(1.60, 0.030, 0.030, M.ink, 0, 1.230, -2.275); // Gurney flap
 
   shell.cylZ(0.048, 0.14, 10, M.ink, 0.55, 0.215, -2.35); // exhaust

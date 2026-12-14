@@ -14,8 +14,8 @@ const P = (z: number, yb: number, yl: number, hw: number, ys: number, tw: number
 // Body stations, nose → tail. Low pointed nose, raised front fenders, flat mid, short deck.
 const BODY: Section[] = [
   P(2.30, 0.20, 0.26, 0.66, 0.32, 0.50, 0.34),
-  P(1.95, 0.17, 0.24, 0.86, 0.50, 0.66, 0.48),
-  P(1.45, 0.15, 0.22, 0.95, 0.72, 0.70, 0.63),
+  P(1.95, 0.17, 0.24, 0.86, 0.58, 0.66, 0.54),
+  P(1.45, 0.15, 0.22, 0.95, 0.78, 0.70, 0.75),
   P(0.95, 0.15, 0.22, 0.97, 0.68, 0.78, 0.65),
   P(0.50, 0.15, 0.22, 0.98, 0.64, 0.80, 0.66),
   P(-0.90, 0.15, 0.22, 0.98, 0.66, 0.80, 0.70),
@@ -85,7 +85,6 @@ export function buildCarModel(variant = 0): THREE.Group {
     well: shell.lam(0x0c0d10),
     tyre: shell.lam(0x141414),
     gold: shell.lam(0xc49a2c),
-    amber: shell.lam(0xf0a030, { emissive: 0x402000 }),
     teal: shell.decal(pal.a),
     magenta: shell.decal(pal.b),
   };
@@ -97,8 +96,11 @@ export function buildCarModel(variant = 0): THREE.Group {
   car.add(outline(body, 1.014));
 
   // Real, recessed wheel pockets: the cream fender no longer covers the tyre face.
+  // These are recessed surfaces, not decals. Negative polygon offset makes the
+  // tub walls bleed through the bonnet in the low-resolution 50-degree race view.
+  const wheelWell = shell.lam(0x10171c, { side: THREE.DoubleSide });
   for (const s of [1, -1] as const) for (const z of [FRONT_Z, REAR_Z]) {
-    shell.archWell(BODY, z, s, { r: 0.365, cy: WHEEL.radius, y0: 0.14 }, shell.decal(0x10171c));
+    shell.archWell(BODY, z, s, { r: 0.365, cy: WHEEL.radius, y0: 0.14 }, wheelWell);
     shell.flare(z, s, { ro: 0.405, ri: 0.365, cy: WHEEL.radius, y0: 0.16, depth: 0.035, x: at(z).hw - 0.006 }, M.cream);
   }
 
@@ -111,7 +113,6 @@ export function buildCarModel(variant = 0): THREE.Group {
     beam(new THREE.Vector3(s * 0.73, 0.655, 0.64), new THREE.Vector3(s * 0.59, 0.935, -0.25), 0.05, M.cream); // A-pillar
     beam(new THREE.Vector3(s * 0.59, 0.935, -0.25), new THREE.Vector3(s * 0.59, 0.935, -0.95), 0.04, M.cream); // roof rail
     beam(new THREE.Vector3(s * 0.59, 0.935, -0.95), new THREE.Vector3(s * 0.66, 0.74, -1.35), 0.05, M.cream); // C-pillar
-    shell.windowPost(CABIN, -0.60, s, 0.035, M.dark); // window division
     box(0.10, 0.045, 0.12, M.dark, s * 0.88, 0.69, 0.43);
     box(0.14, 0.085, 0.20, M.cream, s * 0.99, 0.72, 0.43); // aero mirror
   }
@@ -139,16 +140,13 @@ export function buildCarModel(variant = 0): THREE.Group {
     box(0.026, 0.028, 0.16, M.dark, s * 0.992, 0.60, -0.36); // door handle
     box(0.018, 0.30, 0.018, M.dark, s * 0.988, 0.48, 0.43); // shut line
     box(0.075, 0.055, 1.94, M.dark, s * 0.96, 0.20, -0.04); // sculpted rocker
-    box(0.02, 0.04, 0.12, M.amber, s * (at(1.75).hw + 0.005), 0.36, 1.75); // side marker
   }
 
+  // Raised front crowns close the wheel-pocket openings without changing the wedge silhouette.
   // ---------- Nose ----------
   box(1.3, 0.05, 0.16, M.dark, 0, 0.16, 2.26);   // black splitter lip
   box(0.7, 0.04, 0.05, M.dark, 0, 0.24, 2.29);  // slim intake slot
-  for (const s of [1, -1]) {
-    const l = box(0.18, 0.03, 0.08, M.amber, s * 0.4, 0.43, 2.1);
-    l.rotation.x = 0.38;
-  }
+  // The Pearl stays headlight-free; its identity is the clean wedge and twin stripes.
 
   // ---------- Tail: black bar, red lights, diffuser ----------
   box(1.72, 0.15, 0.04, M.dark, 0, 0.52, -2.31);
@@ -170,6 +168,11 @@ export function buildCarModel(variant = 0): THREE.Group {
   const blade = box(1.98, 0.045, 0.4, M.dark, 0, 0.93, -2.15);
   blade.name = 'wing';
   outline(blade, 1.03);
+  box(1.78, 0.012, 0.035, M.teal, 0, 0.96, -2.31); // fine trailing-edge accent, not a new wing colour
+  for (const s of [1, -1]) {
+    // Three inset gills stay below the glass and reinforce the original quarter intake.
+    for (let i = 0; i < 3; i++) box(0.018, 0.018, 0.18, M.cream, s * 1.006, 0.48 + i * 0.05, -0.86);
+  }
 
   // ---------- Wheels ----------
   return shell.finish({

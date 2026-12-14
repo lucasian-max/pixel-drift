@@ -103,7 +103,7 @@ export function buildDesertCar(): THREE.Group {
   // The eyebrow is centred on the wheel, so it has to break the shoulder line by a
   // finger's width: that blister is the raid stance, where the rally car stays flush.
   const WELL = { r: 0.385, cy: 0.350, y0: 0.100 };
-  const ARCH = { ro: 0.415, ri: 0.385, cy: 0.350, y0: 0.100, depth: 0.075, x: 0.940 };
+  const ARCH = { ro: 0.435, ri: 0.385, cy: 0.350, y0: 0.100, depth: 0.075, x: 0.940 };
   for (const side of [1, -1] as const) {
     shell.archWell(BODY, FRONT_Z, side, WELL, M.dInk);
     shell.archWell(BODY, REAR_Z, side, WELL, M.dInk);
@@ -135,6 +135,7 @@ export function buildDesertCar(): THREE.Group {
   }
 
   // ---------- Expedition rack: a low basket with two slotted recovery boards ----------
+  const rackStart = shell.car.children.length;
   // Everything sits inside the flat roof, with four feet instead of unsupported
   // overhangs. The raised rim and orange boards read separately from the glass.
   for (const side of [1, -1] as const) {
@@ -142,7 +143,7 @@ export function buildDesertCar(): THREE.Group {
       box(0.10, 0.050, 0.14, M.ink, side * 0.43, 1.340, z); // rubber mounting foot
     }
     box(0.050, 0.095, 1.46, M.rack, side * 0.48, 1.412, -0.835); // raised side wall
-    box(0.052, 0.012, 1.46, M.rackEdge, side * 0.48, 1.459, -0.835); // metal top edge
+    box(0.052, 0.025, 1.46, M.rackEdge, side * 0.48, 1.465, -0.835); // metal top edge
   }
   for (const z of [-0.13, -1.54]) {
     box(0.96, 0.065, 0.050, M.rack, 0, 1.398, z); // front and rear lip
@@ -177,6 +178,7 @@ export function buildDesertCar(): THREE.Group {
   boardGeometry.rotateX(-Math.PI / 2);
   for (const side of [1, -1] as const) {
     const recoveryBoard = new THREE.Mesh(boardGeometry, M.orange);
+    recoveryBoard.name = 'recovery-board';
     recoveryBoard.position.set(side * 0.225, 1.390, -0.835);
     shell.car.add(recoveryBoard);
     for (const edge of [-1, 1]) {
@@ -187,6 +189,11 @@ export function buildDesertCar(): THREE.Group {
     box(0.79, 0.020, 0.045, M.ink, 0, 1.439, z); // transverse tie-down, clear of the slots
     box(0.075, 0.024, 0.065, M.rackEdge, 0, 1.453, z); // central metal buckle
   }
+
+  const basket = new THREE.Group();
+  basket.name = 'roof-basket';
+  for (const piece of shell.car.children.slice(rackStart)) basket.attach(piece);
+  shell.car.add(basket);
 
   // ---------- Snorkel: raid intake up the outside of the A-pillar ----------
   beam(new THREE.Vector3(0.90, 0.80, 0.74), new THREE.Vector3(0.86, 1.33, 0.18), 0.055, M.ink);
@@ -262,12 +269,17 @@ export function buildDesertCar(): THREE.Group {
   // Spare wheel bolted to the tailgate: the equipment a raid car is recognised by, and
   // the reason its tail is taller than the other two.
   const spare = shell.wheel(WHEEL, { tyre: M.tyre, ink: M.ink, face: M.gold, band: M.band });
+  spare.name = 'spare-wheel';
   spare.rotation.y = Math.PI / 2;
   spare.position.set(0, 0.90, -2.32);
   shell.car.add(spare);
   box(0.09, 0.34, 0.07, M.ink, 0, 0.98, -2.22); // spare mount
 
   shell.cylZ(0.05, 0.14, 10, M.ink, 0.54, 0.22, -2.32); // exhaust
+  // A compact recovery jack mounts vertically beside the spare, not a new body silhouette.
+  box(0.055, 0.46, 0.055, M.orange, -0.66, 0.83, -2.30);
+  box(0.15, 0.045, 0.10, M.ink, -0.66, 0.60, -2.30);
+  for (let i = 0; i < 4; i++) box(0.065, 0.025, 0.012, M.rackEdge, -0.66, 0.70 + i * 0.08, -2.335);
 
   // ---------- Wheels: gold rims, chunky tread, white sidewall band ----------
   return shell.finish({
