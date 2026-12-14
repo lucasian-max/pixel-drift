@@ -104,6 +104,86 @@ test('Mirage Mesa sandstone sprites and their collisions clear the runoff', () =
   }
 });
 
+test('Mirage Mesa keeps each hand-placed landmark present and beyond the runoff', () => {
+  const details = world.group.getObjectByName('mesa-handplaced');
+  const sites = details.children.filter((child) => child.userData.footprint);
+  assert.deepEqual(sites.map(({ name }) => name), [
+    'last-gas', 'dry-windmill', 'old-claim', 'cracked-clay',
+    'telegraph-pole', 'telegraph-pole', 'telegraph-pole',
+    'welcome-board', 'no-water', 'speed-sign', 'cattle-skull',
+    'arch-scrub', 'saguaro-undergrowth', 'hairpin-cacti', 'pickup-shell', 'dust-devil',
+  ]);
+  assert.equal(details.getObjectsByProperty('isMesh', true).filter((mesh) => !mesh.isInstancedMesh).length, 6);
+  for (const sign of ['LAST GAS', 'MIRAGE MESA', 'NO WATER', 'SPEED 25']) {
+    assert.ok(details.getObjectByName(sign)?.isMesh, sign);
+  }
+  assert.equal(details.getObjectByName('vulture')?.parent.name, 'telegraph-pole');
+  for (const site of sites) {
+    const { name, userData: { footprint: { x, z, r }, contacts = [] } } = site;
+    const solid = name !== 'cracked-clay' && name !== 'dust-devil';
+    const clearance = fromTrack(x, z) - r - (solid ? CAR_COLLISION_RADIUS : 0);
+    assert.ok(clearance >= world.roadHalf + 1.5, name);
+    assert.equal(contacts.length > 0, solid, name);
+    assert.ok(!world.colliders.some((c) => c.x === x && c.z === z && c.r === r), name);
+    for (const { x: localX, z: localZ, w, d, circles } of contacts) {
+      for (const c of circles) {
+        assert.ok(world.colliders.includes(c), name);
+        const local = site.worldToLocal(new Vector3(c.x, 0, c.z));
+        assert.ok(Math.abs(local.x - localX) + c.r <= w / 2 + 1e-8, name);
+        assert.ok(Math.abs(local.z - localZ) + c.r <= d / 2 + 1e-8, name);
+        assert.ok(fromTrack(c.x, c.z) - c.r - CAR_COLLISION_RADIUS >= world.roadHalf + 1.5, name);
+      }
+    }
+  }
+});
+
+test('Mirage Mesa welcome board collides on its two posts, not empty runoff-facing ground', () => {
+  const board = world.group.getObjectByName('welcome-board');
+  const { footprint, contacts } = board.userData;
+  assert.equal(contacts.filter(({ w, d }) => w === 0.18 && d === 0.18).length, 2);
+  const nearest = track.reduce((best, p) =>
+    Math.hypot(p.x - footprint.x, p.z - footprint.z) < Math.hypot(best.x - footprint.x, best.z - footprint.z) ? p : best);
+  const dx = footprint.x - nearest.x, dz = footprint.z - nearest.z;
+  const offset = (world.roadHalf + 2) / Math.hypot(dx, dz);
+  const x = nearest.x + dx * offset, z = nearest.z + dz * offset;
+  const hits = (c) => Math.hypot(c.x - x, c.z - z) < c.r + CAR_COLLISION_RADIUS;
+  assert.ok(hits(footprint), 'the old scenery envelope hit this empty patch');
+  assert.ok(!contacts.flatMap(({ circles }) => circles).some(hits), 'the rendered posts and cactus do not reach it');
+});
+
+test('Mirage Mesa updates baked race-camera animation without changing collision geometry', (t) => {
+  const details = world.group.getObjectByName('mesa-handplaced');
+  const rotor = details.getObjectByName('windmill-rotor');
+  const dust = details.getObjectByName('dust-funnel');
+  const tumbleweeds = details.getObjectsByProperty('name', 'rolling-tumbleweed');
+  assert.equal(tumbleweeds.length, 2);
+  assert.ok(rotor.children.every((mesh) => mesh.isInstancedMesh) && rotor.children.length > 0);
+  const measured = () => [rotor.rotation.z, dust.rotation.y, ...tumbleweeds.map((weed) => weed.parent.position.z)];
+  const hits = structuredClone(world.colliders);
+  const clock = t.mock.method(performance, 'now', () => 0);
+  world.update(world.start);
+  const before = measured();
+  clock.mock.mockImplementation(() => 500);
+  world.update(world.start);
+  measured().forEach((value, i) => assert.notEqual(value, before[i]));
+  assert.deepEqual(world.colliders, hits);
+});
+
+test('Mirage Mesa paints dark tyre wear and skid scuffs on the hairpin runoff', async () => {
+  const operations = [];
+  paintOrder = operations;
+  try {
+    await buildWorld(new Scene(), 'mesa');
+  } finally {
+    paintOrder = undefined;
+  }
+  const asphalt = operations.findIndex(({ color }) => color === map.palette.asphalt);
+  assert.ok(asphalt > 0);
+  for (const [color, count] of [['#754832', 8], ['#593b2f', 4], ['#6c4835', 4]]) {
+    assert.equal(operations.slice(asphalt + 1).filter((op) => op.color === color && op.width > 0).length, count);
+  }
+});
+
 test('Mirage Mesa fades the arch roof on approach and exit, not the supports', () => {
   const arch = world.group.getObjectByName('rockArch');
   const roof = arch.getObjectByName('rockArchRoof');

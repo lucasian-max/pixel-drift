@@ -8,6 +8,7 @@ import { drawFrostbiteSectors, paintFrostbiteSectors } from './frostbite-sectors
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
 import { bakeInterlagosChunks, blossom, brazilFlag, buildInterlagosModel, chaseMarker, chaseMarkerRadius, chaseMarkerSites, cornerBoard, cornerRange, corners, interlagosBoat, interlagosCornerDressing, interlagosSetPieces, juncaoHouse, skyline, terrace } from './interlagos';
 import { createSakuraCanopy, dressSakuraCircuit } from './sakura-scenery';
+import { dressMesa } from './mesaScenery';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -445,7 +446,7 @@ export const MAPS: MapDef[] = [
     mesas: [
       { x: -63.8, z: -17, r: 4.8, h: 5.7, rot: 0.3 },  // west carousel
       { x: 35, z: 0, r: 3.8, h: 4.8, rot: -0.4 },     // east hairpin pocket
-      { x: -19, z: 0, r: 1.45, h: 5.4, rot: 0.2 },   // middle hairpin spires
+      { x: -19, z: 0, r: 1.45, h: 9.1, rot: 0.2 },   // middle hairpin spires
       { x: -15.1, z: 1, r: 1.15, h: 4.3, rot: -0.5 },
       { x: -16.4, z: -2.2, r: 0.85, h: 3.4, rot: 0.7 },
     ],
@@ -1490,6 +1491,24 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean,
       strokePath(g, run, map.palette.kerbA, 0.7 * PPU, closed);
       dotted(g, run, map.palette.kerbB, 0.7 * PPU, 1.5 * PPU, 1.5 * PPU, closed);
     });
+  }
+
+  if (map.id === 'mesa') {
+    for (const [x, z] of [[35, -23], [-28, 4], [34, 15], [-50, -22]]) {
+      const center = track.reduce((best, p, i) =>
+        Math.hypot(p.x - x, p.z - z) < Math.hypot(track[best].x - x, track[best].z - z) ? i : best, 0);
+      const side = Math.sign(curvature(track, center));
+      const scuff = (from: number, length: number, offset: number, sweep: number) =>
+        Array.from({ length }, (_, j) => {
+          const i = (center + from + j + track.length) % track.length;
+          const bow = Math.sin(j * Math.PI / (length - 1));
+          return edgeAt(track, i, side * (ROAD_HALF + offset + bow * sweep));
+        });
+      strokePath(g, scuff(-13, 36, 0.74, 0.18), '#754832', 0.27 * PPU, false);
+      strokePath(g, scuff(-9, 34, 1.17, 0.15), '#754832', 0.23 * PPU, false);
+      dotted(g, scuff(-9, 28, 0.74, 0.18), '#593b2f', 0.16 * PPU, 0.27 * PPU, 0.17 * PPU, false);
+      strokePath(g, scuff(-21, 14, 1.05, 0.17), '#6c4835', 0.24 * PPU, false);
+    }
   }
 
   /* Flag kerbs: the corners the gravel belongs to also swap the plain white
@@ -2697,8 +2716,21 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         const f = 1 - i * 0.11;
         const wx = (i % 2 ? 1.08 : 0.92) * f;
         const wz = (i % 2 ? 0.88 : 1.04) * f;
-        addBox(g, m.r * 2 * wx, band, m.r * 1.55 * wz, strata[i % strata.length],
-          (i % 2 ? -0.05 : 0.06) * m.r, band * (i + 0.5), (i % 2 ? 0.05 : -0.06) * m.r);
+        const x = (i % 2 ? -0.05 : 0.06) * m.r;
+        const z = (i % 2 ? 0.05 : -0.06) * m.r;
+        const w = m.r * 2 * wx, d = m.r * 1.55 * wz;
+        const seam = (i % 2 ? 0.48 : 0.37) * band;
+        const layers = map.id === 'mesa' ? [
+          [seam - band * 0.16, strata[i]],
+          [band * 0.16, 0xe5ab75],
+          [band * 0.10, 0x833f34],
+          [band - seam - band * 0.10, strata[i]],
+        ] : [[band, strata[i]]];
+        let y = band * i;
+        for (const [h, color] of layers) {
+          addBox(g, w, h, d, color, x, y + h / 2, z);
+          y += h;
+        }
       }
       addBox(g, m.r * 2 * 0.72, 0.5, m.r * 1.55 * 0.72, 0xd79566, 0, m.h + 0.25, 0);
       /* talus: the scree apron the rock has shed, with a few slabs come loose.
@@ -3711,6 +3743,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   }
 
   const life = sceneryExists(map.id) ? createSceneryLife(map.id, HALF) : undefined;
+  let updateMesa: (() => void) | undefined;
   if (sceneryExists(map.id)) {
     const biome = map.id;
     const scenery = new THREE.Group();
@@ -3743,6 +3776,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       shadows.push({ x, z, rot: prop.rotation.y, scale: r });
       return true;
     };
+    if (biome === 'mesa') updateMesa = dressMesa(group, addBox, bakeBoxes, ROAD_HALF, nearbyRoad, visualObstacles, colliders);
     for (const [k, fraction] of [0, 0.21, 0.42, 0.63, 0.84].entries()) {
       const target = cum[si] + lapLen * fraction + 5;
       const slots = [0, -3, 3, -6, 6, -9, 9, -12, 12];
@@ -4058,6 +4092,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         }
         (snowfall.points.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
       }
+      updateMesa?.();
     },
   };
 }
