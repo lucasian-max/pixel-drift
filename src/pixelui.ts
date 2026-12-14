@@ -1741,6 +1741,7 @@ export class PixelUI {
     c.fillStyle = 'rgba(8,11,10,0.82)';
     c.fillRect(0, 0, this.w, this.h);
     const rows = (state.results ?? []).slice(0, 8);
+    const lapsToFinish = state.lapsToFinish ?? 3;
     const pw = Math.min(310, this.w - 16), ph = 96 + rows.length * 13;
     const x = Math.round((this.w - pw) / 2), y = Math.round((this.h - ph) / 2);
     pxRect(c, x, y, pw, ph, 'rgba(14,17,20,0.96)');
@@ -1748,10 +1749,14 @@ export class PixelUI {
     this.text('RACE COMPLETE', this.w / 2, y + 8, { size: 24, weight: 700, align: 'center' });
     this.text(state.winner ? `${state.winner.toUpperCase()} WINS` : 'BEST OF 3',
       this.w / 2, y + 38, { size: 8, weight: 700, color: ACCENT, align: 'center', spacing: 1 });
-    this.text(`FIRST TO ${state.lapsToFinish ?? 3} LAPS   BEST ${fmtMs(rows[0]?.best ?? 0)}`,
+    this.text(`FIRST TO ${lapsToFinish} LAPS   BEST ${fmtMs(rows[0]?.best ?? 0)}`,
       this.w / 2, y + 50, { size: 8, color: CREAM, align: 'center' });
     rows.forEach((r, i) => {
-      this.text(`${i + 1}  ${r.name.toUpperCase().slice(0, 16)}  ${fmtMs(r.best)}`,
+      const rank = `${i + 1}  `;
+      const status = r.lap < lapsToFinish ? `  DNF ${r.lap}/${lapsToFinish}` : '';
+      const time = `  ${fmtMs(r.best)}${status}`;
+      const name = this.fit(r.name.toUpperCase().slice(0, 16), pw - 16 - this.measure(rank + time, 8, 400), 8);
+      this.text(rank + name + time,
         this.w / 2, y + 66 + i * 13, { size: 8, color: DIM, align: 'center' });
     });
     this.text('R TO RACE AGAIN', this.w / 2, y + ph - 14, { size: 8, color: DIM, align: 'center' });
