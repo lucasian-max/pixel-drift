@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CAR_COLLISION_RADIUS } from './car';
 
 type Box = (g: THREE.Group, w: number, h: number, d: number, color: number,
   x: number, y: number, z: number) => THREE.Object3D;
@@ -50,7 +51,21 @@ function placard(g: THREE.Group, label: string, subtitle: string, w: number, h: 
   return sign;
 }
 
-export function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: boolean) => boolean,
+export function dressMesa(group: THREE.Group, box: Box, bakeBoxes: (group: THREE.Group) => void,
+  roadHalf: number, nearbyRoad: (x: number, z: number, dist: number) => boolean,
+  visualObstacles: Footprint[], colliders: Collider[]) {
+  const scenery = buildMesaScenery(box, (bounds, solid) => {
+    const { x, z, r } = bounds;
+    const runoff = roadHalf + 1.5;
+    if (nearbyRoad(x, z, r + runoff + (solid ? CAR_COLLISION_RADIUS : 0) + 0.1)) return false;
+    visualObstacles.push(bounds);
+    return true;
+  }, bakeBoxes, (collider) => colliders.push(collider));
+  group.add(scenery.group);
+  return () => scenery.update(performance.now() / 1000);
+}
+
+function buildMesaScenery(box: Box, reserve: (bounds: Footprint, solid: boolean) => boolean,
   bakeMovingBoxes: (group: THREE.Group) => void, addCollider: (collider: Collider) => void) {
   const root = new THREE.Group();
   root.name = 'mesa-handplaced';

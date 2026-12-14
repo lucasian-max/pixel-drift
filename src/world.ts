@@ -7,7 +7,7 @@ import { alpineSign, createLiftChairs, drawFisher, drawRescueSled, drawSkiRack }
 import { drawFrostbiteSectors, paintFrostbiteSectors } from './frostbite-sectors';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
 import { createSakuraCanopy, dressSakuraCircuit } from './sakura-scenery';
-import { buildMesaScenery } from './mesaScenery';
+import { dressMesa } from './mesaScenery';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -3646,17 +3646,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     updateSakura = dressSakuraCircuit(group, addBox, sakuraCanopy.box, clear, map.lake, track);
   }
 
-  const mesaScenery = map.id === 'mesa'
-    ? buildMesaScenery(addBox, (bounds, solid) => {
-      const { x, z, r } = bounds;
-      const runoff = ROAD_HALF + 1.5;
-      if (nearbyRoad(x, z, r + runoff + (solid ? CAR_COLLISION_RADIUS : 0) + 0.1)) return false;
-      visualObstacles.push(bounds);
-      return true;
-    }, bakeBoxes, (collider) => colliders.push(collider)) : undefined;
-  if (mesaScenery) group.add(mesaScenery.group);
-
   const life = sceneryExists(map.id) ? createSceneryLife(map.id, HALF) : undefined;
+  let updateMesa: (() => void) | undefined;
   if (sceneryExists(map.id)) {
     const biome = map.id;
     const scenery = new THREE.Group();
@@ -3689,6 +3680,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       shadows.push({ x, z, rot: prop.rotation.y, scale: r });
       return true;
     };
+    if (biome === 'mesa') updateMesa = dressMesa(group, addBox, bakeBoxes, ROAD_HALF, nearbyRoad, visualObstacles, colliders);
     for (const [k, fraction] of [0, 0.21, 0.42, 0.63, 0.84].entries()) {
       const target = cum[si] + lapLen * fraction + 5;
       const slots = [0, -3, 3, -6, 6, -9, 9, -12, 12];
@@ -3810,7 +3802,6 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     update(racer) {
       updateArch?.(racer);
       sakuraCanopy?.update(racer);
-      mesaScenery?.update(performance.now() / 1000);
       life?.update(racer);
       const t = performance.now() / 1000;
       liftChairs?.update(t);
@@ -3841,6 +3832,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         }
         (snowfall.points.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
       }
+      updateMesa?.();
     },
   };
 }
