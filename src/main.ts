@@ -1213,10 +1213,12 @@ async function boot() {
     notice = text;
     noticeUntil = performance.now() / 1000 + sec;
   };
-  // the lap bar at the bottom of the HUD: armed the instant a lap completes,
-  // independent of whether the server later accepts the trace
   let lapBar: { ms: number; pb: boolean; delta: number | null; driftMs: number } | null = null;
   let lapBarUntil = 0;
+  const showLapBar = (lap: NonNullable<typeof lapBar>) => {
+    lapBar = lap;
+    lapBarUntil = performance.now() / 1000 + 4;
+  };
   // laps that never reached the board (offline, redeploy, expired session)
   // are kept client-side and sent again here
   const flushLaps = () => {
@@ -1257,6 +1259,7 @@ async function boot() {
     if (roomParam) {
       const p = gridPoint(world.start, mySlot);
       car.place(p.x, p.z, world.start.heading);
+      lapBar = null;
     }
     finished = false;
     countdownUntil = 0;
@@ -1296,6 +1299,7 @@ async function boot() {
     if (finished && !running) begin(true);
   };
   net.onFinish = () => { finished = true; warning = ''; };
+  net.onLapAccepted = (lap) => showLapBar({ ...lap, driftMs: 0 });
   /* the room moved its circuit: every racer rebuilds on it. The URL follows, so
      the rejoin takes the room's new circuit instead of the one being left. */
   net.onMap = (map) => { if (map !== mapId) goToCircuit(map); };
@@ -1312,6 +1316,7 @@ async function boot() {
   };
   net.onDisconnect = () => {
     gamePix?.leaveRoom();
+    lapBar = null;
     finished = false;
     countdownUntil = 0;
   };
@@ -1626,14 +1631,12 @@ async function boot() {
       const bonusMs = driftBonusMs(traceDriftCombo(lapTrace, CAR_POWERS[car.variant]));
       const lapMs = Math.max(0, ms - bonusMs);
       const lapSec = lapMs / 1000;
-      const prevBest = bestTime;
-      lapBar = {
+      if (!roomParam) showLapBar({
         ms: lapMs,
-        pb: prevBest === 0 || lapSec < prevBest,
-        delta: prevBest > 0 ? Math.round((lapSec - prevBest) * 1000) : null,
+        pb: bestTime === 0 || lapSec < bestTime,
+        delta: bestTime > 0 ? Math.round((lapSec - bestTime) * 1000) : null,
         driftMs: bonusMs,
-      };
-      lapBarUntil = performance.now() / 1000 + 4;
+      });
       if (!roomParam && (bestTime === 0 || lapSec < bestTime)) {
         bestTime = lapSec;
         try { localStorage.setItem(bestKey, String(bestTime)); } catch { /* private mode */ }
