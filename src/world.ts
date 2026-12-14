@@ -3,9 +3,11 @@ import { CAR_COLLISION_RADIUS } from './car';
 import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
-import { buildMesaScenery } from './mesaScenery';
+import { alpineSign, createLiftChairs, drawFisher, drawRescueSled, drawSkiRack } from './frostbite';
+import { drawFrostbiteSectors, paintFrostbiteSectors } from './frostbite-sectors';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
 import { createSakuraCanopy, dressSakuraCircuit } from './sakura-scenery';
+import { buildMesaScenery } from './mesaScenery';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -1240,9 +1242,9 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       }
     }
     // skate trails: two loops somebody cut on the way to the holes
-    g.strokeStyle = 'rgba(255,255,255,0.55)';
-    g.lineWidth = 1.4;
-    for (const [tu, tv, tr] of [[-2, 5, 3.2], [4, 2, 2.6]] as [number, number, number][]) {
+    g.strokeStyle = 'rgba(246,252,255,0.8)';
+    g.lineWidth = 2;
+    for (const [tu, tv, tr] of [[-2, 5, 3.2], [4, 2, 2.6], [-6, -1, 3.5], [0, -2, 4.2], [9, -1, 2.9]] as [number, number, number][]) {
       g.beginPath();
       for (let s = 0; s <= 22; s++) {
         const a = (s / 22) * Math.PI * 2;
@@ -1251,6 +1253,19 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
         s ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y);
       }
       g.stroke();
+    }
+    for (const path of [[[-15, -1], [-9, 0], [-5, 2], [0, 1], [5, 4]], [[-5, 2], [-2, 0], [1, -3], [8, -5], [13, -3]]]) {
+      const points = path.map(([u, v]) => at(u, v));
+      for (const [color, shift, width] of [['#5798b9', 0, 1.8], ['#d4f5ff', 1.6, 1]] as const) {
+        g.beginPath();
+        for (const [i, p] of points.entries()) {
+          if (i) g.lineTo(p.x, p.y + shift);
+          else g.moveTo(p.x, p.y + shift);
+        }
+        g.strokeStyle = color;
+        g.lineWidth = width;
+        g.stroke();
+      }
     }
     // the fishing holes, dark water showing through, with a pale lip
     for (const [hu, hv] of frostbiteFishingHoles) {
@@ -1264,6 +1279,19 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       g.beginPath();
       g.ellipse(p.x, p.y, 0.7 * PPU, 0.52 * PPU, 0.35, 0, Math.PI * 2);
       g.stroke();
+    }
+    g.restore();
+    g.save();
+    g.fillStyle = '#a2b7c6';
+    for (let i = 0; i < 15; i++) {
+      const t = i / 14;
+      const p = at(-16.8 + t * 10.4, -5.3 - Math.sin(t * Math.PI) * 1.2 + (i % 2 ? 0.18 : -0.18));
+      g.save();
+      g.translate(p.x, p.y);
+      g.rotate(0.35);
+      g.fillRect(-2, -2, 5, 4);
+      g.fillRect(-3, -1, 2, 2);
+      g.restore();
     }
     g.restore();
     // drifts blown over the shore ring, arcs of snow across the icy sand
@@ -1283,6 +1311,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
   }
 
   if (map.snowGear) {
+    paintFrostbiteSectors(g, track, ROAD_HALF, HALF_G, PPU);
     const banks: [number, number][][] = [[], []];
     for (let i = 0; i < track.length; i++) {
       const turn = curvature(track, i);
@@ -2954,18 +2983,21 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
   }
 
+  let liftChairs: ReturnType<typeof createLiftChairs> | undefined;
+  let chimney: THREE.Points | undefined;
   if (map.snowGear) {
     const white = 0xf4f8fb, blue = 0x4f8fb5, red = 0xc8463c, ink = 0x22262c, steel = 0x9aa7b0;
+    const timber = 0x684536, beam = 0x9b6b4d;
 
-    /* The lift climbs out of the south bowl toward the map edge: three pylons,
+    /* The lift climbs out of the south bowl toward the map edge: four pylons,
        each taller than the last, with the cable rising over them. A lift that
        stands in a field reads as scaffolding; a lift that climbs reads as a
        mountain. */
     const lift = new THREE.Group();
     const LX = 42;
-    const pylons: [number, number][] = [[-48, 6.0], [-62, 8.2], [-76, 10.4]];
-    const armY = (z: number) => pylons.find(([pz]) => pz === z)![1] + 0.3;
-    for (const [pz, h] of pylons) {
+    const baseZ = -25, ridgeZ = -76, baseY = 5.3, ridgeY = 10;
+    for (const pz of [baseZ, -48, -62, ridgeZ]) {
+      const h = THREE.MathUtils.lerp(baseY, ridgeY, (pz - baseZ) / (ridgeZ - baseZ)) - 0.3;
       addBox(lift, 0.55, h, 0.55, steel, LX, h / 2, pz);
       addBox(lift, 3.4, 0.24, 0.3, steel, LX, h + 0.3, pz);
       addBox(lift, 0.32, 0.34, 0.32, red, LX - 1.6, h + 0.1, pz);
@@ -2981,16 +3013,15 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
     };
     for (const cx of [LX - 1.5, LX + 1.5]) {
-      slope(cx, armY(-48), -48, cx, armY(-62), -62, 0.12, ink);
-      slope(cx, armY(-62), -62, cx, armY(-76), -76, 0.12, ink);
+      slope(cx, baseY, baseZ, cx, ridgeY, ridgeZ, 0.12, ink);
     }
-    // chairs riding the cable, hanging level while it climbs
-    for (const [cz, f] of [[-53, 0.18], [-58, 0.36], [-68, 0.64], [-72, 0.82]] as [number, number][]) {
-      const y = armY(-48) + (armY(-76) - armY(-48)) * f;
-      addBox(lift, 0.08, 1.0, 0.08, ink, LX, y - 0.5, cz);
-      addBox(lift, 1.0, 1.15, 1.15, red, LX, y - 1.3, cz);
-      addBox(lift, 0.8, 0.7, 0.9, white, LX, y - 1.25, cz);
-    }
+    liftChairs = createLiftChairs(UNIT_BOX, LX, baseZ, ridgeZ, baseY, ridgeY);
+    const liftBase = new THREE.Group();
+    liftBase.position.set(43, 0, -24);
+    liftBase.rotation.y = -0.62;
+    for (const x of [-1.35, 1.35]) addBox(liftBase, 0.18, 1.68, 0.18, timber, x, 0.84, 0);
+    alpineSign(liftBase, 'GLACIER LIFT', 'CHAIR 02 / SUMMIT', 3.3, 0, 1.9, 0.12);
+    lift.add(liftBase);
     group.add(lift);
 
     const shedIndex = nearestIndex(35, 34);
@@ -2998,7 +3029,6 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const shedNext = track[(shedIndex + 4) % track.length];
     const shedYaw = Math.atan2(shedNext.x - shedPoint.x, shedNext.z - shedPoint.z);
     const shed = new THREE.Group();
-    const timber = 0x684536, beam = 0x9b6b4d;
     const shedSide = ROAD_HALF + 2;
     shed.position.set(shedPoint.x, terrainHeight(shedPoint.x, shedPoint.z), shedPoint.z);
     shed.rotation.y = shedYaw;
@@ -3014,9 +3044,32 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       addBox(shed, 0.30, 0.35, 5.6, beam, x, 3.75, 0);
     }
     for (const z of [-2.3, 2.3]) addBox(shed, shedSide * 2 + 0.7, 0.36, 0.55, timber, 0, 4.1, z);
+    alpineSign(shed, 'WHITEOUT SHED', 'AVALANCHE COVER / 04', 4.4, 0, 4.12, -2.61, 0x99432b).rotation.y = Math.PI;
+    alpineSign(shed, 'FROSTBITE PASS', 'KEEP TO THE BLUE POLES', 4.4, 0, 4.12, 2.61);
+    for (const end of [-1, 1]) {
+      for (const x of [-5.25, -3.75, -2.25, 2.25, 3.75, 5.25]) {
+        const h = 0.12 + Math.abs(x) * 0.035;
+        addBox(shed, 0.10, h, 0.12, 0xaad8ea, x, 4.0 - h / 2, end * 2.55);
+      }
+      for (const x of [-5.72, 5.72]) {
+        addBox(shed, 0.30, 0.40, 0.28, ink, x, 3.67, end * 2.3);
+        addBox(shed, 0.26, 0.23, 0.30, 0xffca78, x, 3.65, end * 2.3);
+      }
+    }
     for (const side of [-1, 1]) {
       addBox(shed, 6.9, 0.32, 5.9, timber, side * 3.3, 5.07, 0).rotation.z = -side * 0.24;
       addBox(shed, 6.9, 0.18, 5.9, white, side * 3.3, 5.33, 0).rotation.z = -side * 0.24;
+      for (const x of [1.65, 1.94, 4.66, 4.95]) {
+        const y = 5.43 - (x - 3.3) * Math.tan(0.24);
+        addBox(shed, 0.2, 0.025, 5.9, x === 1.65 || x === 4.95 ? red : blue,
+          side * x, y, 0).rotation.z = -side * 0.24;
+      }
+      for (const z of [-1.6, 0, 1.6]) {
+        for (const s of [-1, 1]) {
+          const o = addBox(shed, 0.94, 0.05, 0.25, red, side * (3.3 + s * 0.32), 5.47 - s * 0.078, z + 0.2);
+          o.rotation.set(0, s * side * 0.61, -side * 0.24, 'ZYX');
+        }
+      }
     }
     group.add(shed);
 
@@ -3085,7 +3138,27 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       }
       addBox(chalet, 1.0, 1.8, 0.12, timber, 0, 1.18, -2.02);
       addBox(chalet, 0.56, 1.36, 0.62, timber, 1.35, 4, 1.1);
+      addBox(chalet, 0.75, 0.14, 0.77, 0x3c4e5e, 1.35, 4.7, 1.1);
+      const rack = new THREE.Group();
+      rack.position.set(2.55, 0, -1.6);
+      rack.rotation.y = Math.PI / 2;
+      drawSkiRack((...args) => addBox(rack, ...args));
+      chalet.add(rack);
+      for (const x of [-1.65, 1.65]) {
+        addBox(chalet, 0.09, 0.74, 0.05, timber, x, 1.65, -2.18);
+        addBox(chalet, 1.03, 0.09, 0.05, timber, x, 1.65, -2.18);
+      }
+      const lodgeSign = alpineSign(chalet, 'LAST CHAIR', 'LODGE / HOT CIDER', 2.8, 0, 2.45, -2.1);
+      lodgeSign.rotation.y = Math.PI;
       group.add(chalet);
+      const smokeGeo = new THREE.BufferGeometry();
+      smokeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(18), 3));
+      chimney = new THREE.Points(smokeGeo, new THREE.PointsMaterial({
+        color: 0x95a9b9, size: 0.33, transparent: true, opacity: 0.61, depthWrite: false, toneMapped: false,
+      }));
+      chimney.position.set(1.35, 4.81, 1.1);
+      chimney.frustumCulled = false;
+      chalet.add(chimney);
       colliders.push({ x: 32, z: -4, r: 3.4 });
     }
 
@@ -3099,6 +3172,9 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         addBox(g, 2.5, 0.22, 2.5, blue, 0, 1.8, 0);
         addBox(g, 0.55, 1.0, 0.08, ink, 0, 0.8, 1.12);
         addBox(g, 0.22, 0.9, 0.22, ink, 0.6, 2.2, -0.4);
+        addBox(g, 0.75, 0.48, 0.06, timber, -0.56, 1.15, 1.14);
+        addBox(g, 0.56, 0.33, 0.06, 0xffca78, -0.56, 1.15, 1.19);
+        addBox(g, 0.05, 0.33, 0.06, timber, -0.56, 1.15, 1.23);
         group.add(g);
         colliders.push({ x, z, r: 1.7 });
       }
@@ -3150,6 +3226,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         addBox(g, 2.5, 0.22, 2.5, blue, 0, 1.8, 0);
         addBox(g, 0.55, 1.0, 0.08, ink, 0, 0.8, 1.12);
         addBox(g, 0.22, 0.9, 0.22, ink, 0.6, 2.2, -0.4);
+        addBox(g, 0.69, 0.48, 0.06, 0xffca78, -0.57, 1.13, 1.15);
+        addBox(g, 0.08, 0.54, 0.06, timber, -0.57, 1.13, 1.19);
         group.add(g);
         colliders.push({ x, z, r: 1.7 });
       }
@@ -3188,6 +3266,17 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         addBox(g, 0.74, 0.36, 0.05, 0x2368b3, 0.39, 1.53, 0);
         group.add(g);
         colliders.push({ x, z, r: 0.3 });
+      }
+      for (const [k, [u, v]] of frostbiteFishingHoles.entries()) {
+        const hole = iceAt(u, v);
+        const seat = iceAt(u + (k ? 1.47 : -1.47), v + 0.54);
+        const fisher = new THREE.Group();
+        fisher.position.set(seat.x, 0, seat.z);
+        fisher.rotation.y = Math.atan2(hole.x - seat.x, hole.z - seat.z);
+        drawFisher((...args) => addBox(fisher, ...args), k ? 0x268190 : 0xb8503e);
+        addBox(fisher, 0.38, 0.35, 0.36, 0x547cb1, -0.61, 0.18, 0.02);
+        addBox(fisher, 0.19, 0.30, 0.19, 0xd38540, 0.53, 0.15, -0.15);
+        group.add(fisher);
       }
     }
   }
@@ -3401,7 +3490,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       : brMap
         ? ['INTERLAGOS', 'SENNA', 'BRASIL', 'SÃO PAULO', 'OLEO', 'PIXEL']
         : alpineMap
-          ? ['FROSTBITE', 'GLACIER', 'ICEWORKS', 'NORTH PASS', 'SNOWLINE', 'PIXEL']
+          ? ['LAST CHAIR', 'THIN ICE', 'SKI PATROL', 'WHITEOUT', 'BLUE RUN', 'GLACIER LIFT']
           : ['PIXEL', 'TURBO', 'DRIFT', '8-BIT', 'NITRO', 'OIL'];
     /* Frostbite's boards stay in its own accent family — ice blue and ink on
        cream — where the other maps speak in red and teal. */
@@ -3635,6 +3724,51 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     group.add(scenery, dressing);
   }
 
+  if (map.snowGear) {
+    const rescue = new THREE.Group();
+    const x = -23.5, z = 18.8;
+    const nearest = track[nearestIndex(x, z)];
+    const base = terrainHeight(x, z);
+    const footprint = { x, z, r: 1.45, base, top: base + 2.6 };
+    if (!nearbyRoad(x, z, ROAD_HALF + CAR_COLLISION_RADIUS + footprint.r)
+      && !colliders.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + footprint.r)
+      && !boards.some((b) => boardCrowdsProp(b, footprint))) {
+      rescue.position.set(x, base, z);
+      rescue.rotation.y = Math.atan2(nearest.x - x, nearest.z - z);
+      const sled = new THREE.Group();
+      sled.position.set(0, 0, 0.10);
+      sled.rotation.y = -0.4;
+      drawRescueSled((...args) => addBox(sled, ...args));
+      rescue.add(sled);
+      for (const p of [-1, 1]) addBox(rescue, 0.10, 2.4, 0.10, 0x684536, p, 1.2, -0.95);
+      alpineSign(rescue, 'PATROL 04', 'SLED / KEEP CLEAR', 2.5, 0, 2.35, -0.88, 0x99432b);
+      rescue.name = 'frostbite-patrol';
+      group.add(rescue);
+    }
+
+    const icefall = new THREE.Group();
+    const cliffX = 59, cliffZ = 27;
+    const cliff = { x: cliffX, z: cliffZ, r: 2.05, base: 0, top: 3.9 };
+    if (!nearbyRoad(cliffX, cliffZ, ROAD_HALF + CAR_COLLISION_RADIUS + cliff.r)
+      && !colliders.some((c) => Math.hypot(cliffX - c.x, cliffZ - c.z) < c.r + cliff.r)
+      && !boards.some((b) => boardCrowdsProp(b, cliff))) {
+      const p = track[nearestIndex(cliffX, cliffZ)];
+      icefall.name = 'frostbite-icefall';
+      icefall.position.set(cliffX, 0, cliffZ);
+      icefall.rotation.y = Math.atan2(p.x - cliffX, p.z - cliffZ);
+      for (const [i, h] of [1.35, 2.45, 3.65, 3.15, 2.2, 1.25].entries()) {
+        const x = (i - 2.5) * 0.55;
+        const z = 0.17 * Math.cos(x * 2);
+        addBox(icefall, 0.73, h, 1.04, i % 2 ? 0x4e647b : 0x687e91, x, h / 2, z);
+        addBox(icefall, 0.76, 0.12, 1.12, 0xf4f8fb, x, h + 0.02, z);
+        const drop = h * (i % 2 ? 0.81 : 0.68);
+        addBox(icefall, 0.40, drop, 0.24, 0x6fb6d3, x, h - drop / 2, z + 0.53);
+        addBox(icefall, 0.085, drop * 0.77, 0.04, 0xb8e4f2, x - 0.12, h - drop * 0.43, z + 0.67);
+        addBox(icefall, 0.24, 0.28, 0.42, 0x86c9df, x, 0.14, z + 0.9);
+      }
+      group.add(icefall);
+    }
+  }
   group.add(shadowPatch(shadowTex, shadows, 2.6));
 
   if (map.snowGear) {
@@ -3650,11 +3784,19 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     });
   }
 
+  const frostbite = map.snowGear ? drawFrostbiteSectors(track, ROAD_HALF, terrainHeight, addBox, UNIT_BOX) : undefined;
+  if (frostbite) group.add(frostbite.group);
+
   // Everything above drew boxes one mesh at a time. Collapse them now: one
   // instanced mesh per colour for the whole furniture layer of the map.
   bakeBoxes(group);
+  frostbite?.update(performance.now() / 1000);
   sakuraCanopy?.finish();
   if (life) group.add(life.group);
+  if (liftChairs) {
+    group.add(liftChairs.group);
+    liftChairs.update(performance.now() / 1000);
+  }
 
   return {
     group, colliders, roadAt, kerbAt, start, addSkid, clearSkid,
@@ -3670,6 +3812,17 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       sakuraCanopy?.update(racer);
       mesaScenery?.update(performance.now() / 1000);
       life?.update(racer);
+      const t = performance.now() / 1000;
+      liftChairs?.update(t);
+      frostbite?.update(t);
+      if (chimney) {
+        const p = chimney.geometry.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const f = (t * 0.55 + i / p.count) % 1;
+          p.setXYZ(i, f * 0.9, f * 1.85, Math.sin(t * 1.2 + i * 0.8) * f * 0.38);
+        }
+        p.needsUpdate = true;
+      }
       if (racer) updateSakura?.();
       if (skidDirty) {
         skidTex.needsUpdate = true;
