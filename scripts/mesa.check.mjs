@@ -108,6 +108,25 @@ test('leaderboard rows and hit targets follow wrapped circuit tabs', () => {
   }
 });
 
+test('short leaderboards scroll to the last rank and clamp after resizing', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({ rank: i + 1, username: `DRIVER ${i + 1}`, ms: 48000 }));
+  const maps = MAPS.map(({ id, name }, i) => ({ id, name, rows: i === 0 ? rows : [] }));
+  const labels = [];
+  const ctx = Object.create(paint);
+  ctx.measureText = text => ({ width: text.length * 6 });
+  ctx.fillText = text => { if (text.startsWith('DRIVER ')) labels.push(text); };
+  const ui = Object.assign(Object.create(PixelUI.prototype), { w: 400, h: 240, ctx, buttons: [] });
+  const limit = ui.fullBoardScrollLimit(maps, 0);
+  assert.equal(limit, 2);
+  ui.drawFullBoard({ fullBoard: { maps, page: 0, scroll: limit, me: '' } });
+  assert.deepEqual(labels, rows.slice(2).map(row => row.username));
+  labels.length = 0;
+  ui.h = 300;
+  assert.equal(ui.fullBoardScrollLimit(maps, 0), 0);
+  ui.drawFullBoard({ fullBoard: { maps, page: 0, scroll: limit, me: '' } });
+  assert.deepEqual(labels, rows.map(row => row.username));
+});
+
 test('Mirage Mesa landmarks frame the road without spilling into its runoff', () => {
   assert.equal(world.roadHalf, 3.7);
   const runoff = world.roadHalf + 1.5;

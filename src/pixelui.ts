@@ -138,7 +138,7 @@ export interface UiState {
   fullBoard?: {
     maps: { id: string; name: string; rows: { rank: number; username: string; ms: number }[] }[];
     page: number;            // which map is on show (index into maps)
-    scroll: number;          // rows scrolled past, clamped by the caller
+    scroll: number;          // rows scrolled past
     offline: boolean;
     loading?: boolean;      // the hierarchy is still on the wire
     me: string;             // uppercase own username, '' when signed out
@@ -2435,20 +2435,7 @@ export class PixelUI {
     this.buttons.push(this.bSettings);
   }
 
-  /** The whole hierarchy, one circuit per page: the page is a full-width
-      board so usernames never truncate, tabs (or A/D) flip between maps,
-      and the wheel scrolls rows when a board outlives the window. */
-  private drawFullBoard(state: UiState) {
-    const c = this.ctx;
-    const fb = state.fullBoard!;
-    this.buttons.length = 0;
-    c.fillStyle = 'rgba(10,12,16,0.62)';
-    c.fillRect(0, 0, this.w, this.h);
-    const maps = fb.maps;
-    const page = Math.max(0, Math.min(fb.page, maps.length - 1));
-    /* the whole modal follows the circuit on show: header bar, the open tab,
-       the leader's row — the same accent the corner panel wears */
-    const accent = mapAccent(maps[page]?.id);
+  private fullBoardLayout(maps: NonNullable<UiState['fullBoard']>['maps']) {
     /* the box is the content's, not a fixed slab of void: the tallest page
        decides the height (capped, past which the wheel scrolls), so eleven
        names get an eleven-row board and three get a three-row one, and the
@@ -2476,6 +2463,30 @@ export class PixelUI {
     const bodyH = Math.max(rowCount * rh, tabY > 20 ? 30 : 0);
     const h = Math.min(this.h - 16, headH + bodyH + footH);
     const x = Math.round((this.w - w) / 2), y = Math.round((this.h - h) / 2);
+    const visible = Math.max(1, Math.floor((h - headH - footH) / rh));
+    return { x, y, w, h, tabs, tabH, listTop: y + headH, rh, visible };
+  }
+
+  fullBoardScrollLimit(maps: NonNullable<UiState['fullBoard']>['maps'], page: number) {
+    return Math.max(0, (maps[page]?.rows.length ?? 0) - this.fullBoardLayout(maps).visible);
+  }
+
+  /** The whole hierarchy, one circuit per page: the page is a full-width
+      board so usernames never truncate, tabs (or A/D) flip between maps,
+      and the wheel scrolls rows when a board outlives the window. */
+  private drawFullBoard(state: UiState) {
+    const c = this.ctx;
+    const fb = state.fullBoard!;
+    this.buttons.length = 0;
+    c.fillStyle = 'rgba(10,12,16,0.62)';
+    c.fillRect(0, 0, this.w, this.h);
+    const maps = fb.maps;
+    const page = Math.max(0, Math.min(fb.page, maps.length - 1));
+    const m = maps[page];
+    const accent = mapAccent(m.id);
+    const { x, y, w, h, tabs, tabH, listTop, rh, visible } = this.fullBoardLayout(maps);
+    const maxScroll = Math.max(0, m.rows.length - visible);
+    const scroll = Math.max(0, Math.min(fb.scroll, maxScroll));
     pxRect(c, x, y, w, h, SLAB);
     pxRect(c, x, y, w, 14, INK);
     pxBorder(c, x, y, w, h, 'rgba(242,238,225,0.75)');
@@ -2499,10 +2510,6 @@ export class PixelUI {
     }
 
     // the page: one map's full board, full names, no truncation needed
-    const m = maps[page];
-    const listTop = y + headH;
-    const listH = h - headH - footH;
-    const visible = Math.max(1, Math.floor(listH / rh));
     const left = x + 12;
     const right = x + w - 16;
     if (m.rows.length === 0) {
@@ -2521,7 +2528,7 @@ export class PixelUI {
       }
     } else {
       for (let r = 0; r < visible; r++) {
-        const idx = r + fb.scroll;
+        const idx = r + scroll;
         if (idx >= m.rows.length) break;
         const t = m.rows[idx];
         const ry = listTop + r * rh;
@@ -2554,13 +2561,12 @@ export class PixelUI {
     }
 
     // the scrollbar: only when the page outlives the window
-    if (m.rows.length > visible) {
+    if (maxScroll > 0) {
       const trackY = listTop, trackH = visible * rh;
       c.fillStyle = LINE;
       c.fillRect(x + w - 8, trackY, 2, trackH);
       const thumbH = Math.max(10, Math.round((visible / m.rows.length) * trackH));
-      const maxScroll = m.rows.length - visible;
-      const thumbY = trackY + Math.round((Math.min(fb.scroll, maxScroll) / maxScroll) * (trackH - thumbH));
+      const thumbY = trackY + Math.round((scroll / maxScroll) * (trackH - thumbH));
       c.fillStyle = 'rgba(242,238,225,0.7)';
       c.fillRect(x + w - 8, thumbY, 2, thumbH);
     }

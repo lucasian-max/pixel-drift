@@ -734,6 +734,14 @@ async function boot() {
   let fullBoardLoading = false;
   let fullScroll = 0;
   let fullPage = mapIndex;
+  const fullBoardMaps = () => MAPS.map((m) => ({
+    id: m.id,
+    name: m.name,
+    rows: fullBoardData?.[m.id] ?? [],
+  }));
+  const scrollFullBoard = (delta: number) => {
+    fullScroll = Math.max(0, Math.min(fullScroll + delta, ui.fullBoardScrollLimit(fullBoardMaps(), fullPage)));
+  };
   const loadFullBoard = () => {
     fullBoardData = null;
     fullBoardLoading = true;
@@ -1183,6 +1191,7 @@ async function boot() {
   // drag to orbit (or click to place while the wrap is open)
   let dragging = false, lastX = 0;
   gameCanvas.addEventListener('pointerdown', (e) => {
+    if (fullBoardOpen) return;
     if (car.aiming) {
       if (ui.hit(e.clientX, e.clientY) === 'menu') { car.cancelAim(); backToTitle(); return; }
       aimAt(e.clientX, e.clientY);
@@ -1201,6 +1210,27 @@ async function boot() {
     camYaw -= (e.clientX - lastX) * 0.008;
     lastX = e.clientX;
   });
+  let boardTouch: { id: number; y: number } | undefined;
+  gameCanvas.addEventListener('touchstart', (e) => {
+    if (!fullBoardOpen || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    boardTouch = { id: touch.identifier, y: touch.clientY };
+  }, { passive: true });
+  gameCanvas.addEventListener('touchmove', (e) => {
+    if (!fullBoardOpen || !boardTouch || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    if (touch.identifier !== boardTouch.id) return;
+    e.preventDefault();
+    const step = 16;
+    const rows = Math.trunc((boardTouch.y - touch.clientY) / step);
+    if (rows) {
+      scrollFullBoard(rows);
+      boardTouch.y -= rows * step;
+    }
+  }, { passive: false });
+  const endBoardTouch = () => { boardTouch = undefined; };
+  gameCanvas.addEventListener('touchend', endBoardTouch);
+  gameCanvas.addEventListener('touchcancel', endBoardTouch);
   const track = world.track;
   let nearest = 0, progress = 0, lapTime = 0, started = false;
   let prevU = 0;
@@ -1497,9 +1527,7 @@ async function boot() {
     camYaw += input.look * dt * 1.8;
     if (input.zoom !== 0) {
       if (fullBoardOpen) {
-        // the wheel belongs to the full board: scroll the page's rows only
-        const rows = fullBoardData?.[MAPS[fullPage]?.id]?.length ?? 0;
-        fullScroll = Math.max(0, Math.min(fullScroll + Math.round(input.zoom / 0.0015) * 2, Math.max(0, rows - 22)));
+        scrollFullBoard(Math.round(input.zoom / 0.0015) * 2);
       } else {
         viewTween = null;   // the wheel wins over the garage transition
         viewHeight = THREE.MathUtils.clamp(viewHeight * (1 + input.zoom), 13, 40);
@@ -1823,11 +1851,7 @@ async function boot() {
       })(),
       board: boardOn,
       fullBoard: fullBoardOpen ? {
-        maps: MAPS.map((m) => ({
-          id: m.id,
-          name: m.name,
-          rows: fullBoardData?.[m.id] ?? [],
-        })),
+        maps: fullBoardMaps(),
         scroll: fullScroll,
         page: fullPage,
         offline: account.offline,
