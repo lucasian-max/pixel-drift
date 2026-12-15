@@ -58,6 +58,7 @@ test('compact titles keep every circuit card separate from the race controls', (
     for (const room of [undefined, 'TEST']) {
       const ui = Object.assign(Object.create(PixelUI.prototype), {
         w, h, ctx: paint, buttons: [], menuCar: { draw: noop }, outlines: new Map(), pressAt: -1,
+        bMenu: { id: 'menu', label: 'M MENU' },
         canvas: { getBoundingClientRect: () => ({ width: w, height: h, left: 0, top: 0 }) },
       });
       ui.drawTitle(1, { maps: MAPS, car: { variant: 0 }, room, connected: true });
@@ -70,6 +71,39 @@ test('compact titles keep every circuit card separate from the race controls', (
         assert.ok(cards.every(b => b.y + b.h < action.y), `${w}x${h}: cards overlap ${id}`);
         assert.equal(ui.hit(action.x + action.w / 2, action.y + action.h / 2), id);
       }
+    }
+  }
+});
+
+test('leaderboard rows and hit targets follow wrapped circuit tabs', () => {
+  const maps = MAPS.map(({ id, name }) => ({ id, name, rows: [{ rank: 1, username: 'LEADER', ms: 48000 }] }));
+  for (const [w, h] of [[360, 640], [390, 844], [400, 300], [640, 360]]) {
+    let rowY;
+    const ctx = Object.create(paint);
+    ctx.measureText = text => ({ width: text.length * 6 });
+    ctx.fillText = (text, x, y) => { if (text === 'LEADER') rowY = y; };
+    const ui = Object.assign(Object.create(PixelUI.prototype), {
+      w, h, ctx, buttons: [],
+      canvas: { getBoundingClientRect: () => ({ width: w, height: h, left: 0, top: 0 }) },
+    });
+    ui.drawFullBoard({ fullBoard: { maps, page: maps.length - 1, scroll: 0, me: '' } });
+    const tabs = ui.buttons.filter(b => b.id.startsWith('fb-map-'));
+    const left = Math.round((w - Math.min(w - 16, 620)) / 2);
+    assert.equal(tabs.length, maps.length);
+    for (const tab of tabs) {
+      assert.ok(tab.x >= left + 10 && tab.x + tab.w <= w - left - 10, `${w}x${h}: ${tab.label} leaves modal`);
+      assert.ok(tab.y + tab.h < rowY, `${tab.label} overlaps the leaderboard`);
+      assert.equal(ui.hit(tab.x + tab.w / 2, tab.y + tab.h / 2), tab.id);
+    }
+    if (w === 640) assert.ok(tabs.every(b => b.y === tabs[0].y), 'wide modal keeps a single row');
+    else {
+      let emptyHintY, footerY;
+      ctx.fillText = (text, x, y) => {
+        if (text === 'BE THE FIRST') emptyHintY = y;
+        if (text === 'CLOSE') footerY = y;
+      };
+      ui.drawFullBoard({ fullBoard: { maps: maps.map(m => ({ ...m, rows: [] })), page: 0, scroll: 0, me: '' } });
+      assert.ok(emptyHintY + 8 <= footerY - 4, 'empty board copy clears the footer');
     }
   }
 });

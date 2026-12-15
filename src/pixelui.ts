@@ -326,7 +326,10 @@ export class PixelUI {
     }
   }
 
-  constructor(private canvas: HTMLCanvasElement, track: { x: number; z: number }[], start?: { x: number; z: number }) {
+  private canvas: HTMLCanvasElement;
+
+  constructor(canvas: HTMLCanvasElement, track: { x: number; z: number }[], start?: { x: number; z: number }) {
+    this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
 
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -2454,9 +2457,24 @@ export class PixelUI {
     const ROW_CAP = 12;
     const rowCount = Math.max(1, Math.min(ROW_CAP,
       maps.reduce((n, m) => Math.max(n, m.rows.length), 0)));
-    const headH = 44, footH = 22;
     const w = Math.min(this.w - 16, 620);
-    const h = Math.min(this.h - 16, headH + rowCount * rh + footH);
+    const tabH = 13, tabGap = 6, tabInset = 10;
+    const tabWidth = w - 2 * tabInset;
+    let tabX = 0, tabY = 20;
+    const tabs = maps.map((m) => {
+      const label = (m.id || m.name).toUpperCase();
+      const tw = Math.min(tabWidth, this.measure(label, 8, 700) + 14);
+      if (tabX && tabX + tw > tabWidth) {
+        tabX = 0;
+        tabY += tabH + tabGap;
+      }
+      const tab = { label, x: tabInset + tabX, y: tabY, w: tw };
+      tabX += tw + tabGap;
+      return tab;
+    });
+    const headH = tabY + tabH + 11, footH = 22;
+    const bodyH = Math.max(rowCount * rh, tabY > 20 ? 30 : 0);
+    const h = Math.min(this.h - 16, headH + bodyH + footH);
     const x = Math.round((this.w - w) / 2), y = Math.round((this.h - h) / 2);
     pxRect(c, x, y, w, h, SLAB);
     pxRect(c, x, y, w, 14, INK);
@@ -2470,20 +2488,14 @@ export class PixelUI {
     }
 
     // the map tabs: one per circuit, the open page painted in accent
-    const tabY = y + 20;
-    const tabH = 13;
-    let tx = x + 10;
-    this.font(8, 700);
-    for (let i = 0; i < maps.length; i++) {
-      // the same short label the title picker uses: the map's id, uppercased
-      const label = (maps[i].id || maps[i].name).toUpperCase();
-      const tw = this.measure(label, 8, 700) + 14;
+    for (let i = 0; i < tabs.length; i++) {
+      const { label, x: tx, y: ty, w: tw } = tabs[i];
       const on = i === page;
-      pxRect(c, tx, tabY, tw, tabH, on ? accent : SLAB);
-      pxBorder(c, tx, tabY, tw, tabH, on ? CREAM : 'rgba(242,238,225,0.4)');
-      this.text(label, tx + tw / 2, tabY + 2.5, { size: 8, weight: 700, color: on ? CREAM : DIM, align: 'center' });
-      this.buttons.push({ id: `fb-map-${i}` as HitId, x: tx, y: tabY, w: tw, h: tabH, label });
-      tx += tw + 6;
+      pxRect(c, x + tx, y + ty, tw, tabH, on ? accent : SLAB);
+      pxBorder(c, x + tx, y + ty, tw, tabH, on ? CREAM : 'rgba(242,238,225,0.4)');
+      this.text(this.fit(label, tw - 14, 8, 700), x + tx + tw / 2, y + ty + 2.5,
+        { size: 8, weight: 700, color: on ? CREAM : DIM, align: 'center' });
+      this.buttons.push({ id: `fb-map-${i}` as HitId, x: x + tx, y: y + ty, w: tw, h: tabH, label });
     }
 
     // the page: one map's full board, full names, no truncation needed
