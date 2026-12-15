@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CAR_COLLISION_RADIUS } from './car';
-import { buildBreakerYard, paintBreakerRoad, paintBreakerYard } from './breakerYard';
+import { buildCoastQuirks, coastLandmarkReserve, paintCoastGround } from './coast-quirks';
 import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
@@ -10,6 +10,7 @@ import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrai
 import { bakeInterlagosChunks, blossom, brazilFlag, buildInterlagosModel, chaseMarker, chaseMarkerRadius, chaseMarkerSites, cornerBoard, cornerRange, corners, interlagosBoat, interlagosCornerDressing, interlagosSetPieces, juncaoHouse, skyline, terrace } from './interlagos';
 import { createSakuraCanopy, dressSakuraCircuit } from './sakura-scenery';
 import { dressMesa } from './mesaScenery';
+import { buildBreakerYard, paintBreakerRoad, paintBreakerYard } from './breakerYard';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -139,6 +140,8 @@ export interface MapDef {
   /** saltmarsh: a working quay of creosote mooring posts with cream caps
    *  marching through the shallows of the lake shore the circuit runs beside */
   pylonWall?: boolean;
+  /** Saltmarsh Coast's hand-placed hamlet, harbour and marsh life */
+  coastQuirks?: boolean;
   /** fence lines that close a gap between two branches of the circuit, as
    *  centreline points (x1, z1, x2, z2); the wall stops short of both roads */
   fences?: [number, number, number, number][];
@@ -246,6 +249,7 @@ export const MAPS: MapDef[] = [
     shoreReeds: true,
     marsh: true,
     pylonWall: true,
+    coastQuirks: true,
   },
   {
     id: 'alpine', name: 'Frostbite Pass', roadHalf: 4.2, smooth: true,
@@ -1556,6 +1560,11 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean,
     }
   }
 
+  if (map.coastQuirks) {
+    const water = [map.lake, ...(map.lakes ?? [])].filter((l) => !!l) as NonNullable<MapDef['lake']>[];
+    paintCoastGround(g, track, water, ROAD_HALF, (x, z) => [(x + HALF_G) * PPU, (z + HALF_G) * PPU], PPU);
+  }
+
   markRoad(track, (run, closed) =>
     dotted(g, run, 'rgba(246,246,240,0.62)', 0.16 * PPU, 1.9 * PPU, 2.4 * PPU, closed));
   if (map.id === 'breaker') paintBreakerRoad(g, HALF_G, PPU, track, ROAD_HALF);
@@ -2001,6 +2010,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   const shadows: Placement[] = [];
   const rnd = mulberry(90210);
   const taken: { x: number; z: number; r: number }[] = [];
+  if (map.coastQuirks) taken.push(...coastLandmarkReserve(track, ROAD_HALF));
 
   const inLake = (x: number, z: number, pad = 1) => {
     for (const lake of [map.lake, ...(map.lakes ?? [])]) {
@@ -2039,7 +2049,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const r = 4.2;
     if (!free(x, z, r)) return;
     const rot = Math.round(rnd() * 3) * (Math.PI / 2) + (rnd() - 0.5) * 0.15;
-    buildings[i % 3].push({ x, z, rot, scale: (map.buildingScale ?? 1) * (0.9 + rnd() * 0.25) });
+    buildings[map.coastQuirks ? (i % 2) * 2 : i % 3].push({ x, z, rot, scale: (map.buildingScale ?? 1) * (0.9 + rnd() * 0.25) });
     taken.push({ x, z, r });
     colliders.push({ x, z, r: 4.0 });
     shadows.push({ x, z, rot, scale: 1.35 });
@@ -2539,6 +2549,12 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       shadows.push({ x: wx, z: wz, rot: 0, scale: 0.5 });
     }
   }
+
+  const coastQuirks = map.coastQuirks ? buildCoastQuirks({
+    group, track, roadHalf: ROAD_HALF, half: HALF,
+    water: [map.lake, ...(map.lakes ?? [])].filter((l) => !!l) as NonNullable<MapDef['lake']>[],
+    cum, indexAt, nearestIndex, nearbyRoad, colliders, taken, shadows, addBox,
+  }) : undefined;
 
   /* Cacti: a desert garden in three species, built from the same flat box and
      colour vocabulary as the buttes below rather than from a light. Every prop
@@ -4108,6 +4124,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         p.needsUpdate = true;
       }
       if (racer) updateSakura?.();
+      coastQuirks?.update(t, racer);
       if (skidDirty) {
         skidTex.needsUpdate = true;
         skidDirty = false;
