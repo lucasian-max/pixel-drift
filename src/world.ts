@@ -1,12 +1,19 @@
 import * as THREE from 'three';
 import { CAR_COLLISION_RADIUS } from './car';
+import { buildCoastQuirks, coastLandmarkReserve, paintCoastGround } from './coast-quirks';
 import { instancedStack, loadSheet, shadowPatch, type Placement, type StackDef } from './stack';
 import { boardCrowdsProp, boardHitsProp, clearBoardPosition, clearTracksidePosition, type BoardFootprint } from './trackside';
 import { layoutId } from './layout-id.mjs';
 import { alpineSign, createLiftChairs, drawFisher, drawRescueSled, drawSkiRack } from './frostbite';
 import { drawFrostbiteSectors, paintFrostbiteSectors } from './frostbite-sectors';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
+import { bakeInterlagosChunks, blossom, brazilFlag, buildInterlagosModel, chaseMarker, chaseMarkerRadius, chaseMarkerSites, cornerBoard, cornerRange, corners, interlagosBoat, interlagosCornerDressing, interlagosSetPieces, juncaoHouse, skyline, terrace } from './interlagos';
+import { buildLastTrainScenery, LAST_TRAIN_ID, lastTrainMap, paintPassGround, passDeckHeight, passDriveHeight, passTerrainHeight } from './lastTrain';
+import type { RailSound } from './passRail';
 import { createSakuraCanopy, dressSakuraCircuit } from './sakura-scenery';
+import { dressMesa } from './mesaScenery';
+import { buildBreakerYard, paintBreakerRoad, paintBreakerYard } from './breakerYard';
+import { animateWater, SHORE_ROTATION, SWASH_WIDTH, waterRadii } from './water';
 
 /* All five are set from the active map in buildWorld. A map may widen its
    playfield (Interlagos needs 250 units across); maps
@@ -30,8 +37,10 @@ export interface World {
   roadHalf: number;
   /** half the playfield side: the car is kept inside it */
   half: number;
-  update(racer?: P2): void;
+  update(racer?: P2, lapSeconds?: number): void;
   colliders: Collider[];
+  obstacleContact?: (x: number, z: number, heading: number, model: THREE.Object3D, steer: number) =>
+    { nx: number; nz: number; depth: number } | undefined;
   roadAt(x: number, z: number): boolean;
   kerbAt(x: number, z: number): boolean;
   start: { x: number; z: number; heading: number };
@@ -40,6 +49,8 @@ export interface World {
   minimapPath: { x: number; z: number }[];
   track: { x: number; z: number }[];
   groundAt?: (x: number, z: number, heading: number, trackIdx?: number) => number;
+  deckSurfaceAt?: (x: number, z: number) => number | undefined;
+  trainSound?: RailSound;
   bridgeColliders?: Collider[];
 }
 
@@ -134,6 +145,8 @@ export interface MapDef {
   /** saltmarsh: a working quay of creosote mooring posts with cream caps
    *  marching through the shallows of the lake shore the circuit runs beside */
   pylonWall?: boolean;
+  /** Saltmarsh Coast's hand-placed hamlet, harbour and marsh life */
+  coastQuirks?: boolean;
   /** fence lines that close a gap between two branches of the circuit, as
    *  centreline points (x1, z1, x2, z2); the wall stops short of both roads */
   fences?: [number, number, number, number][];
@@ -241,6 +254,7 @@ export const MAPS: MapDef[] = [
     shoreReeds: true,
     marsh: true,
     pylonWall: true,
+    coastQuirks: true,
   },
   {
     id: 'alpine', name: 'Frostbite Pass', roadHalf: 4.2, smooth: true,
@@ -444,7 +458,7 @@ export const MAPS: MapDef[] = [
     mesas: [
       { x: -63.8, z: -17, r: 4.8, h: 5.7, rot: 0.3 },  // west carousel
       { x: 35, z: 0, r: 3.8, h: 4.8, rot: -0.4 },     // east hairpin pocket
-      { x: -19, z: 0, r: 1.45, h: 5.4, rot: 0.2 },   // middle hairpin spires
+      { x: -19, z: 0, r: 1.45, h: 9.1, rot: 0.2 },   // middle hairpin spires
       { x: -15.1, z: 1, r: 1.15, h: 4.3, rot: -0.5 },
       { x: -16.4, z: -2.2, r: 0.85, h: 3.4, rot: 0.7 },
     ],
@@ -480,6 +494,7 @@ export const MAPS: MapDef[] = [
     // survey centreline assembled, smoothed and fitted to 160 control points
     // with the tightest folds opened for the game's road width.
     world: 250,
+    groundPad: 40,
     ctrl: [
       [-118.34, 69.83], [-119.11, 59.96], [-120.72, 50.12], [-121.73, 40.20], [-121.75, 30.24], [-120.50, 20.35], [-118.79, 10.53],
       [-116.71, 0.77], [-114.44, -8.93], [-114.21, -18.88], [-113.78, -28.81], [-110.93, -38.36], [-108.06, -47.91], [-105.30, -57.49],
@@ -527,9 +542,7 @@ export const MAPS: MapDef[] = [
       [47, -15], [49, -6.5], [51.5, 2.3], [54, 11],
       [56.5, 19.5], [59, 28], [61.5, 36.5], [64, 43],
     ],
-    // late afternoon in São Paulo: the sun is low and warm and the haze takes
-    // the edge off the green
-    sky: '#e9a173',
+    sky: '#63754f',
     grandstands: true,
     armco: true,
     flagKerbs: true,
@@ -556,6 +569,27 @@ export const MAPS: MapDef[] = [
         { x: 18, z: 37, r: 15 },
       ],
     },
+  },
+  lastTrainMap,
+  {
+    id: 'breaker', name: 'Breaker Yard', roadHalf: 4.3,
+    world: 196, groundPad: 18, startNear: [-61, 32], sky: '#c2a28a',
+    ctrl: [
+      [-61, 36], [-61, 18], [-63, 0], [-64, -17], [-58, -35], [-45, -46],
+      [-32, -47], [-21, -41], [-11, -41], [0, -49], [12, -51], [23, -44],
+      [33, -39], [44, -38], [59, -33], [72, -22], [81, -7], [83, 9],
+      [79, 25], [70, 39], [57, 49], [41, 54], [24, 55], [8, 53],
+      [-10, 51], [-28, 54], [-45, 54], [-55, 48],
+    ],
+    palette: {
+      grass: '#636763', tones: ['#6a706c', '#545a59', '#757773', '#5d605e', '#83847b'],
+      bladeA: '#8a8a7d', bladeB: '#4d5554',
+      sand: '#9b8c78', water: '#355a60', waterLt: 'rgba(142,177,167,0.45)',
+      shoulder: '#8d8c83', asphalt: '#383e43', grainA: '#555e61', grainB: '#272e33',
+      line: '#d9c3a0', kerbA: '#d98457', kerbB: '#43859b',
+    },
+    dressing: { groves: [] },
+    props: { trees: 0, rocks: 0, buildings: 0, lampStride: 1000, rockScale: 1 },
   },
 ];
 
@@ -727,7 +761,8 @@ function dotted(ctx: CanvasRenderingContext2D, pts: P2[], color: string, width: 
   ctx.restore();
 }
 
-function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean): HTMLCanvasElement {
+function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean,
+  waterMask: CanvasRenderingContext2D | undefined, runoff?: P2[][]): HTMLCanvasElement {
   const cv = document.createElement('canvas');
   cv.width = cv.height = PX;
   const g = cv.getContext('2d')!;
@@ -740,6 +775,8 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
   g.fillStyle = map.palette.grass;
   g.fillRect(0, 0, PX, PX);
   paintTerrain(g, PX, PPU, map.id);
+  if (map.id === LAST_TRAIN_ID) paintPassGround(g, PX, PPU);
+  if (map.id === 'breaker') paintBreakerYard(g, HALF_G, PPU);
 
   const tones = map.palette.tones;
   for (let i = 0; i < 42000; i++) {
@@ -850,7 +887,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
      runs by the water a sandy shoulder carries the beach right up to the verge. */
   if (map.marsh) {
     const water = [map.lake, ...(map.lakes ?? [])].filter((l) => !!l) as NonNullable<MapDef['lake']>[];
-    const ca = Math.cos(0.35), sa = Math.sin(0.35);
+    const ca = Math.cos(SHORE_ROTATION), sa = Math.sin(SHORE_ROTATION);
     const inWater = (x: number, z: number, pad = 0) => water.some((l) => {
       const dx = x - l.x, dz = z - l.z;
       const u = dx * ca + dz * sa, v = -dx * sa + dz * ca;
@@ -860,12 +897,12 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       track.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r);
     const C = 3;   // one art pixel, in texture pixels
     const snap = (v: number) => Math.floor(v / C) * C;
-    const disc = (wx: number, wz: number, r: number, color: string) => {
+    const disc = (wx: number, wz: number, r: number, color: string, ctx = g) => {
       const cx = (wx + HALF_G) * PPU, cy = (wz + HALF_G) * PPU, rp = r * PPU;
-      g.fillStyle = color;
+      ctx.fillStyle = color;
       for (let y = snap(cy - rp); y <= cy + rp; y += C) {
         for (let x = snap(cx - rp); x <= cx + rp; x += C) {
-          if ((x + C / 2 - cx) ** 2 + (y + C / 2 - cy) ** 2 <= rp * rp) g.fillRect(x, y, C, C);
+          if ((x + C / 2 - cx) ** 2 + (y + C / 2 - cy) ** 2 <= rp * rp) ctx.fillRect(x, y, C, C);
         }
       }
     };
@@ -925,6 +962,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       const width = (i: number) => w * (1 - (i / Math.max(1, path.length)) * 0.55);
       path.forEach((p, i) => disc(p.x, p.z, width(i) + 0.5, '#6f6a4c'));
       path.forEach((p, i) => disc(p.x, p.z, width(i), map.palette.water));
+      if (waterMask) path.forEach((p, i) => disc(p.x, p.z, width(i), '#000', waterMask));
       path.forEach((p, i) => {
         if (i % 3) return;
         disc(p.x, p.z, width(i) * 0.35, '#4f8fa0');
@@ -1043,13 +1081,21 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
   for (const lake of [map.lake, ...(map.lakes ?? [])]) {
     if (!lake) continue;
     const lx = (lake.x + HALF_G) * PPU, ly = (lake.z + HALF_G) * PPU;
+    const [rx, rz] = waterRadii(lake);
+    if (waterMask) {
+      const swash = map.id === 'coast' ? SWASH_WIDTH : 0;
+      waterMask.fillStyle = '#fff';
+      waterMask.beginPath();
+      waterMask.ellipse(lx, ly, (rx + swash) * PPU, (rz + swash) * PPU, SHORE_ROTATION, 0, Math.PI * 2);
+      waterMask.fill();
+    }
     g.fillStyle = map.palette.sand;
     g.beginPath();
     g.ellipse(lx, ly, lake.rx * PPU, lake.rz * PPU, 0.35, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = map.palette.water;
     g.beginPath();
-    g.ellipse(lx, ly, (lake.rx - 2) * PPU, (lake.rz - 1.8) * PPU, 0.35, 0, Math.PI * 2);
+    g.ellipse(lx, ly, rx * PPU, rz * PPU, SHORE_ROTATION, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = map.palette.waterLt;
     g.beginPath();
@@ -1079,11 +1125,13 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       g.ellipse(lx, ly, (lake.rx - 2) * 0.58 * PPU, (lake.rz - 1.8) * 0.58 * PPU, 0.35, 0, Math.PI * 2);
       g.fill();
       g.restore();
-      g.strokeStyle = 'rgba(226,246,244,0.42)';
-      g.lineWidth = 1.6;
-      g.beginPath();
-      g.ellipse(lx, ly, (lake.rx - 2) * PPU, (lake.rz - 1.8) * PPU, 0.35, 0, Math.PI * 2);
-      g.stroke();
+      if (map.id !== 'coast') {
+        g.strokeStyle = 'rgba(226,246,244,0.42)';
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.ellipse(lx, ly, rx * PPU, rz * PPU, SHORE_ROTATION, 0, Math.PI * 2);
+        g.stroke();
+      }
       for (let i = 0; i < 170; i++) {
         const t = rnd() * Math.PI * 2;
         const p = at(Math.cos(t) * (lake.rx - 2) * (0.94 + rnd() * 0.05),
@@ -1100,36 +1148,6 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       }
     }
 
-    /* The quay's surf: where the pylon wall stands the waterline carries a
-       broad cream band inside it — surf breaking on a working shore — and only
-       along the arc the circuit runs beside. */
-    if (map.pylonWall) {
-      const ca2 = Math.cos(0.35), sa2 = Math.sin(0.35);
-      const nearRoad = (x: number, z: number, r: number) =>
-        track.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r);
-      const surf = (f: number, w: number, color: string) => {
-        g.strokeStyle = color;
-        g.lineWidth = w;
-        g.beginPath();
-        let pen = false;
-        for (let s = 0; s <= 64; s++) {
-          const t = (s / 64) * Math.PI * 2;
-          const wx = lake.x + Math.cos(t) * (lake.rx - 2) * f * ca2
-            - Math.sin(t) * (lake.rz - 1.8) * f * sa2;
-          const wz = lake.z + Math.cos(t) * (lake.rx - 2) * f * sa2
-            + Math.sin(t) * (lake.rz - 1.8) * f * ca2;
-          if (!nearRoad(wx, wz, ROAD_HALF + 17)) { pen = false; continue; }
-          const px = (wx + HALF_G) * PPU, py = (wz + HALF_G) * PPU;
-          pen ? g.lineTo(px, py) : g.moveTo(px, py);
-          pen = true;
-        }
-        g.stroke();
-      };
-      surf(0.965, 3.6, 'rgba(238,247,243,0.30)');
-      surf(0.925, 2.2, 'rgba(244,250,246,0.34)');
-      surf(0.885, 1.6, 'rgba(226,246,244,0.30)');
-    }
-
     /* Interlagos runs between its lakes, so the arcs the racing line can see
        get a real shore: the sand runs out from the waterline toward the
        circuit — a shelf the tyre wall stands on — with a pale lip where the
@@ -1139,11 +1157,19 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       const ca2 = Math.cos(0.35), sa2 = Math.sin(0.35);
       const nearRoad = (x: number, z: number, r: number) =>
         track.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r);
-      const shelf = (f: number, w: number, color: string) => {
+      const shelf = (f: number, w: number, color: string, wet = false) => {
         g.strokeStyle = color;
         g.lineWidth = w;
         g.lineCap = 'round';
         g.beginPath();
+        if (waterMask) {
+          waterMask.save();
+          waterMask.globalCompositeOperation = wet ? 'source-over' : 'destination-out';
+          waterMask.strokeStyle = '#fff';
+          waterMask.lineWidth = w;
+          waterMask.lineCap = 'round';
+          waterMask.beginPath();
+        }
         let pen = false;
         for (let s = 0; s <= 96; s++) {
           const t = (s / 96) * Math.PI * 2;
@@ -1154,16 +1180,23 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
           if (!nearRoad(wx, wz, ROAD_HALF + 18)) { pen = false; continue; }
           const px = (wx + HALF_G) * PPU, py = (wz + HALF_G) * PPU;
           pen ? g.lineTo(px, py) : g.moveTo(px, py);
+          if (waterMask) {
+            pen ? waterMask.lineTo(px, py) : waterMask.moveTo(px, py);
+          }
           pen = true;
         }
         g.stroke();
+        if (waterMask) {
+          waterMask.stroke();
+          waterMask.restore();
+        }
       };
       // the shelf itself, sand run out from the waterline toward the verge
       shelf(1.04, 5.5 * PPU, map.palette.sand);
       // dry cream at the top of it, where feet and tyres have been
       shelf(1.09, 1.2 * PPU, 'rgba(246,236,206,0.8)');
       // and shallow water lapping over the lip, inside the waterline
-      shelf(0.975, 1.6 * PPU, map.palette.waterLt);
+      shelf(0.975, 1.6 * PPU, map.palette.waterLt, true);
       g.lineCap = 'butt';
     }
   }
@@ -1352,6 +1385,18 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
     }
   }
 
+  if (map.id === 'interlagos') {
+    const path = (points: number[][], color: string, width: number) =>
+      strokePath(g, points.map(([x, z]) => ({ x, z })), color, width * PPU, false);
+    path([[33, 90], [35, 96], [39, 101], [42, 108], [37, 114], [31, 117], [23, 121]], '#9e7651', 4.6);
+    path([[35, 96], [43, 95], [48, 98], [50, 106], [47, 115], [40, 117]], '#97694c', 10.2);
+    path([[33, 90], [35, 96], [39, 101], [42, 108], [37, 114], [31, 117], [23, 121]], '#b3a28a', 1.75);
+    path([[38, 100], [44, 98], [47, 101], [47, 110], [43, 115], [37, 114]], '#c2a07c', 1.35);
+    path([[-2, 80], [0.5, 83.6], [3.6, 85.6], [4, 89.2], [8, 94.5], [11, 96.5]], '#9e7651', 2.7);
+    path([[26, 74], [27.5, 78.4], [32.1, 85.9], [35.6, 91.6], [36, 96], [38, 101]], '#b3a28a', 2.5);
+    path([[18, 102.7], [11.8, 104.3], [7.2, 101.3], [2.2, 103.1], [-3, 104]], '#9e7651', 2.6);
+  }
+
   /* Gravel: every corner that actually asks something of the car gets a
      painted run-off apron behind it, with the red and white band along its far
      edge. Paint both before the shoulders and asphalt so the full width of
@@ -1381,6 +1426,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
       // a run-off that would run into a lake just muddles the shore: skip it
       if (outer.some((p) => [map.lake, ...(map.lakes ?? [])].some((l) => l
         && ((p.x - l.x) / (l.rx + 1.6)) ** 2 + ((p.z - l.z) / (l.rz + 1.6)) ** 2 < 1))) continue;
+      runoff?.push(inner.concat([...outer].reverse()));
       g.beginPath();
       inner.forEach((p, idx) => {
         const x = (p.x + HALF_G) * PPU, y = (p.z + HALF_G) * PPU;
@@ -1420,6 +1466,11 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
   }
   strokePath(g, track, map.palette.shoulder, (ROAD_HALF * 2 + 1.6) * PPU);
   strokePath(g, track, map.palette.asphalt, ROAD_HALF * 2 * PPU);
+  if (waterMask) {
+    waterMask.globalCompositeOperation = 'destination-out';
+    strokePath(waterMask, track, '#fff', (ROAD_HALF * 2 + 1.6) * PPU);
+    waterMask.globalCompositeOperation = 'source-over';
+  }
 
   g.globalAlpha = 1;
   for (let i = 0; i < 24000; i++) {
@@ -1479,6 +1530,24 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
     });
   }
 
+  if (map.id === 'mesa') {
+    for (const [x, z] of [[35, -23], [-28, 4], [34, 15], [-50, -22]]) {
+      const center = track.reduce((best, p, i) =>
+        Math.hypot(p.x - x, p.z - z) < Math.hypot(track[best].x - x, track[best].z - z) ? i : best, 0);
+      const side = Math.sign(curvature(track, center));
+      const scuff = (from: number, length: number, offset: number, sweep: number) =>
+        Array.from({ length }, (_, j) => {
+          const i = (center + from + j + track.length) % track.length;
+          const bow = Math.sin(j * Math.PI / (length - 1));
+          return edgeAt(track, i, side * (ROAD_HALF + offset + bow * sweep));
+        });
+      strokePath(g, scuff(-13, 36, 0.74, 0.18), '#754832', 0.27 * PPU, false);
+      strokePath(g, scuff(-9, 34, 1.17, 0.15), '#754832', 0.23 * PPU, false);
+      dotted(g, scuff(-9, 28, 0.74, 0.18), '#593b2f', 0.16 * PPU, 0.27 * PPU, 0.17 * PPU, false);
+      strokePath(g, scuff(-21, 14, 1.05, 0.17), '#6c4835', 0.24 * PPU, false);
+    }
+  }
+
   /* Flag kerbs: the corners the gravel belongs to also swap the plain white
      and red pair for the flag's green and yellow, so the kerb itself tells you
      where the work is. */
@@ -1500,8 +1569,14 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
     }
   }
 
+  if (map.coastQuirks) {
+    const water = [map.lake, ...(map.lakes ?? [])].filter((l) => !!l) as NonNullable<MapDef['lake']>[];
+    paintCoastGround(g, track, water, ROAD_HALF, (x, z) => [(x + HALF_G) * PPU, (z + HALF_G) * PPU], PPU, waterMask);
+  }
+
   markRoad(track, (run, closed) =>
     dotted(g, run, 'rgba(246,246,240,0.62)', 0.16 * PPU, 1.9 * PPU, 2.4 * PPU, closed));
+  if (map.id === 'breaker') paintBreakerRoad(g, HALF_G, PPU, track, ROAD_HALF);
 
   const si = startIndex(track, map);
   const s = track[si], s2 = track[(si + 3) % track.length];
@@ -1527,6 +1602,17 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean)
     }
   }
   g.restore();
+
+  if (map.id === 'interlagos') {
+    const span = 26 * PPU;
+    for (const [x, z, dx, dz] of [[0, 0, span, 0], [PX, 0, -span, 0], [0, 0, 0, span], [0, PX, 0, -span]]) {
+      const fade = g.createLinearGradient(x, z, x + dx, z + dz);
+      fade.addColorStop(0, map.sky!);
+      fade.addColorStop(1, '#63754f00');
+      g.fillStyle = fade;
+      g.fillRect(Math.min(x, x + dx), Math.min(z, z + dz), Math.abs(dx) || PX, Math.abs(dz) || PX);
+    }
+  }
 
   return cv;
 }
@@ -1702,6 +1788,7 @@ function arrowTexture(dir: number): THREE.Texture {
 
 export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<World> {
   const map = MAPS.find((m) => m.id === mapId) ?? MAPS[0];
+  const railPass = map.id === LAST_TRAIN_ID;
   const rockSprite = map.id === 'mesa' ? 'rock-mesa' : map.snow ? 'rock-snow' : 'rock';
   const markerSprite = map.id === 'coast' ? 'harbor-post' : map.id === 'sakura' ? 'toro'
     : map.snow ? 'slalom-pole' : 'lamp';
@@ -1724,7 +1811,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   GX = WORLD + 2 * (map.groundPad ?? 4);
   // a wide playfield needs more pixels per unit or the ground goes soft; a
   // padded one keeps the default 2048 px over 180 m so its pixel art holds
-  PX = WORLD > 300 ? 3072 : Math.round((2048 * GX) / 180);
+  PX = WORLD > 300 ? 3072 : Math.round((2048 * (map.id === 'interlagos' ? WORLD + 8 : GX)) / 180);
   HALF_G = GX / 2;
   PPU = PX / GX;
   HALF = WORLD / 2;
@@ -1762,7 +1849,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       upperIdx: dir === t0 ? i0 : i1,
     };
   }
-  const terrainHeight = map.snowGear ? frostbiteHeight : () => 0;
+  const terrainHeight = railPass ? passTerrainHeight : map.snowGear ? frostbiteHeight : () => 0;
   const onUpperBranch = (i: number) => {
     if (!bridge) return false;
     const d = Math.abs(i - bridge.upperIdx);
@@ -1776,6 +1863,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     return bridge.height * (1 - t * t);
   };
   const groundAt = (x: number, z: number, heading: number, trackIdx?: number) => {
+    if (railPass) return passDriveHeight(x, z);
     if (!bridge) return terrainHeight(x, z);
     if (trackIdx !== undefined && !onUpperBranch(trackIdx)) return 0;
     const dx = x - bridge.cx, dz = z - bridge.cz;
@@ -1837,26 +1925,33 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     return false;
   };
 
+  const lakes = [map.lake, ...(map.lakes ?? [])].filter(lake => lake !== undefined);
+  let waterMask: CanvasRenderingContext2D | undefined;
+  if (lakes.length && !map.snowGear) {
+    const mask = document.createElement('canvas');
+    mask.width = mask.height = PX;
+    waterMask = mask.getContext('2d')!;
+  }
+  const runoff: P2[][] = [];
   const canvas = paintGround(track, map, (i) => {
     const p = track[i];
     return !!bridge && onUpperBranch(i)
       && Math.abs((p.x - bridge.cx) * bridge.dirx + (p.z - bridge.cz) * bridge.dirz) < bridge.ramp;
-  });
+  }, waterMask, map.id === 'interlagos' ? runoff : undefined);
   const groundTex = new THREE.CanvasTexture(canvas);
   groundTex.magFilter = THREE.NearestFilter;
   groundTex.minFilter = THREE.NearestFilter;
   groundTex.generateMipmaps = false;
   groundTex.colorSpace = THREE.SRGBColorSpace;
   groundTex.anisotropy = 4;
-  const groundGeo = new THREE.PlaneGeometry(GX, GX, map.snowGear ? 64 : 1, map.snowGear ? 64 : 1);
-  if (map.snowGear) {
+  const divisions = railPass ? 192 : map.snowGear ? 64 : 1;
+  const groundGeo = new THREE.PlaneGeometry(GX, GX, divisions, divisions);
+  if (divisions > 1) {
     const pos = groundGeo.attributes.position;
     for (let i = 0; i < pos.count; i++) pos.setZ(i, terrainHeight(pos.getX(i), -pos.getY(i)));
   }
-  const ground = new THREE.Mesh(
-    groundGeo,
-    new THREE.MeshBasicMaterial({ map: groundTex, toneMapped: false }),
-  );
+  const groundMat = new THREE.MeshBasicMaterial({ map: groundTex, toneMapped: false });
+  const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.name = 'terrain-surface';
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = 0;
@@ -1868,8 +1963,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   const skidCtx = skidCanvas.getContext('2d')!;
   const skidTex = new THREE.CanvasTexture(skidCanvas);
   skidTex.colorSpace = THREE.SRGBColorSpace;
-  const skidGeo = map.snowGear ? groundGeo.clone() : new THREE.PlaneGeometry(WORLD, WORLD);
-  if (map.snowGear) {
+  const skidGeo = divisions > 1 ? groundGeo.clone() : new THREE.PlaneGeometry(WORLD, WORLD);
+  if (divisions > 1) {
     const uv = skidGeo.attributes.uv;
     for (let i = 0; i < uv.count; i++) {
       uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * GX / WORLD, 0.5 + (uv.getY(i) - 0.5) * GX / WORLD);
@@ -1927,9 +2022,12 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   };
 
   const colliders: Collider[] = [];
+  const breaker = map.id === 'breaker' ? buildBreakerYard(track, ROAD_HALF, colliders) : undefined;
+  if (breaker) group.add(breaker.group);
   const shadows: Placement[] = [];
   const rnd = mulberry(90210);
   const taken: { x: number; z: number; r: number }[] = [];
+  if (map.coastQuirks) taken.push(...coastLandmarkReserve(track, ROAD_HALF));
 
   const inLake = (x: number, z: number, pad = 1) => {
     for (const lake of [map.lake, ...(map.lakes ?? [])]) {
@@ -1968,7 +2066,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const r = 4.2;
     if (!free(x, z, r)) return;
     const rot = Math.round(rnd() * 3) * (Math.PI / 2) + (rnd() - 0.5) * 0.15;
-    buildings[i % 3].push({ x, z, rot, scale: (map.buildingScale ?? 1) * (0.9 + rnd() * 0.25) });
+    buildings[map.coastQuirks ? (i % 2) * 2 : i % 3].push({ x, z, rot, scale: (map.buildingScale ?? 1) * (0.9 + rnd() * 0.25) });
     taken.push({ x, z, r });
     colliders.push({ x, z, r: 4.0 });
     shadows.push({ x, z, rot, scale: 1.35 });
@@ -2250,6 +2348,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   const bakeBoxes = (root: THREE.Object3D) => {
     const byColor = new Map<number, THREE.Matrix4[]>();
     const marked: THREE.Object3D[] = [];
+    const chunks: { matrix: THREE.Matrix4; color: number }[] = [];
     root.traverse((o) => {
       const box = o.userData.box as { w: number; h: number; d: number; color: number } | undefined;
       if (!box) return;
@@ -2257,10 +2356,15 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       o.updateWorldMatrix(true, false);
       const s = new THREE.Matrix4().makeScale(box.w, box.h, box.d);
       const m = new THREE.Matrix4().multiplyMatrices(o.matrixWorld, s);
+      if (map.id === 'interlagos') {
+        chunks.push({ matrix: m, color: box.color });
+        return;
+      }
       const list = byColor.get(box.color);
       if (list) list.push(m); else byColor.set(box.color, [m]);
     });
     for (const o of marked) o.removeFromParent();
+    if (chunks.length) root.add(bakeInterlagosChunks(chunks));
     for (const [color, mats] of byColor) {
       const mesh = new THREE.InstancedMesh(UNIT_BOX, basic(color), mats.length);
       mats.forEach((m, i) => mesh.setMatrixAt(i, m));
@@ -2270,12 +2374,20 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     }
   };
 
+  const character = map.id === 'interlagos' ? new THREE.Group() : undefined;
+  const characterGeometry = character && new THREE.BoxGeometry(1, 1, 1);
+  const characterMaterial = character && new THREE.MeshBasicMaterial();
+  if (character) {
+    character.name = 'interlagos-character';
+    group.add(character);
+  }
+
   if (map.grandstands) {
     let ccx = 0, ccz = 0;
     for (const p of track) { ccx += p.x; ccz += p.z; }
     ccx /= track.length; ccz /= track.length;
     const standStart = startIndex(track, map);
-    const seatColours = [0xe0513f, 0xf2eee1, 0x2b6d7a];
+    const seatColours = character ? [0x25724e, 0xdbb342, 0x42617a] : [0xe0513f, 0xf2eee1, 0x2b6d7a];
     const headingAt = (i: number) => {
       const p = track[i % track.length], q = track[(i + 1) % track.length];
       return Math.atan2(q.z - p.z, q.x - p.x);
@@ -2313,6 +2425,35 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       addBox(g, 0.40, 1.35, 13.6, 0x2b2d33, side * 3.0, 0.68, 0);
       addBox(g, 0.14, 0.70, 7.0, 0xe0513f, side * -3.0, 1.45, 0);
       addBox(g, 0.10, 0.18, 13.4, 0xf2eee1, side * 3.0, 1.40, 0);
+      if (characterGeometry && characterMaterial) {
+        const crowd = buildInterlagosModel('Arquibancada crowd', (box) => {
+          const shirts = [0xffcf36, 0x39b868, 0xffe9be, 0x2c70b7, 0xec8348];
+          for (let row = 0; row < 4; row++) {
+            for (let seat = 0; seat < 25; seat++) {
+              if (seat === 8 || seat === 17) continue;
+              const rx = side * (-1.9 + row * 1.2);
+              const y = 0.775 + row * 0.46, z = (seat - 12) * 0.49;
+              const shirt = shirts[(seat * 7 + row * 3 + k) % shirts.length];
+              const bob = (seat * 11 + row * 5) % 4 * 0.057;
+              box(0.28, 0.34 + bob, 0.39, shirt, rx, y + 0.17 + bob / 2, z);
+              box(0.22, 0.23, 0.23, (seat + row) % 2 ? 0xeec49a : 0xa16442, rx, y + 0.45 + bob, z);
+              if (seat % 6 === row) box(0.14, 0.33, 0.12, shirt, rx - side * 0.06, y + 0.45, z + 0.22);
+            }
+          }
+          for (const z of [-4.2, -0.45, 3.8]) {
+            const flag = (w: number, h: number, d: number, color: number, fx: number, fy: number, fz: number) =>
+              box(d, h, w, color, side * (2.56 - fz), fy, z + fx);
+            brazilFlag(flag, 0, 2.82, 0, k % 2 ? -1 : 1);
+          }
+          for (const [i, z] of [-4.32, 0, 4.32].entries()) {
+            const colors = [0x0b8053, 0x3969a1, 0xe4b92e];
+            box(0.12, 0.61, 2.15, colors[(i + k) % 3], -side * 3.11, 1.49, z);
+            for (let stripe = -2; stripe <= 2; stripe++)
+              box(0.04, 0.18 + (stripe & 1) * 0.14, 0.22, 0xf6e9bf, -side * 3.18, 1.48, z + stripe * 0.35);
+          }
+        }, characterGeometry, characterMaterial);
+        g.add(crowd);
+      }
       group.add(g);
       colliders.push({ x, z, r: 7.0 });
     };
@@ -2425,6 +2566,15 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       shadows.push({ x: wx, z: wz, rot: 0, scale: 0.5 });
     }
   }
+
+  const coastQuirks = map.coastQuirks ? buildCoastQuirks({
+    group, track, roadHalf: ROAD_HALF, half: HALF,
+    water: lakes,
+    cum, indexAt, nearestIndex, nearbyRoad, colliders, taken, shadows, addBox,
+  }) : undefined;
+  const updateWater = waterMask
+    ? animateWater(groundMat, waterMask.canvas, GX, lakes, map.id === 'coast', coastQuirks?.rippleBoats ?? [])
+    : undefined;
 
   /* Cacti: a desert garden in three species, built from the same flat box and
      colour vocabulary as the buttes below rather than from a light. Every prop
@@ -2629,8 +2779,21 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         const f = 1 - i * 0.11;
         const wx = (i % 2 ? 1.08 : 0.92) * f;
         const wz = (i % 2 ? 0.88 : 1.04) * f;
-        addBox(g, m.r * 2 * wx, band, m.r * 1.55 * wz, strata[i % strata.length],
-          (i % 2 ? -0.05 : 0.06) * m.r, band * (i + 0.5), (i % 2 ? 0.05 : -0.06) * m.r);
+        const x = (i % 2 ? -0.05 : 0.06) * m.r;
+        const z = (i % 2 ? 0.05 : -0.06) * m.r;
+        const w = m.r * 2 * wx, d = m.r * 1.55 * wz;
+        const seam = (i % 2 ? 0.48 : 0.37) * band;
+        const layers = map.id === 'mesa' ? [
+          [seam - band * 0.16, strata[i]],
+          [band * 0.16, 0xe5ab75],
+          [band * 0.10, 0x833f34],
+          [band - seam - band * 0.10, strata[i]],
+        ] : [[band, strata[i]]];
+        let y = band * i;
+        for (const [h, color] of layers) {
+          addBox(g, w, h, d, color, x, y + h / 2, z);
+          y += h;
+        }
       }
       addBox(g, m.r * 2 * 0.72, 0.5, m.r * 1.55 * 0.72, 0xd79566, 0, m.h + 0.25, 0);
       /* talus: the scree apron the rock has shed, with a few slabs come loose.
@@ -3278,7 +3441,35 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   group.add(instancedStack(map.snow ? snowTex : pineTex, map.snow ? defs.snowpine : defs.pine, pines, tint));
   group.add(instancedStack(sakuraTex, defs.sakura, sakuras, tint));
   group.add(instancedStack(palmTex, defs.palm, palms, tint));
-  group.add(instancedStack(rockTex, defs.rock, rocks, tint));
+  const gardenRocks = character ? rocks.filter(({ x, z }, i) => i % 4 !== 0
+    && nearbyRoad(x, z, ROAD_HALF + 23) && !nearbyRoad(x, z, ROAD_HALF + 6.4)) : [];
+  if (!character) group.add(instancedStack(rockTex, defs.rock, rocks, tint));
+  if (character && characterGeometry && characterMaterial && gardenRocks.length) {
+    const garden = new THREE.Group();
+    garden.name = 'Interlagos flowering groves';
+    const beds = new Map<string, Placement[]>();
+    for (const rock of rocks) {
+      const key = `${Math.floor(rock.x / 23)}:${Math.floor(rock.z / 23)}`;
+      const bed = beds.get(key) ?? [];
+      bed.push(rock);
+      beds.set(key, bed);
+    }
+    let tree = 0;
+    for (const bed of beds.values()) {
+      garden.add(buildInterlagosModel('Ipê and jacaranda', (put) => {
+        for (const rock of bed) {
+          const { x, z, scale } = rock;
+          if (gardenRocks.includes(rock) && tree++ % 3 === 0) {
+            blossom((w, h, d, color, dx, y, dz, tilt) => put(w, h, d, color, x + dx, y, z + dz, tilt), Math.floor(tree / 3) % 3, 0.8);
+          } else {
+            put(0.93 * scale, 0.43 * scale, 0.76 * scale, 0x8c806b, x, 0.18 * scale, z, 0, rock.rot);
+            put(0.67 * scale, 0.22 * scale, 0.64 * scale, 0xaa9a7e, x + 0.05, 0.42 * scale, z, 0.15, rock.rot);
+          }
+        }
+      }, characterGeometry, characterMaterial));
+    }
+    group.add(garden);
+  }
   if (fenceTex) group.add(instancedStack(fenceTex, defs.snowFence, snowFences, tint));
   group.add(instancedStack(tyreTex, defs.tyres, tyres, tint));
   group.add(instancedStack(bldA, defs.bldA, buildings[0], tint));
@@ -3317,6 +3508,16 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       c2.fillStyle = '#ffce00';
       c2.font = 'bold 21px monospace';
       c2.fillText(sector ? 'RETA OPOSTA' : 'INTERLAGOS', 128, 35);
+    } else if (railPass) {
+      c2.fillStyle = '#29283c'; c2.fillRect(0, 10, 256, 38);
+      c2.fillStyle = '#ffd79b';
+      c2.font = 'bold 19px monospace';
+      c2.fillText('LAST TRAIN PASS', 128, 34);
+    } else if (map.id === 'breaker') {
+      c2.fillStyle = '#313b42'; c2.fillRect(0, 10, 256, 38);
+      c2.fillStyle = '#edbb60';
+      c2.font = 'bold 21px monospace';
+      c2.fillText('BREAKER YARD', 128, 35);
     } else {
       c2.font = 'bold 16px monospace';
       c2.fillText('PIXEL DRIFT', 128, 34);
@@ -3328,7 +3529,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const bannerGeo = new THREE.PlaneGeometry(span - 0.6, 0.95);
     for (const zside of [0.19, -0.19]) {
       const banner = new THREE.Mesh(bannerGeo, new THREE.MeshBasicMaterial({
-        map: tex, side: THREE.DoubleSide, toneMapped: false,
+        map: tex, side: railPass ? THREE.FrontSide : THREE.DoubleSide, toneMapped: false,
       }));
       banner.position.set(0, 4.6, zside);
       banner.rotation.y = zside > 0 ? 0 : Math.PI;
@@ -3395,7 +3596,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     [defs.bldA, buildings[0]], [defs.bldB, buildings[1]], [defs.bldC, buildings[2]],
   ];
   const visualObstacles = staticProps.flatMap(([def, placements]) => placements.map((p) => propBounds(def, p)));
-  {
+  if (!railPass) {
     const furniture = new THREE.Group();
     const postColor = 0x24262b;
     const n = track.length;
@@ -3536,7 +3737,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         if (placeBoard(x, z, rot, tex, w, h, banner ? 1.15 : 1.2)) brSpots.push(i);
       };
       spot(50, true, 'SENNA', true, 5.4, 1.7);          // run-up to turn 1
-      spot(56, true, 'AYRTON', false, 4.2, 1.35);
+      spot(56, true, 'S DO SENNA', false, 4.2, 1.35);
       spot(64, false, 'SENNA', true, 1.6, 3.6, true);   // inside of turn 1
       spot(72, true, 'S DO SENNA', true, 4.6, 1.45);    // outside of turn 2
       spot(80, true, 'BRASIL', false, 4.2, 1.35);
@@ -3581,7 +3782,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   const markerRadius = markerDef.worldW * 0.56;
   const markerColliderRadius = 0.28;
   const relocatedRoadClearance = ROAD_HALF + 0.7 + CAR_COLLISION_RADIUS + markerColliderRadius;
-  for (let i = 0; i < track.length; i += (map.props?.lampStride ?? 58)) {
+  for (let i = 0; !railPass && i < track.length; i += (map.props?.lampStride ?? 58)) {
     const p = track[i], q = track[(i + 6) % track.length];
     const dx = q.x - p.x, dz = q.z - p.z;
     const len = Math.hypot(dx, dz) || 1;
@@ -3615,6 +3816,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   }
 
   const life = sceneryExists(map.id) ? createSceneryLife(map.id, HALF) : undefined;
+  let updateMesa: (() => void) | undefined;
   if (sceneryExists(map.id)) {
     const biome = map.id;
     const scenery = new THREE.Group();
@@ -3647,6 +3849,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       shadows.push({ x, z, rot: prop.rotation.y, scale: r });
       return true;
     };
+    if (biome === 'mesa') updateMesa = dressMesa(group, addBox, bakeBoxes, ROAD_HALF, nearbyRoad, visualObstacles, colliders);
     for (const [k, fraction] of [0, 0.21, 0.42, 0.63, 0.84].entries()) {
       const target = cum[si] + lapLen * fraction + 5;
       const slots = [0, -3, 3, -6, 6, -9, 9, -12, 12];
@@ -3680,6 +3883,170 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       }
     }
     group.add(scenery, dressing);
+
+    if (character && characterGeometry && characterMaterial) {
+      const sites: { x: number; z: number; r: number }[] = [];
+      const touches = (x: number, z: number, r: number, objects: typeof sites) =>
+        objects.some((o) => Math.hypot(o.x - x, o.z - z) < r + o.r + 0.5);
+      const sitesAt = (sample: number, side: number, gaps: number[]) => {
+        const home = track[sample];
+        return [0, -4, 4, -8, 8, -12, 12, -17, 17].flatMap((ahead) =>
+          [side, -side].flatMap((s) => gaps.map((gap) => {
+            const { x, z } = edgeAt(track, sample + ahead, s * (ROAD_HALF + gap));
+            return [x, z, Math.atan2(home.x - x, home.z - z)] as const;
+          })));
+      };
+      const fitting = (x: number, z: number, r: number) =>
+        Math.abs(x) < HALF - 2 && Math.abs(z) < HALF - 2
+        && !nearbyRoad(x, z, ROAD_HALF + 6 + r) && !inLake(x, z, r + 0.5)
+        && !touches(x, z, r, colliders) && !touches(x, z, r, visualObstacles);
+      const fitsFrontage = (x: number, z: number, r: number) => {
+        if (Math.abs(x) >= HALF - 2 || Math.abs(z) >= HALF - 2
+          || nearbyRoad(x, z, ROAD_HALF + 2.2 + r) || inLake(x, z, r + 0.5)
+          || touches(x, z, r, colliders) || touches(x, z, r, visualObstacles)) return false;
+        for (const apron of runoff) {
+          let inside = false;
+          for (let i = 0; i < apron.length; i++) {
+            const a = apron[i], b = apron[(i + 1) % apron.length];
+            const dx = b.x - a.x, dz = b.z - a.z;
+            const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+            if (Math.hypot(x - a.x - t * dx, z - a.z - t * dz) <= r + 0.55) return false;
+            if ((a.z > z) !== (b.z > z) && x < a.x + (z - a.z) * dx / dz) inside = !inside;
+          }
+          if (inside) return false;
+        }
+        return true;
+      };
+      const modelFits = (x: number, z: number, rot: number, draw: (typeof interlagosSetPieces)[number]['draw'],
+        fits: typeof fitting) => {
+        const c = Math.cos(rot), s = Math.sin(rot);
+        let clear = true;
+        draw((w, h, d, _color, bx, _by, bz, tilt = 0) => {
+          const width = w * Math.abs(Math.cos(tilt)) + h * Math.abs(Math.sin(tilt));
+          if (clear) clear = fits(x + c * bx + s * bz, z - s * bx + c * bz,
+            Math.hypot(width, d) / 2);
+        });
+        return clear;
+      };
+      const placeModel = (name: string, radius: number, draw: (typeof interlagosSetPieces)[number]['draw'],
+        candidates: readonly (readonly [number, number, number])[], fits = fitting) => {
+        for (const [x, z, rot] of candidates) {
+          if (touches(x, z, radius, sites)) continue;
+          if (!modelFits(x, z, rot, draw, fits)) continue;
+          const model = buildInterlagosModel(name, draw, characterGeometry, characterMaterial);
+          model.position.set(x, terrainHeight(x, z), z);
+          model.rotation.y = rot;
+          sites.push({ x, z, r: radius });
+          character.add(model);
+          break;
+        }
+      }
+      const place = ({ name, sample, side, radius, draw, origin }: (typeof interlagosSetPieces)[number]) => {
+        const fallback = sitesAt(sample, side, [8, 10, 12, 14, 16, 19, 22]).flatMap(([x, z, rot]) =>
+          name === 'Infield fan bus' ? [[x, z, rot], [x, z, rot + Math.PI / 2]] as const : [[x, z, rot]] as const);
+        const candidates = origin
+          ? [origin, ...[0, -3, 3, -6, 6].flatMap((dz) => [2, 4, 6, 8].map((dx) => [origin[0] + dx, origin[1] + dz, origin[2]] as const))]
+            .concat(fallback)
+          : fallback;
+        placeModel(name, radius, draw, candidates);
+      };
+      const frontage = (x: number, z: number) => {
+        const home = track[nearestIndex(x, z)];
+        return [[x, z, Math.atan2(home.x - x, home.z - z)]] as const;
+      };
+      const terraces = [[87.09, 46.15], [85.65, 52.94], [80.37, 61.40], [49.59, 64.65]];
+      for (const [x, z] of terraces) placeModel('Senna terrace', 1.55, terrace, frontage(x, z), fitsFrontage);
+      const streetHouses = [[0.40, 82.41], [4.01, 85.32], [4.48, 88.89], [19.73, 68.93],
+        [20.86, 77.34], [24.36, 82.94], [13.98, 94.61], [32, 84.74], [36.28, 92.66],
+        [38.17, 97.72], [36.84, 107.78], [25.51, 120], [18.33, 118.53], [11.98, 104.42],
+        [22.33, 122.33], [7.30, 101.41], [2.21, 103.09], [17.02, 102.75]];
+      for (const [i, [x, z]] of streetHouses.entries())
+        placeModel('Junção street house', 1.35, juncaoHouse(i), frontage(x, z), fitsFrontage);
+      interlagosSetPieces.forEach(place);
+      const retaining = buildInterlagosModel('Junção retaining wall', (box) => {
+        const wall = [[35, 96], [38, 100], [40, 104], [39, 109], [35, 114], [31, 117], [27, 119]];
+        for (let i = 1; i < wall.length; i++) {
+          const [ax, az] = wall[i - 1], [bx, bz] = wall[i];
+          const length = Math.hypot(bx - ax, bz - az);
+          const yaw = Math.atan2(az - bz, bx - ax);
+          for (let j = 0; j < Math.ceil(length / 1.25); j++) {
+            const step = length / Math.ceil(length / 1.25);
+            const t = (j + 0.5) * step / length;
+            const x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+            if (!fitting(x, z, step / 2 + 0.17)) continue;
+            box(step, 0.73, 0.36, j % 2 ? 0xb08669 : 0xa77b60, x, 0.365, z, 0, yaw);
+            box(step, 0.11, 0.45, 0xe1bd99, x, 0.785, z, 0, yaw);
+            if (j === 0) {
+              box(0.15, 2.9, 0.15, 0x655843, x, 1.45, z);
+              box(0.68, 0.1, 0.1, 0x655843, x, 2.78, z);
+            }
+          }
+        }
+        const stepside = [[37.5, 95.5, -1.08], [38.5, 99, -1.22], [41.7, 103.7, -0.88],
+          [41.3, 108.4, -0.67], [37, 114.6, -0.42], [33.7, 118.1, -0.22], [27.5, 121.4, 0.15]];
+        for (const [i, [x, z, yaw]] of stepside.entries()) {
+          if (!fitting(x, z, 1.55)) continue;
+          sites.push({ x, z, r: 1.55 });
+          const h = 1.3 + (i % 3) * 0.39;
+          const plaster = [0xe4a073, 0x88b3a9, 0xc092ae, 0xe6c078][i % 4];
+          box(2.02, 0.54, 1.63, 0xb89573, x, 0.27, z, 0, yaw);
+          box(1.75, h, 1.4, plaster, x, 0.54 + h / 2, z, 0, yaw);
+          box(1.97, 0.27, 1.57, 0xa84832, x, 0.65 + h, z, 0, yaw);
+          const faceX = x + Math.sin(yaw) * 0.71, faceZ = z + Math.cos(yaw) * 0.71;
+          box(0.46, 0.82, 0.12, 0x415a55, faceX, 1.01, faceZ, 0, yaw);
+          box(0.82, 0.24, 0.12, 0xffd4a8, faceX, 0.32 + h, faceZ, 0, yaw);
+          for (let j = 0; j < 3; j++) {
+            const d = 0.89 + j * 0.19;
+            box(0.69, 0.44 - j * 0.13, 0.21, 0xc4a47f,
+              x + Math.sin(yaw) * d, 0.22 - j * 0.065, z + Math.cos(yaw) * d, 0, yaw);
+          }
+        }
+      }, characterGeometry, characterMaterial);
+      character.add(retaining);
+      for (const [variant, [label, sample, color]] of corners.entries()) {
+        const hero = label === 'S do Senna';
+        const home = track[sample];
+        const [lo, hi] = cornerRange(variant);
+        const candidates = [sample, ...Array.from({ length: hi - lo + 1 }, (_, i) => lo + i)
+          .sort((a, b) => Math.abs(a - sample) - Math.abs(b - sample))];
+        const slots = candidates.flatMap((i) => [hero ? 1 : -1, hero ? -1 : 1].flatMap((side) =>
+          [7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 20].map((gap) => edgeAt(track, i, side * (ROAD_HALF + gap)))));
+        const boards = (hero ? [7.2] : [4.6, 3.25, 2.4]).flatMap((width) =>
+          slots.map((slot) => [width, slot] as const));
+        for (const [w, { x, z }] of boards) {
+          const radius = Math.hypot(w + 0.18, hero ? 2.62 : 1.53) / 2;
+          const i = nearestIndex(x, z);
+          if (i < lo || i > hi || !fitting(x, z, radius) || touches(x, z, radius, sites)) continue;
+          const sign = cornerBoard(label, color, hero, variant, w);
+          const plinth = buildInterlagosModel(label, (box) => {
+            box(w + 0.18, 0.27, hero ? 2.62 : 1.53, 0xa18d70, 0, 0.14, 0);
+            for (const dx of [-w * 0.44, w * 0.44])
+              box(0.12, hero ? 1.82 : 1.19, 0.16, color, dx, hero ? 0.94 : 0.61, -0.27);
+          }, characterGeometry, characterMaterial);
+          plinth.position.set(x, 0, z);
+          plinth.rotation.y = Math.atan2(home.x - x, home.z - z);
+          plinth.add(sign);
+          sites.push({ x, z, r: radius });
+          character.add(plinth);
+          break;
+        }
+      }
+      interlagosCornerDressing.forEach(place);
+      for (const [variant, markers] of chaseMarkerSites.entries())
+        for (const [x, z, style] of markers)
+          placeModel(style === 0 ? 'Senna terrace' : 'Interlagos chase marker',
+            chaseMarkerRadius[style], chaseMarker(style, variant), frontage(x, z), fitsFrontage);
+      for (const [x, z, angle] of [[-15.2, -35.5, 0.21], [-20.5, -37.7, -0.51], [-25.4, -37.1, -0.82]]) {
+        const boat = buildInterlagosModel('Represa fishing boat', interlagosBoat, characterGeometry, characterMaterial);
+        boat.position.set(x, 0, z);
+        boat.rotation.y = angle;
+        character.add(boat);
+      }
+      const city = buildInterlagosModel('São Paulo skyline', skyline, characterGeometry, characterMaterial);
+      city.position.set(110, -0.4, 0);
+      city.rotation.y = -Math.PI / 2;
+      group.add(city);
+    }
   }
 
   if (map.snowGear) {
@@ -3729,7 +4096,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   }
   group.add(shadowPatch(shadowTex, shadows, 2.6));
 
-  if (map.snowGear) {
+  if (map.snowGear || railPass) {
     const matrix = new THREE.Matrix4();
     group.traverse((o) => {
       if (!(o instanceof THREE.InstancedMesh)) return;
@@ -3748,6 +4115,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   // Everything above drew boxes one mesh at a time. Collapse them now: one
   // instanced mesh per colour for the whole furniture layer of the map.
   bakeBoxes(group);
+  const railway = railPass ? buildLastTrainScenery(groundTex, GX, track) : undefined;
+  if (railway) group.add(railway.group);
   frostbite?.update(performance.now() / 1000);
   sakuraCanopy?.finish();
   if (life) group.add(life.group);
@@ -3756,16 +4125,20 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     liftChairs.update(performance.now() / 1000);
   }
 
-  return {
+  const world: World = {
     group, colliders, roadAt, kerbAt, start, addSkid, clearSkid,
+    obstacleContact: breaker?.bowContact,
     roadHalf: ROAD_HALF,
     half: HALF,
     sky: map.sky ?? '#4e7a45',
     minimapPath: track.filter((_, i) => i % 2 === 0),
     track,
     groundAt,
-    bridgeColliders: bridge ? bridgeColliders : undefined,
-    update(racer) {
+    deckSurfaceAt: railPass ? passDeckHeight : undefined,
+    trainSound: railway?.sound,
+    bridgeColliders: railway?.colliders ?? (bridge ? bridgeColliders : undefined),
+    update(racer, lapSeconds) {
+      if (lapSeconds !== undefined) railway?.update(lapSeconds, racer);
       updateArch?.(racer);
       sakuraCanopy?.update(racer);
       life?.update(racer);
@@ -3781,6 +4154,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         p.needsUpdate = true;
       }
       if (racer) updateSakura?.();
+      coastQuirks?.update(t, racer);
+      updateWater?.(t);
       if (skidDirty) {
         skidTex.needsUpdate = true;
         skidDirty = false;
@@ -3798,6 +4173,15 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
         }
         (snowfall.points.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
       }
+      updateMesa?.();
     },
   };
+  if (breaker) {
+    const update = world.update;
+    world.update = (racer) => {
+      update(racer);
+      breaker.update(performance.now() / 1000);
+    };
+  }
+  return world;
 }

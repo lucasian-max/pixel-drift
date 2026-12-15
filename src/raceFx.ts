@@ -3,11 +3,13 @@ import type { Car } from './car';
 import type { World } from './world';
 
 type Pose = Pick<Car, 'x' | 'z' | 'heading' | 'groundY' | 'trackIndex' | 'speed' | 'slip' | 'drifting' | 'onRoad' | 'onKerb' | 'vx' | 'vz'>;
-type Surface = Pick<World, 'roadAt' | 'groundAt'> & Partial<Pick<World, 'group' | 'kerbAt'>>;
+type Surface = Pick<World, 'roadAt' | 'groundAt'> & Partial<Pick<World, 'group' | 'kerbAt' | 'deckSurfaceAt'>>;
 
 /** Physics samples a smooth hill; decals must sit on its rendered triangles.
  * Flat maps retain groundAt so Sakura's upper/lower bridge choice is preserved. */
 export function renderedGroundAt(world: Surface, car: Pose, x: number, z: number): number {
+  const deck = world.deckSurfaceAt?.(x, z);
+  if (deck !== undefined) return deck;
   const height = world.groundAt?.(x, z, car.heading, car.trackIndex) ?? car.groundY;
   const mesh = world.group?.getObjectByName('terrain-surface') as THREE.Mesh<THREE.PlaneGeometry> | undefined;
   const p = mesh?.geometry.parameters;
