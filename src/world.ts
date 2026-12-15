@@ -8,6 +8,8 @@ import { alpineSign, createLiftChairs, drawFisher, drawRescueSled, drawSkiRack }
 import { drawFrostbiteSectors, paintFrostbiteSectors } from './frostbite-sectors';
 import { createSceneryLife, drawDressing, drawScenery, dressingSize, paintTerrain, sceneryDimensions, sceneryExists, sceneryStyle } from './scenery';
 import { bakeInterlagosChunks, blossom, brazilFlag, buildInterlagosModel, chaseMarker, chaseMarkerRadius, chaseMarkerSites, cornerBoard, cornerRange, corners, interlagosBoat, interlagosCornerDressing, interlagosSetPieces, juncaoHouse, skyline, terrace } from './interlagos';
+import { buildLastTrainScenery, LAST_TRAIN_ID, lastTrainMap, paintPassGround, passDeckHeight, passDriveHeight, passTerrainHeight } from './lastTrain';
+import type { RailSound } from './passRail';
 import { createSakuraCanopy, dressSakuraCircuit } from './sakura-scenery';
 import { dressMesa } from './mesaScenery';
 import { animateWater, SHORE_ROTATION, SWASH_WIDTH, waterRadii } from './water';
@@ -34,7 +36,7 @@ export interface World {
   roadHalf: number;
   /** half the playfield side: the car is kept inside it */
   half: number;
-  update(racer?: P2): void;
+  update(racer?: P2, lapSeconds?: number): void;
   colliders: Collider[];
   roadAt(x: number, z: number): boolean;
   kerbAt(x: number, z: number): boolean;
@@ -44,6 +46,8 @@ export interface World {
   minimapPath: { x: number; z: number }[];
   track: { x: number; z: number }[];
   groundAt?: (x: number, z: number, heading: number, trackIdx?: number) => number;
+  deckSurfaceAt?: (x: number, z: number) => number | undefined;
+  trainSound?: RailSound;
   bridgeColliders?: Collider[];
 }
 
@@ -563,6 +567,7 @@ export const MAPS: MapDef[] = [
       ],
     },
   },
+  lastTrainMap,
 ];
 
 // Fill long polygon edges with points so roadAt/minimap see the whole straight.
@@ -747,6 +752,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean,
   g.fillStyle = map.palette.grass;
   g.fillRect(0, 0, PX, PX);
   paintTerrain(g, PX, PPU, map.id);
+  if (map.id === LAST_TRAIN_ID) paintPassGround(g, PX, PPU);
 
   const tones = map.palette.tones;
   for (let i = 0; i < 42000; i++) {
@@ -1757,6 +1763,7 @@ function arrowTexture(dir: number): THREE.Texture {
 
 export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<World> {
   const map = MAPS.find((m) => m.id === mapId) ?? MAPS[0];
+  const railPass = map.id === LAST_TRAIN_ID;
   const rockSprite = map.id === 'mesa' ? 'rock-mesa' : map.snow ? 'rock-snow' : 'rock';
   const markerSprite = map.id === 'coast' ? 'harbor-post' : map.id === 'sakura' ? 'toro'
     : map.snow ? 'slalom-pole' : 'lamp';
@@ -1817,7 +1824,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       upperIdx: dir === t0 ? i0 : i1,
     };
   }
-  const terrainHeight = map.snowGear ? frostbiteHeight : () => 0;
+  const terrainHeight = railPass ? passTerrainHeight : map.snowGear ? frostbiteHeight : () => 0;
   const onUpperBranch = (i: number) => {
     if (!bridge) return false;
     const d = Math.abs(i - bridge.upperIdx);
@@ -1831,6 +1838,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     return bridge.height * (1 - t * t);
   };
   const groundAt = (x: number, z: number, heading: number, trackIdx?: number) => {
+    if (railPass) return passDriveHeight(x, z);
     if (!bridge) return terrainHeight(x, z);
     if (trackIdx !== undefined && !onUpperBranch(trackIdx)) return 0;
     const dx = x - bridge.cx, dz = z - bridge.cz;
@@ -1911,8 +1919,9 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   groundTex.generateMipmaps = false;
   groundTex.colorSpace = THREE.SRGBColorSpace;
   groundTex.anisotropy = 4;
-  const groundGeo = new THREE.PlaneGeometry(GX, GX, map.snowGear ? 64 : 1, map.snowGear ? 64 : 1);
-  if (map.snowGear) {
+  const divisions = railPass ? 192 : map.snowGear ? 64 : 1;
+  const groundGeo = new THREE.PlaneGeometry(GX, GX, divisions, divisions);
+  if (divisions > 1) {
     const pos = groundGeo.attributes.position;
     for (let i = 0; i < pos.count; i++) pos.setZ(i, terrainHeight(pos.getX(i), -pos.getY(i)));
   }
@@ -1929,8 +1938,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   const skidCtx = skidCanvas.getContext('2d')!;
   const skidTex = new THREE.CanvasTexture(skidCanvas);
   skidTex.colorSpace = THREE.SRGBColorSpace;
-  const skidGeo = map.snowGear ? groundGeo.clone() : new THREE.PlaneGeometry(WORLD, WORLD);
-  if (map.snowGear) {
+  const skidGeo = divisions > 1 ? groundGeo.clone() : new THREE.PlaneGeometry(WORLD, WORLD);
+  if (divisions > 1) {
     const uv = skidGeo.attributes.uv;
     for (let i = 0; i < uv.count; i++) {
       uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * GX / WORLD, 0.5 + (uv.getY(i) - 0.5) * GX / WORLD);
@@ -3472,6 +3481,11 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       c2.fillStyle = '#ffce00';
       c2.font = 'bold 21px monospace';
       c2.fillText(sector ? 'RETA OPOSTA' : 'INTERLAGOS', 128, 35);
+    } else if (railPass) {
+      c2.fillStyle = '#29283c'; c2.fillRect(0, 10, 256, 38);
+      c2.fillStyle = '#ffd79b';
+      c2.font = 'bold 19px monospace';
+      c2.fillText('LAST TRAIN PASS', 128, 34);
     } else {
       c2.font = 'bold 16px monospace';
       c2.fillText('PIXEL DRIFT', 128, 34);
@@ -3483,7 +3497,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     const bannerGeo = new THREE.PlaneGeometry(span - 0.6, 0.95);
     for (const zside of [0.19, -0.19]) {
       const banner = new THREE.Mesh(bannerGeo, new THREE.MeshBasicMaterial({
-        map: tex, side: THREE.DoubleSide, toneMapped: false,
+        map: tex, side: railPass ? THREE.FrontSide : THREE.DoubleSide, toneMapped: false,
       }));
       banner.position.set(0, 4.6, zside);
       banner.rotation.y = zside > 0 ? 0 : Math.PI;
@@ -3550,7 +3564,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     [defs.bldA, buildings[0]], [defs.bldB, buildings[1]], [defs.bldC, buildings[2]],
   ];
   const visualObstacles = staticProps.flatMap(([def, placements]) => placements.map((p) => propBounds(def, p)));
-  {
+  if (!railPass) {
     const furniture = new THREE.Group();
     const postColor = 0x24262b;
     const n = track.length;
@@ -3736,7 +3750,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   const markerRadius = markerDef.worldW * 0.56;
   const markerColliderRadius = 0.28;
   const relocatedRoadClearance = ROAD_HALF + 0.7 + CAR_COLLISION_RADIUS + markerColliderRadius;
-  for (let i = 0; i < track.length; i += (map.props?.lampStride ?? 58)) {
+  for (let i = 0; !railPass && i < track.length; i += (map.props?.lampStride ?? 58)) {
     const p = track[i], q = track[(i + 6) % track.length];
     const dx = q.x - p.x, dz = q.z - p.z;
     const len = Math.hypot(dx, dz) || 1;
@@ -4050,7 +4064,7 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   }
   group.add(shadowPatch(shadowTex, shadows, 2.6));
 
-  if (map.snowGear) {
+  if (map.snowGear || railPass) {
     const matrix = new THREE.Matrix4();
     group.traverse((o) => {
       if (!(o instanceof THREE.InstancedMesh)) return;
@@ -4069,6 +4083,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   // Everything above drew boxes one mesh at a time. Collapse them now: one
   // instanced mesh per colour for the whole furniture layer of the map.
   bakeBoxes(group);
+  const railway = railPass ? buildLastTrainScenery(groundTex, GX, track) : undefined;
+  if (railway) group.add(railway.group);
   frostbite?.update(performance.now() / 1000);
   sakuraCanopy?.finish();
   if (life) group.add(life.group);
@@ -4085,8 +4101,11 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     minimapPath: track.filter((_, i) => i % 2 === 0),
     track,
     groundAt,
-    bridgeColliders: bridge ? bridgeColliders : undefined,
-    update(racer) {
+    deckSurfaceAt: railPass ? passDeckHeight : undefined,
+    trainSound: railway?.sound,
+    bridgeColliders: railway?.colliders ?? (bridge ? bridgeColliders : undefined),
+    update(racer, lapSeconds) {
+      if (lapSeconds !== undefined) railway?.update(lapSeconds, racer);
       updateArch?.(racer);
       sakuraCanopy?.update(racer);
       life?.update(racer);

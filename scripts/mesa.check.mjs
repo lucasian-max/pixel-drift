@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { Matrix4, Raycaster, Scene, Vector3 } from 'three';
+import { Box3, FrontSide, Frustum, LinearFilter, LinearMipmapLinearFilter, Matrix4, OrthographicCamera, Raycaster, Scene, Vector3 } from 'three';
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -39,8 +39,12 @@ globalThis.requestAnimationFrame = queueMicrotask;
 
 const { buildWorld, MAPS, trackLayouts } = await import('../src/world.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
-const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions } = await import('../src/scenery.ts');
 const { chaseMarkerSites, cornerRange, corners } = await import('../src/interlagos.ts');
+const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions, sceneryExists } = await import('../src/scenery.ts');
+const { LAST_TRAIN_ID, RAIL_Z, onRailBridge, passTerrainHeight } = await import('../src/lastTrain.ts');
+const { createWormAimRing } = await import('../src/wormFx.ts');
+const { trainMix } = await import('../src/trainAudio.ts');
+const { buildPassRail } = await import('../src/passRail.ts');
 const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
@@ -263,8 +267,8 @@ test('Interlagos paints gravel aprons and outer kerbs beneath the full road', as
   assert.ok(operations.findLastIndex(runoff) < shoulder);
 });
 
-test('scenery is bounded and its solid footprints clear the racing line on all five tracks', async () => {
-  for (const { id } of MAPS) {
+test('shared biome scenery is bounded and its solid footprints clear the racing line', async () => {
+  for (const { id } of MAPS.filter(({ id }) => sceneryExists(id))) {
     const race = await buildWorld(new Scene(), id);
     const sakuraDistricts = race.group.getObjectByName('sakura-districts');
     if (id === 'sakura') {
@@ -351,6 +355,170 @@ test('scenery is bounded and its solid footprints clear the racing line on all f
     race.update();
     assert.equal(life.visible, false, id);
   }
+});
+
+test('Last Train Pass climbs to the switchbacks and takes the road over a moving train', async () => {
+  const race = await buildWorld(new Scene(), LAST_TRAIN_ID);
+  const heightAt = (x, z) => race.groundAt(x, z, 0);
+  const high = Math.max(...race.track.map(({ x, z }) => heightAt(x, z)));
+  assert.ok(high - heightAt(race.start.x, race.start.z) > 12);
+  const crossing = race.track.filter(({ x, z }) => onRailBridge(x, z));
+  assert.ok(crossing.length > 10);
+  const center = crossing.reduce((a, b) => Math.abs(a.z - RAIL_Z) < Math.abs(b.z - RAIL_Z) ? a : b);
+  assert.ok(heightAt(center.x, center.z) - passTerrainHeight(center.x, center.z) > 5);
+  assert.ok(race.roadAt(center.x, center.z));
+  assert.ok(Math.abs(race.deckSurfaceAt(center.x, center.z) - heightAt(center.x, center.z)) < 0.03);
+  assert.ok(race.bridgeColliders.every(({ x, z }) => !race.roadAt(x, z)));
+  assert.equal(race.group.getObjectsByProperty('name', 'last-train-chevron').length, 16);
+  const banners = race.group.getObjectsByProperty('name', 'gantryBanner');
+  assert.equal(banners.length, 2);
+  assert.ok(banners.every(banner => banner.material.side === FrontSide));
+  const stationName = race.group.getObjectByName('LANTERN VALLEY');
+  const stationMap = stationName.children[0].material.map;
+  assert.equal(stationMap.magFilter, LinearFilter);
+  assert.equal(stationMap.minFilter, LinearMipmapLinearFilter);
+  assert.ok(new Vector3(0, 1, 0).applyQuaternion(stationName.quaternion).x < -0.99,
+    'the station lettering is upright in the westbound chase view');
+  for (const [labels, faces] of [
+    [['VALLEY  03 M', 'SHELF  15 M', 'RIDGE  30 M', '54 M SUMMIT', 'WOLF CROSSING'], 2],
+    [['LANTERN VALLEY', 'BLUE ICE TUNNEL', 'WOLF CUT / 1897', 'SIGNAL BOX 7', 'SLEEPING WOLF'], 1],
+  ]) {
+    for (const label of labels) {
+      const board = race.group.getObjectByName(label);
+      assert.equal(board.children.length, faces, label);
+      for (const face of board.children) {
+        assert.equal(face.material.side, FrontSide, label);
+        assert.equal(face.material.map, board.children[0].material.map, label);
+      }
+      if (faces === 2) {
+        const normal = face => new Vector3(0, 0, 1).applyQuaternion(face.quaternion);
+        assert.ok(normal(board.children[0]).dot(normal(board.children[1])) < -0.999, label);
+      }
+    }
+  }
+  for (const name of ['last-train-catenary', 'last-train-roadside', 'last-train-rock-cuts']) {
+    assert.ok(race.group.getObjectByName(name).children.some(mesh => mesh.count > 0), name);
+  }
+
+  const train = race.group.getObjectByName('last-train-locomotive');
+  const headlight = race.group.getObjectByName('last-train-headlight');
+  const tail = race.group.getObjectByName('last-train-coach-4');
+  const zones = [[-69, -79], [19, -37], [-64, -6], [37, 45], [87, -56]];
+  const nearest = ([x, z]) => race.track.reduce((a, p) =>
+    Math.hypot(p.x - x, p.z - z) < Math.hypot(a.x - x, a.z - z) ? p : a);
+  const elevations = zones.map(near => {
+    const p = nearest(near);
+    return heightAt(p.x, p.z);
+  });
+  for (let i = 1; i < 4; i++) assert.ok(elevations[i] - elevations[i - 1] > 9);
+  assert.ok(elevations[3] - heightAt(race.start.x, race.start.z) > 45);
+  assert.ok(elevations[3] - elevations[4] > 30);
+  assert.equal(race.group.getObjectsByProperty('name', 'last-train-tunnel').length, 2);
+  assert.ok(race.group.getObjectByName('last-train-terraces').children.length);
+
+  const rail = buildPassRail(race.track, passTerrainHeight);
+  let westSamples = 0;
+  for (let s = 0; s < rail.length; s += 0.5) {
+    const p = rail.at(s);
+    const road = race.track.some(q => Math.hypot(q.x - p.x, q.z - p.z) < race.roadHalf + 2);
+    if (!road) continue;
+    if (p.x < 0) westSamples++;
+    assert.ok(heightAt(p.x, p.z) - p.y > 4, `rolling stock clears the road at (${p.x}, ${p.z})`);
+  }
+  assert.ok(westSamples > 10, 'samples include the western switchback undercut');
+
+  for (const braking of [false, true]) {
+    const start = race.track.indexOf(nearest([race.start.x, race.start.z]));
+    const end = race.track.indexOf(center);
+    const n = race.track.length - 1;
+    let time = 0, before = race.track[start], crossed = false, samples = 0, movingNearby = 0;
+    const previous = new Vector3();
+    const camera = new OrthographicCamera(-38, 38, 21.4, -21.4, 0.1, 600);
+    const frustum = new Frustum(), bounds = new Box3(), projection = new Matrix4();
+    const cars = [train, ...[1, 2, 3, 4].map(i => race.group.getObjectByName(`last-train-coach-${i}`))];
+    let hiddenSince = null, hiddenHorn = 0, heardReturn = false;
+    for (let tick = 0; tick < n; tick++) {
+      const i = (start + tick) % n, p = race.track[i];
+      const speed = braking && p.x > 70 && p.z < -2 && p.z > -60 ? 6 : 32;
+      time += Math.hypot(p.x - before.x, p.z - before.z) / speed;
+      race.update({ ...p, speed, trackIndex: i }, time);
+      if (!braking && !heardReturn) {
+        const a = race.track[(i + n - 5) % n], b = race.track[(i + 5) % n];
+        const heading = Math.atan2(a.x - b.x, a.z - b.z);
+        const vx = -Math.sin(heading) * speed, vz = -Math.cos(heading) * speed;
+        const x = p.x + vx * 0.3, z = p.z + vz * 0.3, y = heightAt(x, z);
+        const pitch = 39 * Math.PI / 180, horizontal = 140 * Math.cos(pitch);
+        camera.position.set(x + Math.sin(heading) * horizontal, y + 140 * Math.sin(pitch), z + Math.cos(heading) * horizontal);
+        camera.lookAt(x, y, z);
+        camera.updateMatrixWorld();
+        frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        const visible = cars.some(car => frustum.intersectsBox(bounds.setFromObject(car)));
+        const mix = trainMix(race.trainSound, { ...p, groundY: heightAt(p.x, p.z), heading, vx, vz });
+        if (!visible && race.trainSound.inTunnel && mix.gain > 0.07) {
+          if (hiddenSince === null) { hiddenSince = time; hiddenHorn = race.trainSound.horn; }
+        } else {
+          heardReturn = visible && hiddenSince !== null && time - hiddenSince >= 3 && race.trainSound.horn > hiddenHorn;
+          hiddenSince = null;
+        }
+      }
+      if (tick > 0) {
+        samples++;
+        if (train.position.distanceTo(previous) > 0.01 && Math.hypot(train.position.x - p.x, train.position.z - p.z) < 31) movingNearby++;
+      }
+      if (i === end) {
+        assert.ok(Math.abs(train.position.z - RAIL_Z) < 0.5);
+        assert.ok(train.position.y + 3 < heightAt(center.x, center.z), 'locomotive clears the bridge deck');
+        assert.ok(train.position.x < center.x && tail.position.x > center.x,
+          `the train spans the crossing${braking ? ' after braking to 6 m/s' : ' at race speed'}`);
+        assert.ok(race.trainSound.underBridge);
+        crossed = true;
+        break;
+      }
+      previous.copy(train.position);
+      before = p;
+    }
+    assert.ok(crossed);
+    if (!braking) assert.ok(heardReturn, 'hear the whole train off-camera for three seconds, with a horn before its return');
+    assert.ok(movingNearby / samples > 0.8, 'the locomotive moves beside the racer for most of the climb');
+    assert.ok(race.trainSound.horn >= 3);
+  }
+  race.update(race.start, 0);
+  assert.ok(Math.hypot(train.position.x - race.start.x, train.position.z - race.start.z) < 25);
+  assert.ok(headlight.visible);
+});
+
+test('a train behind the tunnel mouth is muffled but audible from outside the race camera', () => {
+  const car = { x: 0, groundY: 8, z: 0, heading: 0, vx: 0, vz: 0 };
+  const train = { x: 70, y: 10, z: -20, vx: -17, vz: 0,
+    speed: 17, distance: 140, underBridge: false, inTunnel: true, horn: 1 };
+  const hidden = trainMix(train, car);
+  const outside = trainMix({ ...train, inTunnel: false }, car);
+  assert.ok(hidden.gain > 0.06 && hidden.gain < outside.gain);
+  assert.ok(hidden.cutoff < outside.cutoff && hidden.doppler > 1 && hidden.pan > 0);
+  assert.ok(trainMix({ ...train, vx: 17 }, car).doppler < 1);
+  assert.equal(trainMix({ ...train, x: 150 }, car).gain, 0);
+});
+
+test('Tunnel aim uses the hit height and samples the surface at the radius limit', () => {
+  const aim = createWormAimRing(10);
+  const target = aim.group.getObjectByName('wormMarker');
+  const groundAt = (x) => 5 + x / 2;
+  const [bed, , , , route] = aim.group.children;
+  aim.place(0, 0, 0, groundAt(0));
+  assert.equal(bed.position.y, 5.04);
+  aim.marker(6, 0, 8, groundAt);
+  assert.deepEqual(target.position.toArray(), [6, 8.07, 0]);
+  aim.marker(20, 0, 15, groundAt);
+  assert.deepEqual(target.position.toArray(), [10, 10.07, 0]);
+  const matrix = new Matrix4();
+  route.getMatrixAt(7, matrix);
+  const [x, y] = new Vector3().setFromMatrixPosition(matrix).toArray();
+  assert.ok(Math.abs(y - groundAt(x) - 0.13) < 1e-6);
+  aim.place(0, 0, 0);
+  aim.marker(6, 0);
+  assert.equal(bed.position.y, 0.04);
+  assert.equal(target.position.y, 0.07);
+  aim.dispose();
 });
 
 test('Interlagos corner scenery stays beyond runoff and existing collision footprints', async () => {

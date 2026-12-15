@@ -1,4 +1,6 @@
 import type { Car } from './car';
+import type { RailSound } from './passRail';
+import { TrainAudio } from './trainAudio';
 import {
   LIMITER_FRAC, POWER_LAND_EVENTS, burbleEvents, crankHz, engineLevel, engineVoice, firingHz,
   gearOf, hissLevel, impactEvents, liftEvents, revsOf, stingerFor,
@@ -30,6 +32,7 @@ export class Sound {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private pump!: DynamicsCompressorNode;
+  private trainAudio?: TrainAudio;
 
   // engine: the car's partials, each its own oscillator, into one lowpass —
   // rebuilt per car
@@ -318,9 +321,13 @@ export class Sound {
     this.stack.length = 0;
   }
 
-  update(car: Car, throttle: number, paused: boolean) {
+  update(car: Car, throttle: number, paused: boolean, train?: RailSound) {
     if (!this.ctx) return;
     const ctx = this.ctx;
+    if (train && this.noiseBuf) {
+      this.trainAudio ??= new TrainAudio(ctx, this.master, this.noiseBuf);
+      this.trainAudio.update(train, car, paused || this.muted || this.platformMuted);
+    }
     const t = ctx.currentTime;
     /* a different car is a different engine: rebuild the stack once, on the
        frame the variant changes, never mid-drive */

@@ -6,10 +6,11 @@ if (location.protocol === 'http:' && location.hostname !== 'localhost' && locati
 }
 
 import { buildWorld, MAPS } from './world';
+import { LAST_TRAIN_ID } from './lastTrain';
 import { createWormAimRing } from './wormFx';
 import { Music, trackForMap } from './music';
 import { Car } from './car';
-import { RaceFx } from './raceFx';
+import { RaceFx, renderedGroundAt } from './raceFx';
 import { CAR_NAMES } from './carModel';
 import { carStatRows } from './carStats';
 import { CAR_POWERS, powerColour } from './powers';
@@ -369,6 +370,7 @@ async function boot() {
 
   const wantedMap = params.get('map');
   const mapId = MAPS.some((m) => m.id === wantedMap) ? wantedMap! : 'coast';
+  const railPass = mapId === LAST_TRAIN_ID;
   const sessionReady = account.refresh(mapId);   // session + this map's leaderboard
   const world = await buildWorld(scene, mapId);
   gamePix?.loading(75);
@@ -398,12 +400,18 @@ async function boot() {
   const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const aimNdc = new THREE.Vector2();
   const aimPoint = new THREE.Vector3();
+  const aimSurfaces = railPass
+    ? ['terrain-surface', 'last-train-bridge-deck'].flatMap(name => world.group.getObjectByName(name) ?? [])
+    : [];
+  const aimGroundAt = railPass ? (x: number, z: number) => renderedGroundAt(world, car, x, z) : undefined;
   const aimAt = (cx: number, cy: number) => {
     const r = gameCanvas.getBoundingClientRect();
     if (!r.width || !r.height) return;
     aimNdc.set(((cx - r.left) / r.width) * 2 - 1, -(((cy - r.top) / r.height) * 2 - 1));
     aimRay.setFromCamera(aimNdc, camera);
-    aimRay.ray.intersectPlane(aimPlane, aimPoint);
+    const hit = aimSurfaces.length ? aimRay.intersectObjects(aimSurfaces, false)[0] : undefined;
+    if (hit) aimPoint.copy(hit.point);
+    else aimRay.ray.intersectPlane(aimPlane, aimPoint);
   };
   /** the aimed point, clamped to the power's blink radius around the car */
   const clampedAim = () => {
@@ -460,9 +468,10 @@ async function boot() {
   const ghost = new GhostReplay(scene);
   const shadowDummy = new THREE.Object3D();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 600);
-  const PITCH = THREE.MathUtils.degToRad(50);
+  const PITCH = THREE.MathUtils.degToRad(railPass ? 39 : 50);
   const CAM_DIST = 140;
-  let viewHeight = params.has('overview') ? 96 : 14;
+  const roadViewHeight = railPass ? 30 : 14;
+  let viewHeight = overview ? 96 : roadViewHeight;
   let viewTween: { from: number; to: number; t: number } | null = null;
   const tweenView = (to: number) => { viewTween = { from: viewHeight, to, t: 0 }; };
   let speedZoom = 1;
@@ -769,7 +778,9 @@ async function boot() {
   /* honest lap floors: track metres (server/track-data.json) at the validator's
      top speed of 72 u/s, minus the same 0.85 mercy as the circuit gate. Any
      stored best below them predates the gate and is ignored on load */
-  const LAP_FLOOR: Record<string, number> = { coast: 5070, alpine: 5000, sakura: 5490, mesa: 4740, interlagos: 11650 };
+  const LAP_FLOOR: Record<string, number> = {
+    coast: 5070, alpine: 5000, sakura: 5490, mesa: 4740, interlagos: 11650, [LAST_TRAIN_ID]: 9050,
+  };
   const localBest = (map: string) => {
     try {
       return readLocalBest(localStorage, map, clientLayouts[map], LAP_FLOOR[map] ?? 0);
@@ -896,7 +907,7 @@ async function boot() {
       focus.set(car.x, 0, car.z);
       camYaw = car.heading;   // leave the studio angle: back to behind the car
       acc = 0;
-      tweenView(14);
+      tweenView(roadViewHeight);
       layout();
     }
   };
@@ -1257,7 +1268,7 @@ async function boot() {
     car.reset(world);
     if (roomParam) {
       const p = gridPoint(world.start, mySlot);
-      car.place(p.x, p.z, world.start.heading);
+      car.place(p.x, p.z, world.start.heading, railPass ? world.groundAt?.(p.x, p.z, world.start.heading) : 0);
       lapBar = null;
     }
     finished = false;
@@ -1374,7 +1385,7 @@ async function boot() {
     /* leaving the map is silence: the song went with the race, so it stops
        here and does not come back until the next one begins */
     music.stop();
-    tweenView(overview ? 96 : 14);
+    tweenView(overview ? 96 : roadViewHeight);
     void account.refresh(mapId);        // fresh board, like boot
   };
 
@@ -1513,8 +1524,8 @@ async function boot() {
       } else if (car.aiming) {
         /* the wrap is open: the sim freezes while the aim disc tracks the pointer */
         input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyV', 'KeyX', 'KeyR');
-        aimUI.place(car.x, car.z, car.heading);
-        aimUI.marker(aimPoint.x, aimPoint.z);
+        aimUI.place(car.x, car.z, car.heading, aimGroundAt?.(car.x, car.z));
+        aimUI.marker(aimPoint.x, aimPoint.z, aimPoint.y, aimGroundAt);
         aimUI.show(true);
       } else {
         aimUI.show(false);
@@ -1674,7 +1685,8 @@ async function boot() {
       x: car.x, z: car.z, heading: car.heading, speed: car.speed, u, lap: laps,
       variant: car.variant, groundY: car.groundY,
     });
-    world.update(running && !overview && !garage ? car : undefined);
+    world.update(running && !overview && !garage ? car : undefined,
+      railPass ? (running ? lapTime : (now % 52) + 9) : undefined);
 
     if (!input.paused && !devFrozen) {
       // Break the tyre ribbon while aiming, including placements shorter than 4m.
@@ -1686,15 +1698,18 @@ async function boot() {
     speedZoom += (wantZoom - speedZoom) * (1 - Math.exp(-dt * 2.5));
     layout();
 
+    const cameraGround = railPass && !garage
+      ? renderedGroundAt(world, car, car.x + car.vx * 0.3, car.z + car.vz * 0.3)
+      : car.groundY;
     desired.set(
       overview ? 0 : car.x + car.vx * 0.3,
-      overview ? 0 : car.groundY * 0.7,
+      overview ? 0 : cameraGround * (railPass ? 1 : 0.7),
       overview ? 0 : car.z + car.vz * 0.3,
     );
     focus.lerp(desired, 1 - Math.exp(-dt * 7));
     const cx = Math.sin(camYaw) * Math.cos(PITCH) * CAM_DIST;
     const cz = Math.cos(camYaw) * Math.cos(PITCH) * CAM_DIST;
-    camera.position.set(focus.x + cx, Math.sin(PITCH) * CAM_DIST, focus.z + cz);
+    camera.position.set(focus.x + cx, Math.sin(PITCH) * CAM_DIST + (railPass && !overview && !garage ? focus.y : 0), focus.z + cz);
     camera.lookAt(focus.x, focus.y, focus.z);
 
     shadowDummy.position.set(car.x + 0.1, car.groundY + 0.016, car.z + 0.12);
@@ -1723,6 +1738,7 @@ async function boot() {
     ui.draw({
       car, lapTime: started ? lapTime : 0, bestTime, started: running,
       paused: input.paused, laps: net.connected ? net.myLap : laps,
+      altitude: railPass ? Math.round(car.groundY) : undefined,
       room: roomParam || undefined, racers: net.count, roomCap: net.cap,
       roomPeers: roomParam && !running ? net.peerNames() : undefined,
       roomError: roomParam && !isRoomCode(roomParam) ? 'INVALID ROOM CODE' : net.full ? 'ROOM IS FULL'
@@ -1821,7 +1837,7 @@ async function boot() {
     garageBandTop = ui.garageBandTop;
     /* off the map the car is silent too: no idle murmur under the title, the
        same silent treatment a pause gets */
-    sound.update(car, controls.throttle, input.paused || devFrozen || !running);
+    sound.update(car, controls.throttle, input.paused || devFrozen || !running, world.trainSound);
   };
   if (gamePix) {
     await gamePix.loaded();

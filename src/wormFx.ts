@@ -43,9 +43,9 @@ export interface WormAimRing {
   /** radius of the placement disc, metres (14 by design) */
   readonly radius: number;
   /** move the disc under the car; heading only steers the forward chevrons */
-  place(x: number, z: number, heading: number): void;
+  place(x: number, z: number, heading: number, y?: number): void;
   /** where the pointer sits inside the disc, as a world position (clamped to the radius) */
-  marker(x: number, z: number): void;
+  marker(x: number, z: number, y?: number, groundAt?: (x: number, z: number) => number): void;
   show(on: boolean): void;
   dispose(): void;
 }
@@ -179,28 +179,31 @@ export function createWormAimRing(radius = 22): WormAimRing {
   return {
     group,
     radius,
-    place(x, z, heading) {
-      bed.position.set(x, 0.04, z);
-      rim.position.set(x, 0.045, z);
-      chevrons.position.set(x, 0, z);
+    place(x, z, heading, y = 0) {
+      bed.position.set(x, y + 0.04, z);
+      rim.position.set(x, y + 0.045, z);
+      chevrons.position.set(x, y, z);
       // chevrons sit on the forward (-z) side; forward for the car is -x sin(h), -z cos(h)
       chevrons.rotation.y = heading;
-      marker.position.set(x, 0, z);
+      marker.position.set(x, y, z);
     },
-    marker(x, z) {
+    marker(x, z, y = 0, groundAt) {
       const dx = x - bed.position.x, dz = z - bed.position.z;
       const d = Math.hypot(dx, dz);
       const k = d > radius ? radius / d : 1;
-      marker.position.set(bed.position.x + dx * k, 0.07, bed.position.z + dz * k);
+      const mx = bed.position.x + dx * k, mz = bed.position.z + dz * k;
+      marker.position.set(mx, (k < 1 ? groundAt?.(mx, mz) ?? y : y) + 0.07, mz);
       const length = d * k;
       for (let i = 0; i < 16; i++) {
         const f = (i + 1) / 17;
-        dash.position.set(bed.position.x + dx * k * f, 0.13, bed.position.z + dz * k * f);
+        const px = bed.position.x + dx * k * f, pz = bed.position.z + dz * k * f;
+        const ground = groundAt?.(px, pz) ?? 0;
+        dash.position.set(px, ground + 0.13, pz);
         dash.rotation.y = Math.atan2(dx, dz);
         dash.scale.setScalar(length * f > 2.8 && length * (1 - f) > 2.8 ? 1 : 0);
         dash.updateMatrix();
         route.setMatrixAt(i, dash.matrix);
-        dash.position.y = 0.075;
+        dash.position.y = ground + 0.075;
         dash.updateMatrix();
         routeOutline.setMatrixAt(i, dash.matrix);
       }
