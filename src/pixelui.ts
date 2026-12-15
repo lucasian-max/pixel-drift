@@ -1880,14 +1880,23 @@ export class PixelUI {
     this.text(this.fit(trackName, colW, portrait ? 16 : 8, 700), gx, trackY + (shortPortrait || shortLobby ? 0 : portrait ? 22 : 14), {
       size: portrait ? 16 : 8, weight: 700, color: CREAM,
     });
-    const cols = Math.min(3, maps.length);
-    const rows = Math.ceil(maps.length / cols);
+    const playH = portrait ? (shortPortrait ? 48 : 52) : 28;
+    const onlineH = portrait ? 44 : 18;
+    const portraitPlayGap = 36 + (state.room ? 88 : state.roomStatus ? 20 : 0);
+    const desktopPlayY = h - (state.room ? 56 : 78);
+    const gridLimit = portrait
+      ? h - 10 - playH - (state.room ? 0 : onlineH + 8) - portraitPlayGap
+      : state.room ? h - (shortLobby ? 114 : 131) : desktopPlayY - (state.roomStatus ? 32 : 22);
     const gap = portrait ? (shortPortrait ? 4 : 8) : shortLobby ? 4 : 5;
-    const cardW = Math.floor((colW - gap * (cols - 1)) / cols);
     const gridY = trackY + (shortPortrait ? 32 : portrait ? 46 : shortLobby ? 12 : 30);
-    const cardH = portrait ? (roomy ? 76 : state.room ? 48 : 56) : state.room
-      ? Math.max(24, Math.min(40, Math.floor((h - (shortLobby ? 114 : 131) - gridY - (rows - 1) * gap) / rows)))
-      : h < 340 ? 52 : 66;
+    let cols = Math.min(3, maps.length);
+    const maxCols = Math.min(maps.length, Math.floor((colW + gap) / (56 + gap)));
+    const heightFor = (rows: number) => Math.floor((gridLimit - gridY - (rows - 1) * gap) / rows);
+    while (cols < maxCols && heightFor(Math.ceil(maps.length / cols)) < 26) cols++;
+    const rows = Math.ceil(maps.length / cols);
+    const cardW = Math.floor((colW - gap * (cols - 1)) / cols);
+    const preferredH = portrait ? (roomy ? 76 : state.room ? 48 : 56) : state.room ? 40 : h < 340 ? 52 : 66;
+    const cardH = Math.max(24, Math.min(preferredH, heightFor(rows)));
     for (let i = 0; i < maps.length; i++) {
       const row = Math.floor(i / cols), col = i % cols;
       const inRow = Math.min(cols, maps.length - row * cols);
@@ -1900,11 +1909,12 @@ export class PixelUI {
       pxBorder(c, x, y, cardW, cardH, on ? CREAM : hot === `pick-map-${i}` ? mapAccent(maps[i].id) : MENU_EDGE);
       c.fillStyle = mapAccent(maps[i].id);
       c.fillRect(x + 2, y + cardH - 4, cardW - 4, on ? 3 : 1);
-      this.miniOutline(maps[i].id, x + 6, y + 5, cardW - 12, cardH - (portrait ? 28 : 19),
+      const labelSize = portrait && cardH >= 34 ? 12 : 8;
+      const labelInset = labelSize === 12 ? 21 : 14;
+      this.miniOutline(maps[i].id, x + 6, y + 5, cardW - 12, cardH - labelInset - (labelSize === 12 ? 7 : 5),
         mapAccent(maps[i].id), on ? 2 : 1);
-      const labelSize = portrait ? 12 : 8;
       this.text(this.fit((maps[i].id || maps[i].name).toUpperCase(), cardW - 8, labelSize, 700),
-        x + cardW / 2, y + cardH - (portrait ? 21 : 14), {
+        x + cardW / 2, y + cardH - labelInset, {
           size: labelSize, weight: 700, align: 'center',
         });
       if (on) {
@@ -1921,10 +1931,7 @@ export class PixelUI {
       shortLobby ? heroX : gx, shortLobby ? 74 : gridBottom + 10, {
       size: portrait ? 12 : 8, color: MENU_DIM,
     });
-    const playH = portrait ? (shortPortrait ? 48 : 52) : 28;
-    const onlineH = portrait ? 44 : 18;
-    const playY = portrait ? gridBottom + 36 + (state.room ? 88 : state.roomStatus ? 20 : 0)
-      : state.room ? h - 56 : h - 78;
+    const playY = portrait ? gridBottom + portraitPlayGap : desktopPlayY;
     if (state.room) {
       const ey = portrait ? playY - 86 : playY - 49;
       this.text(`ROOM ${state.room.slice(0, 4)}  ${state.racers ?? 1}/${state.roomCap ?? 8} RACERS`,

@@ -39,6 +39,7 @@ globalThis.document = {
 globalThis.requestAnimationFrame = queueMicrotask;
 
 const { buildWorld, MAPS, trackLayouts } = await import('../src/world.ts');
+const { PixelUI } = await import('../src/pixelui.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
 const { breakerDockCamera, breakerDockOffset, buildBreakerYard } = await import('../src/breakerYard.ts');
 const { chaseMarkerSites, cornerRange, corners } = await import('../src/interlagos.ts');
@@ -51,6 +52,27 @@ const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
 const fromTrack = (x, z) => Math.min(...track.map((p) => Math.hypot(x - p.x, z - p.z)));
+
+test('compact titles keep every circuit card separate from the race controls', () => {
+  for (const [w, h] of [[360, 640], [390, 844], [400, 300]]) {
+    for (const room of [undefined, 'TEST']) {
+      const ui = Object.assign(Object.create(PixelUI.prototype), {
+        w, h, ctx: paint, buttons: [], menuCar: { draw: noop }, outlines: new Map(), pressAt: -1,
+        canvas: { getBoundingClientRect: () => ({ width: w, height: h, left: 0, top: 0 }) },
+      });
+      ui.drawTitle(1, { maps: MAPS, car: { variant: 0 }, room, connected: true });
+      const cards = ui.buttons.filter(b => b.id.startsWith('pick-map-'));
+      assert.equal(cards.length, MAPS.length);
+      for (const id of room ? ['copy-invite', 'leave-room', 'solo'] : ['solo', 'online']) {
+        const action = ui.buttons.find(b => b.id === id);
+        assert.ok(action, id);
+        assert.ok(action.y + action.h + 3 <= h - 6, `${w}x${h}: ${id} crosses the bottom checker strip`);
+        assert.ok(cards.every(b => b.y + b.h < action.y), `${w}x${h}: cards overlap ${id}`);
+        assert.equal(ui.hit(action.x + action.w / 2, action.y + action.h / 2), id);
+      }
+    }
+  }
+});
 
 test('Mirage Mesa landmarks frame the road without spilling into its runoff', () => {
   assert.equal(world.roadHalf, 3.7);
