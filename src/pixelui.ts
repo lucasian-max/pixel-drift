@@ -2436,10 +2436,8 @@ export class PixelUI {
   }
 
   private fullBoardLayout(maps: NonNullable<UiState['fullBoard']>['maps']) {
-    /* the box is the content's, not a fixed slab of void: the tallest page
-       decides the height (capped, past which the wheel scrolls), so eleven
-       names get an eleven-row board and three get a three-row one, and the
-       footer sits under the last row instead of a page away from it */
+    /* size for the tallest page (capped, past which the wheel scrolls).
+       An empty page needs room for two lines above the footer. */
     const rh = 13;
     const ROW_CAP = 12;
     const rowCount = Math.max(1, Math.min(ROW_CAP,
@@ -2460,7 +2458,8 @@ export class PixelUI {
       return tab;
     });
     const headH = tabY + tabH + 11, footH = 22;
-    const bodyH = Math.max(rowCount * rh, tabY > 20 ? 30 : 0);
+    const emptyH = maps.some(m => m.rows.length === 0) ? 34 : 0;
+    const bodyH = Math.max(rowCount * rh, tabY > 20 ? 30 : 0, emptyH);
     const h = Math.min(this.h - 16, headH + bodyH + footH);
     const x = Math.round((this.w - w) / 2), y = Math.round((this.h - h) / 2);
     const visible = Math.max(1, Math.floor((h - headH - footH) / rh));
