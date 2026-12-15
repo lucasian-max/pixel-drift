@@ -26,6 +26,7 @@ export function buildCoastLandmarks(ctx: CoastQuirkContext, statics: THREE.Group
   const rnd = seeded(7313);
   const ticks: Tick[] = [];
   const placed: string[] = [], skipped: string[] = [];
+  const rippleBoats: THREE.Object3D[] = [];
   const abs = new THREE.Group();
   abs.name = 'coast-landmarks';
   statics.add(abs);
@@ -259,7 +260,9 @@ export function buildCoastLandmarks(ctx: CoastQuirkContext, statics: THREE.Group
     // a trawler working the basin, wake and gulls behind it
     const pathAt = trawlerPath(basin);
     const trawler = mover(boatParts('trawler', C.red), 0, 0, 0);
+    trawler.name = 'coast-working-trawler';
     trawler.scale.setScalar(1.15);
+    rippleBoats.push(trawler);
     const wakeMat = new THREE.MeshBasicMaterial({ color: 0xeef6f2, transparent: true, opacity: 0.6, toneMapped: false });
     const wake: THREE.Mesh[] = [];
     for (let k2 = 0; k2 < 16; k2++) {
@@ -745,7 +748,7 @@ export function buildCoastLandmarks(ctx: CoastQuirkContext, statics: THREE.Group
 
   let last = -1;
   return {
-    placed, skipped,
+    placed, skipped, rippleBoats,
     update(time: number, racer?: Racer) {
       const dt = last < 0 ? 0 : Math.min(0.1, time - last);
       last = time;
@@ -770,7 +773,8 @@ export function coastLandmarkReserve(track: P2[], roadHalf: number) {
 /* ------------------------------------------------------------ painting */
 
 export function paintCoastLandmarks(g: CanvasRenderingContext2D, track: P2[], water: Water[],
-  roadHalf: number, toPx: (x: number, z: number) => [number, number], ppu: number) {
+  roadHalf: number, toPx: (x: number, z: number) => [number, number], ppu: number,
+  waterMask?: CanvasRenderingContext2D) {
   const F = new TrackFrame(track);
   const rnd = seeded(5501);
   const px = Math.max(2, Math.round(ppu * 0.25));
@@ -779,22 +783,37 @@ export function paintCoastLandmarks(g: CanvasRenderingContext2D, track: P2[], wa
     g.fillStyle = color;
     g.fillRect(Math.round(cx / px) * px, Math.round(cy / px) * px, px * w, px * h);
   };
-  const blob = (x: number, z: number, rx: number, rz: number, color: string, rot = 0) => {
-    const [cx, cy] = toPx(x, z);
-    g.fillStyle = color;
-    g.beginPath();
-    g.ellipse(cx, cy, rx * ppu, rz * ppu, rot, 0, Math.PI * 2);
-    g.fill();
+  const paintMask = (wet: boolean | undefined, paint: (ctx: CanvasRenderingContext2D, color: string) => void) => {
+    if (!waterMask || wet === undefined) return;
+    waterMask.save();
+    waterMask.globalCompositeOperation = wet ? 'source-over' : 'destination-out';
+    paint(waterMask, '#000');
+    waterMask.restore();
   };
-  const stroke = (pts: P2[], w: number, color: string) => {
+  const blob = (x: number, z: number, rx: number, rz: number, color: string, rot = 0, wet?: boolean) => {
+    const [cx, cy] = toPx(x, z);
+    const paint = (ctx: CanvasRenderingContext2D, ink: string) => {
+      ctx.fillStyle = ink;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx * ppu, rz * ppu, rot, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    paint(g, color);
+    paintMask(wet, paint);
+  };
+  const stroke = (pts: P2[], w: number, color: string, wet?: boolean) => {
     if (pts.length < 2) return;
-    g.strokeStyle = color;
-    g.lineWidth = w * ppu;
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    g.beginPath();
-    pts.forEach((p, i) => { const [cx, cy] = toPx(p.x, p.z); if (i) g.lineTo(cx, cy); else g.moveTo(cx, cy); });
-    g.stroke();
+    const paint = (ctx: CanvasRenderingContext2D, ink: string) => {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = w * ppu;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      pts.forEach((p, i) => { const [cx, cy] = toPx(p.x, p.z); if (i) ctx.lineTo(cx, cy); else ctx.moveTo(cx, cy); });
+      ctx.stroke();
+    };
+    paint(g, color);
+    paintMask(wet, paint);
   };
 
   /* the marsh creek, its mud banks, spurs and the saltmarsh flowers */
@@ -842,12 +861,12 @@ export function paintCoastLandmarks(g: CanvasRenderingContext2D, track: P2[], wa
     }
     for (const run of [...runs, ...spurs]) {
       const main = runs.includes(run);
-      stroke(run, main ? 3.0 : 1.9, '#77705a');
-      stroke(run, main ? 2.2 : 1.3, '#5f5a46');
+      stroke(run, main ? 3.0 : 1.9, '#77705a', false);
+      stroke(run, main ? 2.2 : 1.3, '#5f5a46', false);
     }
     for (const run of [...runs, ...spurs]) {
       const main = runs.includes(run);
-      stroke(run, main ? 1.25 : 0.65, '#3c7a80');
+      stroke(run, main ? 1.25 : 0.65, '#3c7a80', true);
     }
     for (const run of runs) {
       for (let k = 0; k < run.length; k += 3) if (rnd() < 0.5) dot(run[k].x, run[k].z, '#a9d8d2', 2, 1);
@@ -858,9 +877,9 @@ export function paintCoastLandmarks(g: CanvasRenderingContext2D, track: P2[], wa
   {
     const w = F.at(F.sOf(-16, 20), -1, roadHalf + 6.5);
     const rot = Math.atan2(w.tz, w.tx);
-    blob(w.x, w.z, 6.5, 4.2, '#77705a', rot);
-    blob(w.x, w.z, 5.4, 3.3, '#5f5a46', rot);
-    blob(w.x + w.tx * 2.2, w.z + w.tz * 2.2, 2.4, 1.4, '#3c7a80', rot);
+    blob(w.x, w.z, 6.5, 4.2, '#77705a', rot, false);
+    blob(w.x, w.z, 5.4, 3.3, '#5f5a46', rot, false);
+    blob(w.x + w.tx * 2.2, w.z + w.tz * 2.2, 2.4, 1.4, '#3c7a80', rot, true);
     for (let k = 0; k < 60; k++) {
       const a = rnd() * Math.PI * 2, r = 4 + rnd() * 3;
       dot(w.x + Math.cos(a) * r * 1.3, w.z + Math.sin(a) * r * 0.8, rnd() < 0.5 ? '#a85a3c' : '#8e74a8');
