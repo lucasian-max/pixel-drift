@@ -1085,6 +1085,7 @@ async function boot() {
       if (hit === 'menu') backToTitle();
       return;
     }
+    if (fullBoardOpen && e.pointerType === 'touch' && (hit === 'fullboard-close' || hit.startsWith('fb-map-'))) return;
     if (hit === 'copy-invite' && e.pointerType !== 'mouse') {
       if (e.isPrimary) invitePointer = e.pointerId;
       return;
@@ -1210,16 +1211,22 @@ async function boot() {
     camYaw -= (e.clientX - lastX) * 0.008;
     lastX = e.clientX;
   });
-  let boardTouch: { id: number; y: number } | undefined;
+  const boardTapSlop = 8;
+  let boardTouch: { id: number; x: number; startY: number; y: number; moved: boolean } | undefined;
   gameCanvas.addEventListener('touchstart', (e) => {
-    if (!fullBoardOpen || e.touches.length !== 1) return;
+    if (!fullBoardOpen || loginForm.isOpen() || onlineDialog.open || e.touches.length !== 1) {
+      boardTouch = undefined;
+      return;
+    }
     const touch = e.touches[0];
-    boardTouch = { id: touch.identifier, y: touch.clientY };
+    boardTouch = { id: touch.identifier, x: touch.clientX, startY: touch.clientY, y: touch.clientY, moved: false };
   }, { passive: true });
   gameCanvas.addEventListener('touchmove', (e) => {
     if (!fullBoardOpen || !boardTouch || e.touches.length !== 1) return;
     const touch = e.touches[0];
     if (touch.identifier !== boardTouch.id) return;
+    if (!boardTouch.moved && Math.hypot(touch.clientX - boardTouch.x, touch.clientY - boardTouch.startY) < boardTapSlop) return;
+    boardTouch.moved = true;
     e.preventDefault();
     const step = 16;
     const rows = Math.trunc((boardTouch.y - touch.clientY) / step);
@@ -1228,9 +1235,19 @@ async function boot() {
       boardTouch.y -= rows * step;
     }
   }, { passive: false });
-  const endBoardTouch = () => { boardTouch = undefined; };
-  gameCanvas.addEventListener('touchend', endBoardTouch);
-  gameCanvas.addEventListener('touchcancel', endBoardTouch);
+  gameCanvas.addEventListener('touchend', (e) => {
+    const start = boardTouch;
+    boardTouch = undefined;
+    if (!start || start.moved || !fullBoardOpen || loginForm.isOpen() || onlineDialog.open) return;
+    const touch = e.changedTouches[0];
+    if (!touch || touch.identifier !== start.id ||
+        Math.hypot(touch.clientX - start.x, touch.clientY - start.startY) >= boardTapSlop) return;
+    const hit = ui.hit(start.x, start.startY);
+    if ((hit === 'fullboard-close' || hit?.startsWith('fb-map-')) && hit === ui.hit(touch.clientX, touch.clientY)) {
+      ui.onAction?.(hit);
+    }
+  });
+  gameCanvas.addEventListener('touchcancel', () => { boardTouch = undefined; });
   const track = world.track;
   let nearest = 0, progress = 0, lapTime = 0, started = false;
   let prevU = 0;
