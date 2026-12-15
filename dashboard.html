@@ -1,0 +1,1666 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pixel Drift · Admin Data Panel</title>
+<style>
+  @font-face {
+    font-family: "Silkscreen";
+    src: url("./fonts/silkscreen-400.woff2") format("woff2");
+    font-weight: 400;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Silkscreen";
+    src: url("./fonts/silkscreen-700.woff2") format("woff2");
+    font-weight: 700;
+    font-display: swap;
+  }
+  :root {
+    --ink: #090b0f;
+    --bg: #0f1218;
+    --panel: #161b24;
+    --panel-2: #1c222e;
+    --cream: #f2eee1;
+    --muted: #9aa3b2;
+    --dim: #6c7586;
+    --line: rgba(242, 238, 225, 0.12);
+    --line-strong: rgba(242, 238, 225, 0.24);
+    --red: #e0513f;
+    --red-soft: rgba(224, 81, 63, 0.16);
+    --green: #34d399;
+    --green-soft: rgba(52, 211, 153, 0.15);
+    --sky: #38bdf8;
+    --sky-soft: rgba(56, 189, 248, 0.15);
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.15);
+    --violet: #a78bfa;
+    --violet-soft: rgba(167, 139, 250, 0.15);
+    --font-display: "Silkscreen", ui-monospace, monospace;
+    --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--cream);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .checker {
+    height: 8px;
+    background-image: repeating-linear-gradient(90deg, var(--cream) 0 8px, var(--ink) 8px 16px);
+  }
+  a { color: var(--sky); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  button { font-family: inherit; cursor: pointer; }
+
+  /* Header */
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(15, 18, 24, 0.94);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line-strong);
+  }
+  .header-inner {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+    background: var(--red);
+    border: 2px solid var(--cream);
+    box-shadow: 3px 3px 0 var(--ink);
+    display: grid;
+    place-items: center;
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 13px;
+    color: var(--cream);
+    letter-spacing: -1px;
+  }
+  .kicker {
+    font-family: var(--font-display);
+    color: var(--red);
+    font-size: 9px;
+    letter-spacing: 3px;
+    line-height: 1.2;
+  }
+  h1 {
+    margin: 2px 0 0;
+    font-family: var(--font-display);
+    font-size: 18px;
+    letter-spacing: 1px;
+    line-height: 1.1;
+  }
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--green-soft);
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    color: var(--green);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+  .user-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    font-size: 12px;
+  }
+  .badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+  .badge-red { background: var(--red-soft); color: var(--red); border: 1px solid rgba(224, 81, 63, 0.35); }
+  .badge-green { background: var(--green-soft); color: var(--green); border: 1px solid rgba(52, 211, 153, 0.35); }
+  .badge-amber { background: var(--amber-soft); color: var(--amber); border: 1px solid rgba(251, 191, 36, 0.35); }
+  .badge-sky { background: var(--sky-soft); color: var(--sky); border: 1px solid rgba(56, 189, 248, 0.35); }
+  .badge-muted { background: rgba(255,255,255,0.06); color: var(--muted); border: 1px solid var(--line); }
+
+  .btn {
+    padding: 5px 11px;
+    border-radius: 6px;
+    border: 1px solid var(--line-strong);
+    background: var(--panel);
+    color: var(--cream);
+    font-size: 12px;
+    font-weight: 500;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .btn:hover { border-color: var(--cream); background: var(--panel-2); }
+  .btn-primary {
+    background: var(--red);
+    border-color: var(--red);
+    color: var(--cream);
+    font-weight: 600;
+  }
+  .btn-primary:hover { background: #ec6150; border-color: #ec6150; }
+  .btn-danger {
+    background: transparent;
+    border-color: rgba(224, 81, 63, 0.45);
+    color: var(--red);
+    font-size: 11px;
+    padding: 3px 8px;
+  }
+  .btn-danger:hover { background: var(--red-soft); border-color: var(--red); }
+
+  /* Subnav / toolbar */
+  .toolbar {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--line);
+  }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tab {
+    padding: 7px 14px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tab:hover { color: var(--cream); background: rgba(255,255,255,0.04); }
+  .tab.active {
+    background: var(--panel-2);
+    border-color: var(--line-strong);
+    color: var(--cream);
+    box-shadow: inset 0 -2px 0 var(--red);
+  }
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .seg {
+    display: inline-flex;
+    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    padding: 2px;
+  }
+  .seg button {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: 4px;
+  }
+  .seg button.active { background: var(--red); color: var(--cream); }
+
+  /* Main layout */
+  main {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 18px 20px 44px;
+  }
+  .banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    margin-bottom: 16px;
+    background: var(--amber-soft);
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    color: var(--amber);
+    font-size: 12px;
+  }
+
+  /* KPI Grid */
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  @media (max-width: 1150px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 640px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    padding: 15px 16px;
+    min-width: 0;
+  }
+  .kpi-card { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
+  .kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .kpi-label { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.7px; }
+  .kpi-value {
+    font-family: var(--font-mono);
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.5px;
+  }
+  .kpi-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .delta {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+  .delta.up { background: var(--green-soft); color: var(--green); }
+  .delta.down { background: var(--red-soft); color: var(--red); }
+  .delta.flat { background: rgba(255,255,255,0.06); color: var(--muted); }
+
+  /* Grids & sections */
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+  .grid-12 { display: grid; grid-template-columns: 7fr 5fr; gap: 14px; margin-bottom: 16px; }
+  @media (max-width: 960px) { .grid-2, .grid-3, .grid-12 { grid-template-columns: 1fr; } }
+  .mb { margin-bottom: 16px; }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .card-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 11px;
+    letter-spacing: 2px;
+    color: var(--cream);
+  }
+  .card-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th {
+    text-align: left;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--line-strong);
+    white-space: nowrap;
+  }
+  td {
+    padding: 8px;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    vertical-align: middle;
+  }
+  tr:last-child td { border-bottom: 0; }
+  tr.clickable { cursor: pointer; }
+  tr.clickable:hover td { background: rgba(255, 255, 255, 0.035); }
+  td.r, th.r { text-align: right; }
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  .dim { color: var(--dim); }
+
+  /* Bars & Funnel */
+  .bar-track {
+    height: 7px;
+    border-radius: 4px;
+    background: rgba(242, 238, 225, 0.08);
+    overflow: hidden;
+    margin-top: 4px;
+  }
+  .bar-fill { height: 100%; border-radius: 4px; background: var(--red); }
+  .bar-fill.sky { background: var(--sky); }
+  .bar-fill.green { background: var(--green); }
+  .bar-fill.violet { background: var(--violet); }
+  .bar-fill.amber { background: var(--amber); }
+
+  .funnel-row { margin-bottom: 11px; }
+  .funnel-row:last-child { margin-bottom: 0; }
+  .funnel-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; margin-bottom: 4px; }
+  .funnel-bar { height: 22px; background: rgba(255,255,255,0.05); border-radius: 5px; overflow: hidden; position: relative; }
+  .funnel-fill { height: 100%; border-radius: 5px; transition: width 0.3s ease; }
+
+  /* Charts */
+  .chart-box { position: relative; width: 100%; }
+  .chart-tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: #0b0e14;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 11px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    display: none;
+    z-index: 10;
+    min-width: 135px;
+  }
+  .chart-tooltip.show { display: block; }
+
+  /* Heatmap */
+  .hm-grid { display: grid; grid-template-columns: 34px repeat(24, minmax(10px, 1fr)); gap: 3px; align-items: center; }
+  .hm-cell { aspect-ratio: 1; border-radius: 3px; background: rgba(242, 238, 225, 0.06); min-height: 14px; }
+  .hm-lbl { font-size: 10px; color: var(--muted); font-family: var(--font-mono); }
+  .hm-head { font-size: 9px; color: var(--dim); text-align: center; font-family: var(--font-mono); }
+
+  /* Feature switches */
+  .flag-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .flag-row:last-child { border-bottom: 0; }
+  .switch {
+    position: relative;
+    width: 42px;
+    height: 22px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.14);
+    border: 1px solid var(--line-strong);
+    transition: background 0.15s;
+    flex-shrink: 0;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--cream);
+    transition: transform 0.15s;
+  }
+  .switch.on { background: var(--green); border-color: var(--green); }
+  .switch.on::after { transform: translateX(20px); background: var(--ink); }
+
+  /* Inputs */
+  .input {
+    background: var(--bg);
+    border: 1px solid var(--line-strong);
+    color: var(--cream);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-family: inherit;
+  }
+  .input:focus { outline: none; border-color: var(--cream); }
+
+  /* Login Gate */
+  .login-wrap {
+    max-width: 420px;
+    margin: 56px auto;
+    padding: 28px;
+    background: var(--panel);
+    border: 2px solid var(--cream);
+    box-shadow: 6px 6px 0 var(--ink);
+    border-radius: 4px;
+  }
+  .login-wrap h2 {
+    margin: 0 0 6px;
+    font-family: var(--font-display);
+    color: var(--red);
+    font-size: 15px;
+    letter-spacing: 2px;
+  }
+  .login-wrap p { margin: 0 0 18px; color: var(--muted); font-size: 12px; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+  .field input { width: 100%; }
+  .err { color: var(--red); font-size: 12px; margin: 10px 0 0; min-height: 18px; }
+
+  /* Drawer */
+  .drawer-bg {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    z-index: 40;
+    display: none;
+    justify-content: flex-end;
+  }
+  .drawer-bg.open { display: flex; }
+  .drawer {
+    width: min(500px, 95vw);
+    height: 100%;
+    background: var(--panel);
+    border-left: 1px solid var(--line-strong);
+    padding: 20px;
+    overflow-y: auto;
+  }
+
+  /* Pills for circuit selector */
+  .pills { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+  .pill {
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .pill.active { background: var(--red); border-color: var(--red); color: var(--cream); }
+
+  footer {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 16px 20px 28px;
+    border-top: 1px solid var(--line);
+    color: var(--dim);
+    font-size: 11px;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+</style>
+</head>
+<body>
+<div class="checker"></div>
+<header>
+  <div class="header-inner">
+    <div class="brand">
+      <div class="brand-mark">PD</div>
+      <div>
+        <div class="kicker">PIXEL DRIFT · SELF-HOSTED</div>
+        <h1>ADMIN DATA PANEL</h1>
+      </div>
+    </div>
+    <div class="header-right">
+      <span id="live-pill" class="live-pill" style="display:none"><span class="live-dot"></span><span id="live-text">0 online</span></span>
+      <span id="user-chip" class="user-chip" style="display:none">
+        <span class="badge badge-red">ADMIN</span>
+        <strong id="who">…</strong>
+      </span>
+      <a class="btn" href="https://drift.lucasian.tech" target="_blank" rel="noopener">Open Game ↗</a>
+      <button id="btn-logout" class="btn" style="display:none">Sign out</button>
+    </div>
+  </div>
+</header>
+
+<div id="toolbar" class="toolbar" style="display:none">
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-tab="overview">Overview</button>
+    <button class="tab" data-tab="circuits">Circuits &amp; Pace</button>
+    <button class="tab" data-tab="cars">Cars &amp; Meta</button>
+    <button class="tab" data-tab="players">Players</button>
+    <button class="tab" data-tab="ops">Live &amp; Ops</button>
+  </nav>
+  <div class="controls">
+    <div class="seg" id="range-seg">
+      <button data-range="24h">24H</button>
+      <button data-range="7d" class="active">7D</button>
+      <button data-range="30d">30D</button>
+      <button data-range="all">ALL</button>
+    </div>
+    <div class="seg" id="layout-seg">
+      <button data-layout="current" class="active">Current Layout</button>
+      <button data-layout="all">All Layouts</button>
+    </div>
+    <button id="btn-refresh" class="btn">Refresh</button>
+  </div>
+</div>
+
+<main id="app">
+  <div class="card" style="max-width:460px;margin:40px auto;text-align:center">Checking admin session…</div>
+</main>
+
+<div id="drawer-bg" class="drawer-bg">
+  <div class="drawer" id="drawer"></div>
+</div>
+
+<footer>
+  <span>Pixel Drift Admin Data Panel · Self-hosted analytics &amp; pitwall</span>
+  <span id="gen">Not loaded yet</span>
+</footer>
+
+<script>
+const app = document.getElementById('app');
+const toolbar = document.getElementById('toolbar');
+const userChip = document.getElementById('user-chip');
+const livePill = document.getElementById('live-pill');
+const liveText = document.getElementById('live-text');
+const btnLogout = document.getElementById('btn-logout');
+const drawerBg = document.getElementById('drawer-bg');
+const drawer = document.getElementById('drawer');
+
+const state = {
+  me: null,
+  data: null,
+  tab: 'overview',
+  range: '7d',
+  layout: 'current',
+  chartMetric: 'laps',
+  selectedCircuit: null,
+  playerQuery: '',
+  playerSort: 'laps',
+  lapCircuitFilter: 'all',
+  localRuns: null,
+};
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+));
+const num = (n) => Number.isFinite(n) ? Number(n).toLocaleString() : '—';
+const fmtMs = (ms) => {
+  if (!Number.isFinite(ms) || ms <= 0) return '—';
+  const m = Math.floor(ms / 60000);
+  const s = Math.floor((ms % 60000) / 1000);
+  const cs = Math.floor((ms % 1000) / 10);
+  return `${m}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+};
+const fmtGap = (ms) => {
+  if (!Number.isFinite(ms) || ms <= 0) return 'WR';
+  return '+' + (ms / 1000).toFixed(2) + 's';
+};
+const ago = (iso) => {
+  if (!iso) return '—';
+  const d = Date.parse(iso);
+  if (!Number.isFinite(d)) return '—';
+  const sec = Math.max(0, Math.floor((Date.now() - d) / 1000));
+  if (sec < 60) return `${sec}s ago`;
+  if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
+  return `${Math.floor(sec / 86400)}d ago`;
+};
+const shortDate = (iso) => {
+  if (!iso) return '—';
+  const d = Date.parse(iso);
+  if (!Number.isFinite(d)) return '—';
+  return new Date(d).toISOString().slice(0, 10);
+};
+const deltaHtml = (pct, show) => {
+  if (!show || !Number.isFinite(pct)) return '';
+  if (pct > 0) return `<span class="delta up">+${pct}%</span>`;
+  if (pct < 0) return `<span class="delta down">${pct}%</span>`;
+  return `<span class="delta flat">0%</span>`;
+};
+
+function renderLogin(notice = '') {
+  toolbar.style.display = 'none';
+  userChip.style.display = 'none';
+  livePill.style.display = 'none';
+  btnLogout.style.display = 'none';
+  app.innerHTML = `
+    <div class="login-wrap">
+      <h2>ADMIN SIGN IN</h2>
+      <p>Sign in with your Pixel Drift admin account (linked to <strong>lucasian</strong>).</p>
+      <form id="login-form">
+        <div class="field">
+          <label for="u">Username</label>
+          <input class="input" id="u" name="username" autocomplete="username" placeholder="lucasian" value="lucasian" required />
+        </div>
+        <div class="field">
+          <label for="p">Password</label>
+          <input class="input" id="p" name="password" type="password" autocomplete="current-password" placeholder="Enter password" required />
+        </div>
+        <button class="btn btn-primary" type="submit" style="width:100%;padding:9px">Sign in to Admin Panel</button>
+        <div class="err" id="login-err">${esc(notice)}</div>
+      </form>
+    </div>`;
+  document.getElementById('login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('login-err');
+    errEl.textContent = '';
+    const username = document.getElementById('u').value.trim();
+    const password = document.getElementById('p').value;
+    try {
+      const r = await fetch('/api/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        errEl.textContent = body.error || `Sign in failed (HTTP ${r.status})`;
+        return;
+      }
+      if (body.user?.role !== 'admin') {
+        errEl.textContent = `Signed in as "${body.user?.username}", which is not in SPRITE_ADMINS or server/data/admins.json.`;
+        return;
+      }
+      await boot();
+    } catch {
+      errEl.textContent = 'Cannot reach the Pixel Drift API.';
+    }
+  });
+}
+
+async function boot() {
+  try {
+    const r = await fetch('/api/me', { credentials: 'same-origin' });
+    if (r.status === 401) return renderLogin();
+    if (!r.ok) return renderLogin(`API returned HTTP ${r.status}`);
+    const body = await r.json();
+    state.me = body.user;
+    if (!state.me || state.me.role !== 'admin') {
+      return renderLogin(`Account "${state.me?.username || 'unknown'}" does not have admin role. Sign in as lucasian.`);
+    }
+  } catch {
+    return renderLogin('Cannot reach the Pixel Drift API (/api/me). Check that sprite-drift-api is running.');
+  }
+
+  document.getElementById('who').textContent = state.me.username;
+  userChip.style.display = 'inline-flex';
+  btnLogout.style.display = 'inline-block';
+  toolbar.style.display = 'flex';
+  await loadAnalytics();
+}
+
+async function loadAnalytics() {
+  const qs = `range=${encodeURIComponent(state.range)}&layout=${encodeURIComponent(state.layout)}`;
+  try {
+    const r = await fetch(`/api/admin/analytics?${qs}`, { credentials: 'same-origin' });
+    if (r.status === 401 || r.status === 403) return renderLogin('Session expired. Sign in again.');
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    state.data = await r.json();
+  } catch (err) {
+    app.innerHTML = `<div class="card"><strong>Could not load analytics:</strong> ${esc(err.message || err)}</div>`;
+    return;
+  }
+
+  const liveTotal = (state.data.kpis.visitors.liveNow || 0);
+  const mpOnline = (state.data.kpis.multiplayer.racersOnline || 0);
+  const shownLive = Math.max(liveTotal, mpOnline);
+  livePill.style.display = 'inline-flex';
+  liveText.textContent = `${shownLive} online${mpOnline ? ` · ${mpOnline} in rooms` : ''}`;
+  document.getElementById('gen').textContent = `Updated ${new Date(state.data.generatedAt).toLocaleTimeString()} · Range ${state.range.toUpperCase()} · ${state.layout === 'current' ? 'Current layout' : 'All layouts'}`;
+
+  if (!state.selectedCircuit && state.data.circuits.length) {
+    state.selectedCircuit = state.data.circuits[0].id;
+  }
+  renderActiveTab();
+  if (state.tab === 'ops') void loadLocalRuns();
+}
+
+function sparkline(values, color = '#e0513f') {
+  if (!values.length) return '';
+  const max = Math.max(1, ...values);
+  const w = 100, h = 24;
+  const pts = values.map((v, i) => {
+    const x = values.length === 1 ? w : (i / (values.length - 1)) * w;
+    const y = h - (v / max) * (h - 4) - 2;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="24" preserveAspectRatio="none" style="display:block;margin-top:4px">
+    <polyline fill="none" stroke="${color}" stroke-width="1.75" points="${pts}" />
+  </svg>`;
+}
+
+function renderTrendChart(series, metric) {
+  const meta = {
+    laps: { label: 'Laps Logged', color: '#e0513f' },
+    drivers: { label: 'Active Drivers', color: '#34d399' },
+    visitors: { label: 'Unique Visitors', color: '#38bdf8' },
+    signups: { label: 'New Signups', color: '#a78bfa' },
+  }[metric] || { label: 'Laps Logged', color: '#e0513f' };
+
+  const vals = series.map((s) => s[metric] || 0);
+  const max = Math.max(1, ...vals);
+  const W = 920, H = 220, padL = 42, padR = 16, padT = 16, padB = 30;
+  const innerW = W - padL - padR;
+  const innerH = H - padT - padB;
+  const stepX = series.length > 1 ? innerW / (series.length - 1) : innerW;
+
+  const coords = series.map((s, i) => ({
+    x: padL + (series.length > 1 ? i * stepX : innerW / 2),
+    y: padT + innerH - ((s[metric] || 0) / max) * innerH,
+    s,
+  }));
+
+  const linePts = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+  const areaPts = coords.length
+    ? `${coords[0].x.toFixed(1)},${padT + innerH} ${linePts} ${coords[coords.length - 1].x.toFixed(1)},${padT + innerH}`
+    : '';
+
+  const yTickVals = max <= 4
+    ? Array.from({ length: max + 1 }, (_, i) => i)
+    : [...new Set([0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(max * t)))];
+  const yTicks = yTickVals.map((val) => {
+    const t = max > 0 ? val / max : 0;
+    const y = padT + innerH - t * innerH;
+    return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(242,238,225,0.08)" />
+      <text x="${padL - 8}" y="${y + 3}" text-anchor="end" fill="#6c7586" font-size="10" font-family="ui-monospace,monospace">${val}</text>`;
+  }).join('');
+
+  const labelEvery = Math.max(1, Math.ceil(series.length / 8));
+  const xTicks = coords.map((c, i) => (
+    i % labelEvery === 0 || i === coords.length - 1
+      ? `<text x="${c.x}" y="${H - 8}" text-anchor="middle" fill="#6c7586" font-size="10" font-family="ui-monospace,monospace">${esc(c.s.label)}</text>`
+      : ''
+  )).join('');
+
+  const hitCols = coords.map((c, i) => {
+    const bw = series.length > 1 ? stepX : innerW;
+    return `<rect class="chart-hit" data-idx="${i}" x="${(c.x - bw / 2).toFixed(1)}" y="${padT}" width="${bw.toFixed(1)}" height="${innerH}" fill="transparent" />`;
+  }).join('');
+
+  const dots = coords.map((c) => (
+    `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${series.length <= 14 ? 3.5 : 2}" fill="${meta.color}" />`
+  )).join('');
+
+  return `
+    <div class="chart-box" id="trend-box">
+      <svg viewBox="0 0 ${W} ${H}" width="100%" height="220" style="display:block">
+        <defs>
+          <linearGradient id="trendGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${meta.color}" stop-opacity="0.32" />
+            <stop offset="100%" stop-color="${meta.color}" stop-opacity="0.02" />
+          </linearGradient>
+        </defs>
+        ${yTicks}
+        ${xTicks}
+        ${areaPts ? `<polygon points="${areaPts}" fill="url(#trendGrad)" />` : ''}
+        ${linePts ? `<polyline fill="none" stroke="${meta.color}" stroke-width="2.2" points="${linePts}" />` : ''}
+        ${dots}
+        ${hitCols}
+      </svg>
+      <div class="chart-tooltip" id="trend-tip"></div>
+    </div>`;
+}
+
+function wireTrendTooltip(series) {
+  const box = document.getElementById('trend-box');
+  const tip = document.getElementById('trend-tip');
+  if (!box || !tip) return;
+  box.querySelectorAll('.chart-hit').forEach((el) => {
+    el.addEventListener('mouseenter', (ev) => {
+      const s = series[Number(el.dataset.idx)];
+      if (!s) return;
+      tip.innerHTML = `
+        <div style="font-weight:700;margin-bottom:4px;color:var(--cream)">${esc(s.key)}</div>
+        <div class="mono">Laps: <strong>${num(s.laps)}</strong></div>
+        <div class="mono">Drivers: <strong>${num(s.drivers)}</strong></div>
+        <div class="mono">Visitors: <strong>${num(s.visitors)}</strong></div>
+        <div class="mono">Signups: <strong>${num(s.signups)}</strong></div>`;
+      tip.classList.add('show');
+    });
+    el.addEventListener('mousemove', (ev) => {
+      const rect = box.getBoundingClientRect();
+      const left = Math.min(rect.width - 155, Math.max(8, ev.clientX - rect.left + 12));
+      tip.style.left = left + 'px';
+      tip.style.top = '10px';
+    });
+  });
+  box.addEventListener('mouseleave', () => tip.classList.remove('show'));
+}
+
+function renderOverview(d) {
+  const showDelta = d.range !== 'all';
+  const k = d.kpis;
+  const warning = d.integrity.lapCapWarning
+    ? `<div class="banner"><span><strong>Lap storage warning:</strong> ${num(k.laps.allTime)} laps stored (near the legacy 5,000 cap). Ensure the uncapped storage fix is deployed.</span><span class="badge badge-amber">Action needed</span></div>`
+    : '';
+
+  const kpis = `
+    <div class="kpis">
+      <div class="card kpi-card">
+        <div class="kpi-top"><span class="kpi-label">Visitors</span>${deltaHtml(k.visitors.deltaPct, showDelta)}</div>
+        <div class="kpi-value" style="color:var(--sky)">${num(k.visitors.value)}</div>
+        <div class="kpi-sub">${num(k.visitors.pageviews)} views · ${num(k.visitors.liveNow)} live</div>
+        ${sparkline(d.series.map((s) => s.visitors), '#38bdf8')}
+      </div>
+      <div class="card kpi-card">
+        <div class="kpi-top"><span class="kpi-label">Active Drivers</span>${deltaHtml(k.activeDrivers.deltaPct, showDelta)}</div>
+        <div class="kpi-value" style="color:var(--green)">${num(k.activeDrivers.value)}</div>
+        <div class="kpi-sub">DAU ${k.activeDrivers.dau} · WAU ${k.activeDrivers.wau} · ${k.activeDrivers.returningRatePct}% ret.</div>
+        ${sparkline(d.series.map((s) => s.drivers), '#34d399')}
+      </div>
+      <div class="card kpi-card">
+        <div class="kpi-top"><span class="kpi-label">Laps Logged</span>${deltaHtml(k.laps.deltaPct, showDelta)}</div>
+        <div class="kpi-value">${num(k.laps.value)}</div>
+        <div class="kpi-sub">${k.laps.avgPerDriver}/driver · ${num(k.laps.allTime)} all-time</div>
+        ${sparkline(d.series.map((s) => s.laps), '#e0513f')}
+      </div>
+      <div class="card kpi-card">
+        <div class="kpi-top"><span class="kpi-label">Accounts</span>${deltaHtml(k.accounts.deltaPct, showDelta)}</div>
+        <div class="kpi-value" style="color:var(--violet)">${num(k.accounts.total)}</div>
+        <div class="kpi-sub">+${num(k.accounts.newInRange)} new · ${num(k.accounts.activeSessions)} sessions</div>
+        ${sparkline(d.series.map((s) => s.signups), '#a78bfa')}
+      </div>
+      <div class="card kpi-card">
+        <div class="kpi-top"><span class="kpi-label">Fastest Lap</span><span class="badge badge-red">WR</span></div>
+        <div class="kpi-value">${k.bestLap ? fmtMs(k.bestLap.ms) : '—'}</div>
+        <div class="kpi-sub">${k.bestLap ? `${esc(k.bestLap.username)} · ${esc(k.bestLap.mapName)}` : 'No laps in range'}</div>
+      </div>
+      <div class="card kpi-card">
+        <div class="kpi-top"><span class="kpi-label">Multiplayer</span><span class="badge ${k.multiplayer.racersOnline ? 'badge-green' : 'badge-muted'}">${k.multiplayer.racersOnline ? 'LIVE' : 'IDLE'}</span></div>
+        <div class="kpi-value">${num(k.multiplayer.racersOnline)}</div>
+        <div class="kpi-sub">${k.multiplayer.activeRooms} rooms (${k.multiplayer.racingRooms} racing)</div>
+      </div>
+    </div>`;
+
+  const trend = `
+    <div class="card mb">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">ACTIVITY OVER TIME</h2>
+          <div class="card-sub">Hover any point to compare laps, active drivers, visitors, and signups</div>
+        </div>
+        <div class="seg" id="metric-seg">
+          ${['laps', 'drivers', 'visitors', 'signups'].map((m) => `
+            <button data-metric="${m}" class="${state.chartMetric === m ? 'active' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>
+          `).join('')}
+        </div>
+      </div>
+      ${renderTrendChart(d.series, state.chartMetric)}
+    </div>`;
+
+  // Funnel
+  const f = d.funnel;
+  const fBase = Math.max(1, f.visitors || f.completedLapDrivers || 1);
+  const fSteps = [
+    { label: 'Unique Visitors', val: f.visitors, color: 'var(--sky)' },
+    { label: 'Started a Race', val: f.uniqueRacers, color: '#60a5fa' },
+    { label: 'Created an Account', val: f.signups, color: 'var(--violet)' },
+    { label: 'Completed a Valid Lap', val: f.completedLapDrivers, color: 'var(--red)' },
+    { label: 'Returning Drivers (2+ days)', val: f.returningDrivers, color: 'var(--green)' },
+  ];
+  const funnelCard = `
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">PLAYER FUNNEL</h2>
+          <div class="card-sub">How visitors convert into active &amp; returning drivers</div>
+        </div>
+      </div>
+      ${fSteps.map((st, idx) => {
+        const pct = Math.min(100, Math.round((st.val / fBase) * 100));
+        const prev = idx > 0 ? fSteps[idx - 1].val : null;
+        const conv = prev && prev > 0 ? `${Math.round((st.val / prev) * 100)}% of prev` : '';
+        return `
+          <div class="funnel-row">
+            <div class="funnel-top">
+              <span>${esc(st.label)}</span>
+              <span class="mono"><strong>${num(st.val)}</strong> ${conv ? `<span class="muted">(${conv})</span>` : ''}</span>
+            </div>
+            <div class="funnel-bar"><div class="funnel-fill" style="width:${Math.max(st.val > 0 ? 3 : 0, pct)}%;background:${st.color}"></div></div>
+          </div>`;
+      }).join('')}
+      ${!f.hasVisitorData ? `<div class="muted" style="font-size:11px;margin-top:10px">Visitor &amp; race-start telemetry begins recording as soon as players load the updated game build.</div>` : ''}
+    </div>`;
+
+  // Traffic & Channels
+  const channels = d.traffic.channels || [];
+  const devices = d.traffic.devices || [];
+  const trafficCard = `
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">TRAFFIC SOURCES &amp; DEVICES</h2>
+          <div class="card-sub">Where players load Pixel Drift (web, embeds, mirror)</div>
+        </div>
+      </div>
+      ${channels.length ? channels.map((c) => `
+        <div style="margin-bottom:10px">
+          <div style="display:flex;justify-content:space-between;font-size:12px">
+            <span>${esc(c.label)}</span>
+            <span class="mono">${num(c.visits)} <span class="muted">(${c.sharePct}%)</span></span>
+          </div>
+          <div class="bar-track"><div class="bar-fill sky" style="width:${c.sharePct}%"></div></div>
+        </div>`).join('') : `<div class="muted" style="margin-bottom:14px">No pageview telemetry recorded yet in this window.</div>`}
+      <div style="border-top:1px solid var(--line);padding-top:12px;margin-top:12px">
+        <div class="kpi-label" style="margin-bottom:8px">Device Split</div>
+        ${devices.length ? devices.map((dv) => `
+          <div style="margin-bottom:8px">
+            <div style="display:flex;justify-content:space-between;font-size:12px">
+              <span>${esc(dv.label)}</span>
+              <span class="mono">${num(dv.visits)} <span class="muted">(${dv.sharePct}%)</span></span>
+            </div>
+            <div class="bar-track"><div class="bar-fill green" style="width:${dv.sharePct}%"></div></div>
+          </div>`).join('') : `<div class="muted">No device data yet.</div>`}
+      </div>
+    </div>`;
+
+  // Heatmap
+  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  let hmMax = 1;
+  for (const row of d.heatmap) for (const v of row) if (v > hmMax) hmMax = v;
+  const hmCard = `
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">PEAK RACING HOURS (UTC)</h2>
+          <div class="card-sub">Lap submissions by day of week and hour</div>
+        </div>
+      </div>
+      <div class="hm-grid">
+        <div></div>
+        ${Array.from({ length: 24 }, (_, h) => `<div class="hm-head">${h % 3 === 0 ? String(h).padStart(2, '0') : ''}</div>`).join('')}
+        ${d.heatmap.map((row, di) => `
+          <div class="hm-lbl">${days[di]}</div>
+          ${row.map((v, hi) => {
+            const alpha = v === 0 ? 0.05 : 0.18 + (v / hmMax) * 0.82;
+            const bg = v === 0 ? 'rgba(242,238,225,0.06)' : `rgba(224,81,63,${alpha.toFixed(2)})`;
+            return `<div class="hm-cell" style="background:${bg}" title="${days[di]} ${String(hi).padStart(2, '0')}:00 UTC — ${v} laps"></div>`;
+          }).join('')}
+        `).join('')}
+      </div>
+    </div>`;
+
+  app.innerHTML = warning + kpis + trend + `<div class="grid-2">${funnelCard}${trafficCard}</div>` + hmCard;
+
+  wireTrendTooltip(d.series);
+  document.querySelectorAll('#metric-seg button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.chartMetric = btn.dataset.metric;
+      renderOverview(state.data);
+    });
+  });
+}
+
+function renderCircuits(d) {
+  const circuits = d.circuits || [];
+  const active = circuits.find((c) => c.id === state.selectedCircuit) || circuits[0];
+  const pills = `
+    <div class="pills" id="circuit-pills">
+      ${circuits.map((c) => `<button class="pill ${active && c.id === active.id ? 'active' : ''}" data-cid="${esc(c.id)}">${esc(c.name)} <span class="mono" style="opacity:.75">(${c.laps})</span></button>`).join('')}
+    </div>`;
+
+  let detail = '';
+  if (active) {
+    const histMax = Math.max(1, ...(active.histogram || []).map((b) => b.count));
+    const histBars = active.histogram?.length
+      ? `<div style="display:flex;align-items:flex-end;gap:6px;height:120px;padding-top:10px">
+          ${active.histogram.map((b) => {
+            const h = Math.max(b.count > 0 ? 6 : 2, Math.round((b.count / histMax) * 100));
+            return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px" title="${fmtMs(b.fromMs)} – ${fmtMs(b.toMs)}: ${b.count} laps">
+              <span class="mono muted" style="font-size:10px">${b.count || ''}</span>
+              <div style="width:100%;height:${h}px;background:var(--red);border-radius:3px 3px 0 0;opacity:${b.count ? 0.9 : 0.15}"></div>
+              <span class="mono dim" style="font-size:9px">${fmtMs(b.fromMs).slice(0, 4)}</span>
+            </div>`;
+          }).join('')}
+        </div>`
+      : `<div class="muted" style="padding:20px 0">Need at least 2 laps on this circuit to build a distribution.</div>`;
+
+    const boardRows = active.leaderboard || [];
+    detail = `
+      <div class="grid-12">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">${esc(active.name.toUpperCase())} · PACE &amp; DISTRIBUTION</h2>
+              <div class="card-sub">Layout ${esc(active.layout || 'default')} · ${num(active.laps)} laps · ${num(active.players)} drivers</div>
+            </div>
+          </div>
+          <div class="grid-3" style="margin-bottom:12px">
+            <div style="background:var(--panel-2);padding:10px;border-radius:6px">
+              <div class="kpi-label">World Record</div>
+              <div class="mono" style="font-size:18px;font-weight:700;color:var(--red)">${fmtMs(active.bestMs)}</div>
+              <div class="muted" style="font-size:11px">${esc(active.bestUser || '—')} ${active.bestCar ? '· ' + esc(active.bestCar) : ''}</div>
+            </div>
+            <div style="background:var(--panel-2);padding:10px;border-radius:6px">
+              <div class="kpi-label">P10 / Median / P90</div>
+              <div class="mono" style="font-size:13px;font-weight:700;margin-top:4px">${fmtMs(active.p10Ms)} / ${fmtMs(active.p50Ms)} / ${fmtMs(active.p90Ms)}</div>
+              <div class="muted" style="font-size:11px">Avg ${fmtMs(active.avgMs)}</div>
+            </div>
+            <div style="background:var(--panel-2);padding:10px;border-radius:6px">
+              <div class="kpi-label">Telemetry Avg</div>
+              <div class="mono" style="font-size:13px;font-weight:700;margin-top:4px">${active.avgSpeed ?? '—'} u/s</div>
+              <div class="muted" style="font-size:11px">Off ${active.avgOffTrack ?? '—'}m · Blinks ${active.avgBlinks ?? '—'}</div>
+            </div>
+          </div>
+          <div class="kpi-label">Lap Time Histogram</div>
+          ${histBars}
+          ${active.carMeta?.length ? `
+            <div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px">
+              <div class="kpi-label" style="margin-bottom:8px">Car Meta on ${esc(active.name)}</div>
+              ${active.carMeta.map((cm) => `
+                <div style="margin-bottom:7px">
+                  <div style="display:flex;justify-content:space-between;font-size:12px">
+                    <span>${esc(cm.car)}</span>
+                    <span class="mono">${cm.laps} laps (${cm.sharePct}%) · WR ${fmtMs(cm.bestMs)}</span>
+                  </div>
+                  <div class="bar-track"><div class="bar-fill violet" style="width:${cm.sharePct}%"></div></div>
+                </div>`).join('')}
+            </div>` : ''}
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">LEADERBOARD · TOP 15</h2>
+              <div class="card-sub">Current layout · click driver for details</div>
+            </div>
+            <button class="btn btn-danger" id="btn-clear-map" data-map="${esc(active.id)}">Clear Board</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <tr><th>#</th><th>Driver</th><th>Car</th><th class="r">Best</th><th class="r">Gap</th><th class="r">Mod</th></tr>
+              ${boardRows.map((row) => `
+                <tr class="clickable" data-driver="${esc(row.username)}">
+                  <td class="mono muted">${String(row.rank).padStart(2, '0')}</td>
+                  <td><strong>${esc(row.username)}</strong></td>
+                  <td class="muted">${esc(row.car || '—')}</td>
+                  <td class="r mono">${fmtMs(row.ms)}</td>
+                  <td class="r mono ${row.rank === 1 ? '' : 'muted'}" style="${row.rank === 1 ? 'color:var(--red);font-weight:700' : ''}">${fmtGap(row.gapMs)}</td>
+                  <td class="r"><button class="btn btn-danger btn-del-time" data-map="${esc(active.id)}" data-user="${esc(row.username)}">Del</button></td>
+                </tr>`).join('')}
+              ${boardRows.length === 0 ? '<tr><td colspan="6" class="muted">No times on the current layout yet.</td></tr>' : ''}
+            </table>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  const allTable = `
+    <div class="card">
+      <div class="card-head"><h2 class="card-title">ALL CIRCUITS COMPARISON</h2></div>
+      <div class="table-wrap">
+        <table>
+          <tr><th>Circuit</th><th class="r">Laps</th><th class="r">Share</th><th class="r">Drivers</th><th class="r">WR</th><th class="r">Median</th><th class="r">Avg Speed</th><th class="r">Off-Track</th><th class="r">Last Lap</th></tr>
+          ${circuits.map((c) => `
+            <tr class="clickable" data-cid="${esc(c.id)}">
+              <td><strong>${esc(c.name)}</strong></td>
+              <td class="r mono">${num(c.laps)}</td>
+              <td class="r mono muted">${c.sharePct}%</td>
+              <td class="r mono">${num(c.players)}</td>
+              <td class="r mono" style="color:var(--red)">${fmtMs(c.bestMs)}</td>
+              <td class="r mono">${fmtMs(c.p50Ms)}</td>
+              <td class="r mono muted">${c.avgSpeed ? c.avgSpeed + ' u/s' : '—'}</td>
+              <td class="r mono muted">${c.avgOffTrack != null ? c.avgOffTrack + ' m' : '—'}</td>
+              <td class="r muted">${ago(c.lastAt)}</td>
+            </tr>`).join('')}
+        </table>
+      </div>
+    </div>`;
+
+  app.innerHTML = pills + detail + allTable;
+
+  document.querySelectorAll('[data-cid]').forEach((el) => {
+    el.addEventListener('click', () => {
+      state.selectedCircuit = el.dataset.cid;
+      renderCircuits(state.data);
+    });
+  });
+  wireDriverClicks();
+  wireModerationButtons();
+}
+
+function renderCars(d) {
+  const cars = d.cars || [];
+  const circuits = d.circuits || [];
+  const overview = `
+    <div class="card mb">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">CAR BALANCE &amp; PREFERENCE</h2>
+          <div class="card-sub">Usage share, pace, and telemetry across all tagged laps in range</div>
+        </div>
+      </div>
+      ${cars.length ? `<div class="table-wrap"><table>
+        <tr><th>Car</th><th class="r">Laps</th><th style="width:160px">Share</th><th class="r">Drivers</th><th class="r">Fastest</th><th class="r">Median</th><th class="r">Avg Speed</th><th class="r">Avg Blinks</th><th class="r">Off-Track</th></tr>
+        ${cars.map((c) => `
+          <tr>
+            <td><strong>${esc(c.car)}</strong></td>
+            <td class="r mono">${num(c.laps)}</td>
+            <td>
+              <div style="display:flex;align-items:center;gap:8px">
+                <div class="bar-track" style="flex:1;margin:0"><div class="bar-fill" style="width:${c.sharePct}%"></div></div>
+                <span class="mono muted" style="width:32px;text-align:right">${c.sharePct}%</span>
+              </div>
+            </td>
+            <td class="r mono">${num(c.players)}</td>
+            <td class="r mono">${fmtMs(c.bestMs)}</td>
+            <td class="r mono muted">${fmtMs(c.p50Ms)}</td>
+            <td class="r mono muted">${c.avgSpeed ? c.avgSpeed + ' u/s' : '—'}</td>
+            <td class="r mono muted">${c.avgBlinks ?? '—'}</td>
+            <td class="r mono muted">${c.avgOffTrack != null ? c.avgOffTrack + ' m' : '—'}</td>
+          </tr>`).join('')}
+      </table></div>` : `<div class="muted">No car-tagged laps in this time range.</div>`}
+    </div>`;
+
+  const matrix = `
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">CAR × CIRCUIT META MATRIX</h2>
+          <div class="card-sub">Pick rate (%) and fastest time per car on each circuit</div>
+        </div>
+      </div>
+      ${cars.length && circuits.length ? `<div class="table-wrap"><table>
+        <tr><th>Car</th>${circuits.map((m) => `<th class="r">${esc(m.name)}</th>`).join('')}</tr>
+        ${cars.map((c) => `
+          <tr>
+            <td><strong>${esc(c.car)}</strong></td>
+            ${circuits.map((m) => {
+              const cell = c.byCircuit?.[m.id];
+              if (!cell) return `<td class="r dim">—</td>`;
+              const alpha = Math.min(0.32, 0.06 + (cell.sharePct / 100) * 0.28);
+              return `<td class="r mono" style="background:rgba(224,81,63,${alpha.toFixed(2)})">
+                <div><strong>${cell.sharePct}%</strong> <span class="muted">(${cell.laps})</span></div>
+                <div class="muted" style="font-size:10px">${fmtMs(cell.bestMs)}</div>
+              </td>`;
+            }).join('')}
+          </tr>`).join('')}
+      </table></div>` : `<div class="muted">Not enough car + circuit data yet.</div>`}
+    </div>`;
+
+  app.innerHTML = overview + matrix;
+}
+
+function renderPlayers(d) {
+  const ret = d.retention;
+  const histMax = Math.max(1, ...(ret.lapsHistogram || []).map((b) => b.count));
+
+  const topRow = `
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head"><h2 class="card-title">RETENTION &amp; ENGAGEMENT</h2></div>
+        <div class="grid-3" style="margin-bottom:0">
+          <div style="background:var(--panel-2);padding:12px;border-radius:6px">
+            <div class="kpi-label">Returning (2+ d)</div>
+            <div class="mono" style="font-size:22px;font-weight:700;color:var(--green)">${ret.returningPct}%</div>
+            <div class="muted" style="font-size:11px">${num(ret.returningDrivers)} of ${num(ret.totalDrivers)} drivers</div>
+          </div>
+          <div style="background:var(--panel-2);padding:12px;border-radius:6px">
+            <div class="kpi-label">Power Drivers</div>
+            <div class="mono" style="font-size:22px;font-weight:700;color:var(--amber)">${num(ret.powerDrivers)}</div>
+            <div class="muted" style="font-size:11px">10+ logged laps</div>
+          </div>
+          <div style="background:var(--panel-2);padding:12px;border-radius:6px">
+            <div class="kpi-label">Active Sessions</div>
+            <div class="mono" style="font-size:22px;font-weight:700;color:var(--sky)">${num(d.kpis.accounts.activeSessions)}</div>
+            <div class="muted" style="font-size:11px">7-day cookies active</div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2 class="card-title">LAPS PER DRIVER DISTRIBUTION</h2></div>
+        <div style="display:flex;align-items:flex-end;gap:10px;height:96px">
+          ${(ret.lapsHistogram || []).map((b) => {
+            const h = Math.max(b.count ? 6 : 2, Math.round((b.count / histMax) * 70));
+            return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">
+              <span class="mono muted" style="font-size:11px">${b.count}</span>
+              <div style="width:100%;height:${h}px;background:var(--sky);border-radius:4px 4px 0 0;opacity:${b.count ? 0.85 : 0.15}"></div>
+              <span class="muted" style="font-size:10px">${esc(b.label)}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+    </div>`;
+
+  const q = state.playerQuery.trim().toLowerCase();
+  const list = [...(d.players || [])]
+    .filter((p) => !q || p.username.toLowerCase().includes(q))
+    .sort((a, b) => {
+      if (state.playerSort === 'best') return (a.bestMs ?? Infinity) - (b.bestMs ?? Infinity);
+      if (state.playerSort === 'recent') return String(b.lastLapAt || '').localeCompare(String(a.lastLapAt || ''));
+      if (state.playerSort === 'joined') return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+      if (state.playerSort === 'days') return b.activeDays - a.activeDays || b.laps - a.laps;
+      return b.laps - a.laps;
+    });
+
+  const directory = `
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">DRIVER DIRECTORY (${num(list.length)})</h2>
+          <div class="card-sub">Click any driver to inspect per-circuit PBs and moderate times</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <input class="input" id="player-search" placeholder="Search username…" value="${esc(state.playerQuery)}" />
+          <select class="input" id="player-sort">
+            <option value="laps" ${state.playerSort === 'laps' ? 'selected' : ''}>Sort: Most Laps</option>
+            <option value="best" ${state.playerSort === 'best' ? 'selected' : ''}>Sort: Fastest Lap</option>
+            <option value="recent" ${state.playerSort === 'recent' ? 'selected' : ''}>Sort: Last Active</option>
+            <option value="days" ${state.playerSort === 'days' ? 'selected' : ''}>Sort: Active Days</option>
+            <option value="joined" ${state.playerSort === 'joined' ? 'selected' : ''}>Sort: Newest Account</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <tr><th>Driver</th><th class="r">Laps</th><th class="r">Circuits</th><th>Fav Car</th><th class="r">Best Lap</th><th class="r">Active Days</th><th class="r">Joined</th><th class="r">Last Lap</th></tr>
+          ${list.slice(0, 120).map((p) => `
+            <tr class="clickable" data-driver="${esc(p.username)}">
+              <td>
+                <strong>${esc(p.username)}</strong>
+                ${p.role === 'admin' ? '<span class="badge badge-red" style="margin-left:6px">Admin</span>' : ''}
+                ${p.hasActiveSession ? '<span class="badge badge-green" style="margin-left:4px">Session</span>' : ''}
+              </td>
+              <td class="r mono">${num(p.laps)}</td>
+              <td class="r mono muted">${p.mapsPlayed}</td>
+              <td class="muted">${esc(p.favoriteCar || '—')}</td>
+              <td class="r mono">${fmtMs(p.bestMs)}</td>
+              <td class="r mono">${p.activeDays}</td>
+              <td class="r mono muted">${shortDate(p.createdAt)}</td>
+              <td class="r muted">${ago(p.lastLapAt)}</td>
+            </tr>`).join('')}
+          ${list.length === 0 ? '<tr><td colspan="8" class="muted">No matching drivers.</td></tr>' : ''}
+        </table>
+      </div>
+    </div>`;
+
+  app.innerHTML = topRow + directory;
+
+  document.getElementById('player-search').addEventListener('input', (e) => {
+    state.playerQuery = e.target.value;
+    renderPlayers(state.data);
+    const inp = document.getElementById('player-search');
+    inp.focus();
+    inp.setSelectionRange(inp.value.length, inp.value.length);
+  });
+  document.getElementById('player-sort').addEventListener('change', (e) => {
+    state.playerSort = e.target.value;
+    renderPlayers(state.data);
+  });
+  wireDriverClicks();
+}
+
+function renderOps(d) {
+  const rooms = d.rooms || [];
+  const roomsCard = `
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">LIVE MULTIPLAYER ROOMS (${rooms.length})</h2>
+          <div class="card-sub">Real-time WebSocket lobbies and active head-to-head races</div>
+        </div>
+      </div>
+      ${rooms.length ? `<div class="table-wrap"><table>
+        <tr><th>Code</th><th>Circuit</th><th>Status</th><th class="r">Racers</th><th>Players</th></tr>
+        ${rooms.map((r) => `
+          <tr>
+            <td class="mono"><strong>${esc(r.code)}</strong></td>
+            <td>${esc(r.mapName)}</td>
+            <td><span class="badge ${r.racing && !r.finished ? 'badge-green' : r.finished ? 'badge-amber' : 'badge-sky'}">${r.finished ? 'Finished' : r.racing ? 'Racing' : 'Lobby'}</span></td>
+            <td class="r mono">${r.players}/${r.cap}</td>
+            <td class="muted">${r.racers.map((p) => esc(p.name)).join(', ')}</td>
+          </tr>`).join('')}
+      </table></div>` : `<div class="muted">No active multiplayer rooms right now.</div>`}
+    </div>`;
+
+  const flags = [
+    { key: 'ghost', name: 'Ghost Car', desc: 'Show rank-1 ghost replay line to all players' },
+    { key: 'lapbar', name: 'Lap Bar', desc: 'Display split / lap progress bar in HUD' },
+    { key: 'botguard', name: 'Botguard Enforcement', desc: 'Reject laps missing human steering proof (when off, only logs)' },
+  ];
+  const flagsCard = `
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">FEATURE FLAGS</h2>
+          <div class="card-sub">Live server switches (persisted immediately to db.json)</div>
+        </div>
+      </div>
+      ${flags.map((fl) => {
+        const on = d.integrity.features?.[fl.key] === true;
+        return `
+          <div class="flag-row">
+            <div>
+              <div><strong>${esc(fl.name)}</strong> <span class="badge ${on ? 'badge-green' : 'badge-muted'}" style="margin-left:6px">${on ? 'PUBLIC' : 'OFF'}</span></div>
+              <div class="muted" style="font-size:11px">${esc(fl.desc)}</div>
+            </div>
+            <button class="switch ${on ? 'on' : ''}" data-flag="${fl.key}" data-enabled="${on ? '1' : '0'}" aria-label="Toggle ${fl.name}"></button>
+          </div>`;
+      }).join('')}
+    </div>`;
+
+  // Integrity / Anti-cheat
+  const integ = d.integrity;
+  const integrityCard = `
+    <div class="card mb">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">ANTI-CHEAT &amp; INTEGRITY</h2>
+          <div class="card-sub">Rejected laps and high-off-track / high-blink watchlist</div>
+        </div>
+        <span class="badge ${integ.botguardEnabled ? 'badge-green' : 'badge-amber'}">Botguard ${integ.botguardEnabled ? 'Enforcing' : 'Shadow Mode'}</span>
+      </div>
+      <div class="grid-2" style="margin-bottom:0">
+        <div>
+          <div class="kpi-label" style="margin-bottom:8px">Rejected Submissions</div>
+          ${integ.rejectedAvailable ? (
+            integ.rejectedByReason.length
+              ? `<table><tr><th>Reason</th><th class="r">Count</th></tr>
+                  ${integ.rejectedByReason.map((r) => `<tr><td>${esc(r.reason)}</td><td class="r mono">${num(r.count)}</td></tr>`).join('')}
+                </table>`
+              : `<div class="muted">0 rejected laps recorded in this window (${num(integ.rejectedTotal)} all-time).</div>`
+          ) : `<div class="muted">Rejected-lap persistence is not yet enabled on this server (handled by the storage upgrade PR).</div>`}
+        </div>
+        <div>
+          <div class="kpi-label" style="margin-bottom:8px">Watchlist (Off-Track ≥ 8m or Blinks ≥ 4)</div>
+          ${integ.highOffTrackLaps.length ? `<table>
+            <tr><th>Driver</th><th>Circuit</th><th class="r">Time</th><th class="r">Off</th><th class="r">Blinks</th></tr>
+            ${integ.highOffTrackLaps.slice(0, 6).map((l) => `
+              <tr class="clickable" data-driver="${esc(l.username)}">
+                <td>${esc(l.username)}</td>
+                <td class="muted">${esc(l.mapName)}</td>
+                <td class="r mono">${fmtMs(l.ms)}</td>
+                <td class="r mono" style="color:var(--amber)">${l.maxOffTrack}m</td>
+                <td class="r mono">${l.blinks}</td>
+              </tr>`).join('')}
+          </table>` : `<div class="muted">No flagged laps in this window.</div>`}
+        </div>
+      </div>
+    </div>`;
+
+  // Recent laps feed
+  const laps = (d.recentLaps || []).filter((l) => state.lapCircuitFilter === 'all' || l.map === state.lapCircuitFilter);
+  const recentCard = `
+    <div class="card mb">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">RECENT LAPS FEED</h2>
+          <div class="card-sub">Latest accepted submissions with trace telemetry</div>
+        </div>
+        <select class="input" id="lap-filter">
+          <option value="all">All Circuits</option>
+          ${(d.circuits || []).map((c) => `<option value="${esc(c.id)}" ${state.lapCircuitFilter === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <tr><th>When</th><th>Driver</th><th>Circuit</th><th>Car</th><th class="r">Time</th><th class="r">Speed</th><th class="r">Off</th><th class="r">Blinks</th></tr>
+          ${laps.slice(0, 35).map((l) => `
+            <tr class="clickable" data-driver="${esc(l.username)}">
+              <td class="muted">${ago(l.at)}</td>
+              <td><strong>${esc(l.username)}</strong></td>
+              <td>${esc(l.mapName)}</td>
+              <td class="muted">${esc(l.car || '—')}</td>
+              <td class="r mono">${fmtMs(l.ms)}</td>
+              <td class="r mono muted">${l.avgSpeed ? l.avgSpeed + ' u/s' : '—'}</td>
+              <td class="r mono muted">${l.maxOffTrack != null ? l.maxOffTrack + ' m' : '—'}</td>
+              <td class="r mono muted">${l.blinks ?? '—'}</td>
+            </tr>`).join('')}
+          ${laps.length === 0 ? '<tr><td colspan="8" class="muted">No laps in this window.</td></tr>' : ''}
+        </table>
+      </div>
+    </div>`;
+
+  // 60 Hz Runs
+  const runs = d.runs || { totals: { files: 0, episodes: 0, bytes: 0 }, users: [], recent: [] };
+  const runsCard = `
+    <div class="grid-2" style="margin-bottom:0">
+      <div class="card">
+        <div class="card-head"><h2 class="card-title">UPLOADED 60 HZ ML RUNS</h2></div>
+        <div class="mono" style="margin-bottom:10px">
+          <strong>${num(runs.totals.files)}</strong> files · <strong>${num(runs.totals.episodes)}</strong> episodes · <strong>${(runs.totals.bytes / 1048576).toFixed(1)} MB</strong>
+        </div>
+        ${runs.recent.length ? `<table>
+          <tr><th>When</th><th>Driver</th><th class="r">Episodes</th><th class="r">Size</th></tr>
+          ${runs.recent.slice(0, 8).map((r) => `
+            <tr>
+              <td class="muted">${ago(r.uploadedAt)}</td>
+              <td>${esc(r.user)}</td>
+              <td class="r mono">${num(r.episodes)}</td>
+              <td class="r mono muted">${(r.bytes / 1048576).toFixed(1)} MB</td>
+            </tr>`).join('')}
+        </table>` : `<div class="muted">No uploaded run bundles staged yet.</div>`}
+      </div>
+      <div class="card" id="local-runs-card">
+        <div class="card-head"><h2 class="card-title">LOCAL BROWSER RUNS (INDEXEDDB)</h2></div>
+        <div class="muted">Reading local IndexedDB…</div>
+      </div>
+    </div>`;
+
+  app.innerHTML = `<div class="grid-2">${roomsCard}${flagsCard}</div>` + integrityCard + recentCard + runsCard;
+
+  document.querySelectorAll('.switch[data-flag]').forEach((sw) => {
+    sw.addEventListener('click', async () => {
+      const feature = sw.dataset.flag;
+      const next = sw.dataset.enabled !== '1';
+      if (feature === 'botguard' && next && !confirm('Enable Botguard enforcement? Laps without valid human steering proof will be rejected.')) return;
+      const r = await fetch('/api/admin/feature', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ feature, enabled: next }),
+      });
+      if (r.ok) await loadAnalytics();
+    });
+  });
+  document.getElementById('lap-filter').addEventListener('change', (e) => {
+    state.lapCircuitFilter = e.target.value;
+    renderOps(state.data);
+    void loadLocalRuns();
+  });
+  wireDriverClicks();
+}
+
+async function loadLocalRuns() {
+  const host = document.getElementById('local-runs-card');
+  if (!host) return;
+  const setBody = (html) => {
+    host.innerHTML = `<div class="card-head"><h2 class="card-title">LOCAL BROWSER RUNS (INDEXEDDB)</h2></div>${html}`;
+  };
+  try {
+    const names = await indexedDB.databases?.();
+    const dbName = names?.some((d) => d.name === 'pixel-drift-runs') ? 'pixel-drift-runs'
+      : names?.some((d) => d.name === 'sprite-drift-runs') ? 'sprite-drift-runs' : 'pixel-drift-runs';
+    const db = await new Promise((resolve) => {
+      const r = indexedDB.open(dbName);
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => resolve(null);
+      r.onblocked = () => resolve(null);
+    });
+    if (!db || !db.objectStoreNames.contains('episodes')) {
+      if (db) db.close();
+      return setBody('<div class="muted">No local runs recorded on this browser. Press X in game to export JSONL.</div>');
+    }
+    const eps = await new Promise((resolve) => {
+      const r = db.transaction('episodes', 'readonly').objectStore('episodes').getAll();
+      r.onsuccess = () => resolve(r.result || []);
+      r.onerror = () => resolve([]);
+    });
+    db.close();
+    if (!eps.length) return setBody('<div class="muted">No local runs recorded on this browser yet.</div>');
+    let samples = 0, complete = 0;
+    for (const e of eps) {
+      samples += Math.floor((e.obs?.length || 0) / 19);
+      if (e.complete) complete++;
+    }
+    const mins = (samples / 60 / 60).toFixed(1);
+    setBody(`<div class="mono"><strong>${num(complete)}</strong> complete laps · <strong>${num(eps.length)}</strong> episodes · <strong>${mins} min</strong> at 60 Hz</div>
+      <div class="muted" style="font-size:11px;margin-top:8px">Stored only in this browser's IndexedDB.</div>`);
+  } catch {
+    setBody('<div class="muted">IndexedDB unavailable in this browser context.</div>');
+  }
+}
+
+function openDriverDrawer(username) {
+  const p = (state.data?.players || []).find((x) => x.username === username);
+  if (!p) return;
+  const circuits = state.data?.circuits || [];
+  const nameOf = (id) => circuits.find((c) => c.id === id)?.name || id;
+  const mapRows = Object.entries(p.perMap || {}).sort((a, b) => b[1].laps - a[1].laps);
+
+  drawer.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+      <div>
+        <div class="kicker">DRIVER PROFILE</div>
+        <h2 style="margin:2px 0 0;font-family:var(--font-display);font-size:18px">${esc(p.username)}</h2>
+      </div>
+      <button class="btn" id="drawer-close">Close ✕</button>
+    </div>
+    <div class="grid-2" style="margin-bottom:16px">
+      <div style="background:var(--panel-2);padding:10px;border-radius:6px">
+        <div class="kpi-label">Total Laps</div>
+        <div class="mono" style="font-size:20px;font-weight:700">${num(p.laps)}</div>
+        <div class="muted" style="font-size:11px">${p.activeDays} active days</div>
+      </div>
+      <div style="background:var(--panel-2);padding:10px;border-radius:6px">
+        <div class="kpi-label">Fastest Overall</div>
+        <div class="mono" style="font-size:20px;font-weight:700;color:var(--red)">${fmtMs(p.bestMs)}</div>
+        <div class="muted" style="font-size:11px">${p.bestMap ? esc(nameOf(p.bestMap)) : '—'}</div>
+      </div>
+    </div>
+    <div style="font-size:12px;margin-bottom:16px;color:var(--muted)">
+      Role: <strong style="color:var(--cream)">${esc(p.role)}</strong> ·
+      Fav Car: <strong style="color:var(--cream)">${esc(p.favoriteCar || '—')}</strong> ·
+      Joined: <strong style="color:var(--cream)">${shortDate(p.createdAt)}</strong> ·
+      Last Lap: <strong style="color:var(--cream)">${ago(p.lastLapAt)}</strong>
+    </div>
+    <h3 class="card-title" style="margin-bottom:10px">CIRCUIT BREAKDOWN</h3>
+    <table>
+      <tr><th>Circuit</th><th class="r">Laps</th><th>Car</th><th class="r">Best</th><th class="r">Mod</th></tr>
+      ${mapRows.map(([mid, pm]) => `
+        <tr>
+          <td><strong>${esc(nameOf(mid))}</strong></td>
+          <td class="r mono">${num(pm.laps)}</td>
+          <td class="muted">${esc(pm.car || '—')}</td>
+          <td class="r mono">${fmtMs(pm.bestMs)}</td>
+          <td class="r"><button class="btn btn-danger btn-del-time" data-map="${esc(mid)}" data-user="${esc(p.username)}">Del</button></td>
+        </tr>`).join('')}
+      ${mapRows.length === 0 ? '<tr><td colspan="5" class="muted">No laps recorded yet.</td></tr>' : ''}
+    </table>`;
+  drawerBg.classList.add('open');
+  document.getElementById('drawer-close').addEventListener('click', () => drawerBg.classList.remove('open'));
+  wireModerationButtons();
+}
+
+function wireDriverClicks() {
+  document.querySelectorAll('tr.clickable[data-driver]').forEach((row) => {
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      openDriverDrawer(row.dataset.driver);
+    });
+  });
+}
+
+function wireModerationButtons() {
+  document.querySelectorAll('.btn-del-time').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const map = btn.dataset.map;
+      const username = btn.dataset.user;
+      if (!confirm(`Remove ${username}'s current-layout times on ${map}?`)) return;
+      const r = await fetch('/api/admin/delete-time', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ map, username }),
+      });
+      if (r.ok) {
+        drawerBg.classList.remove('open');
+        await loadAnalytics();
+      }
+    });
+  });
+  const clearBtn = document.getElementById('btn-clear-map');
+  if (clearBtn) {
+    clearBtn.addEventListener('click', async () => {
+      const map = clearBtn.dataset.map;
+      const typed = prompt(`Type "${map}" to wipe all current-layout times on this circuit:`);
+      if (typed !== map) return;
+      const r = await fetch('/api/admin/clear-map', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ map }),
+      });
+      if (r.ok) await loadAnalytics();
+    });
+  }
+}
+
+function renderActiveTab() {
+  if (!state.data) return;
+  if (state.tab === 'overview') renderOverview(state.data);
+  else if (state.tab === 'circuits') renderCircuits(state.data);
+  else if (state.tab === 'cars') renderCars(state.data);
+  else if (state.tab === 'players') renderPlayers(state.data);
+  else if (state.tab === 'ops') {
+    renderOps(state.data);
+    void loadLocalRuns();
+  }
+}
+
+// Wire global chrome
+document.querySelectorAll('#tabs .tab').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#tabs .tab').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.tab = btn.dataset.tab;
+    renderActiveTab();
+  });
+});
+document.querySelectorAll('#range-seg button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#range-seg button').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.range = btn.dataset.range;
+    void loadAnalytics();
+  });
+});
+document.querySelectorAll('#layout-seg button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#layout-seg button').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.layout = btn.dataset.layout;
+    void loadAnalytics();
+  });
+});
+document.getElementById('btn-refresh').addEventListener('click', () => void loadAnalytics());
+btnLogout.addEventListener('click', async () => {
+  await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+  state.me = null;
+  state.data = null;
+  renderLogin('Signed out.');
+});
+drawerBg.addEventListener('click', (e) => {
+  if (e.target === drawerBg) drawerBg.classList.remove('open');
+});
+
+boot();
+setInterval(() => {
+  if (document.visibilityState === 'visible' && state.me) void loadAnalytics();
+}, 30000);
+</script>
+</body>
+</html>
