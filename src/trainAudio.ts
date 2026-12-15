@@ -80,6 +80,10 @@ export class TrainAudio {
     this.lastJoint = joint;
   }
 
+  silence() {
+    this.level.gain.setTargetAtTime(0, this.ctx.currentTime, 0.075);
+  }
+
   private clack(t: number, centre: number, level: number) {
     const ctx = this.ctx;
     const src = ctx.createBufferSource(), band = ctx.createBiquadFilter(), gain = ctx.createGain();

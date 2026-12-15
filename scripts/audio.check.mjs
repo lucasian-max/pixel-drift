@@ -312,6 +312,7 @@ function fakeAudio(rate = 48000) {
       log.filterCount++;
       return wired({ kind: 'filter', type: 'lowpass', frequency: param('frequency', 350), Q: param('Q', 1) });
     },
+    createStereoPanner: () => wired({ kind: 'panner', pan: param('pan', 0) }),
     createOscillator: () => {
       const rec = { type: 'sine', frequency: param('frequency', 440), detune: param('detune', 0), started: null };
       log.osc.push(rec);
@@ -630,6 +631,23 @@ test('the mix is conservative and the master is compressed', async () => {
   // every continuing voice is wired into the master, which is wired into the pump
   assert.ok(audio.log.connected.some((c) => c.from === 'gain' && c.to === 'comp'), 'master → compressor');
   assert.ok(audio.log.connected.some((c) => c.from === 'comp' && c.to === 'destination'));
+});
+
+test('switching to a circuit without train data silences the existing train mix', async () => {
+  const { sound, audio } = await boot();
+  const car = { ...IDLE, x: 0, z: 0, groundY: 0, heading: 0, vx: 0, vz: 0 };
+  const train = {
+    x: 12, y: 0, z: 0, speed: 12, vx: 12, vz: 0, distance: 0,
+    underBridge: false, inTunnel: false, horn: 0,
+  };
+  const gainCount = audio.log.gains.length;
+  sound.update(car, 0, false, train);
+  const [trainOutput] = audio.log.gains.slice(gainCount);
+  assert.ok(trainOutput.gain.value > 0, 'the train was audible before the switch');
+
+  audio.advance(1 / 60);
+  sound.update(car, 0, true);
+  assert.equal(trainOutput.gain.history.at(-1), 0);
 });
 
 test('paused is silence, not a torn-out graph', async () => {

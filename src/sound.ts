@@ -327,6 +327,8 @@ export class Sound {
     if (train && this.noiseBuf) {
       this.trainAudio ??= new TrainAudio(ctx, this.master, this.noiseBuf);
       this.trainAudio.update(train, car, paused || this.muted || this.platformMuted);
+    } else {
+      this.trainAudio?.silence();
     }
     const t = ctx.currentTime;
     /* a different car is a different engine: rebuild the stack once, on the
