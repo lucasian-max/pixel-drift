@@ -2,6 +2,7 @@ import type { Car } from './car';
 import type { TimeEntry, User } from './account';
 import { CAR_POWERS, powerColour } from './powers';
 import { GaragePowerClips } from './garageClips';
+import { MenuCarPreview } from './menuCarPreview';
 /* the map cards draw every circuit's shape, not just the one you are on: the
    control polygons are the only thing this needs, and they are already loaded */
 import { MAPS } from './world';
@@ -12,6 +13,11 @@ import { driftBonusMs, DRIFT_BONUS_CAP_MS } from './drift';
 const CREAM = '#f2eee1';
 const INK = '#14161a';
 const ACCENT = '#e0513f';
+
+// Match the racing instruments without tinting text with a circuit's colour.
+const MENU_FACE = '#20252c';
+const MENU_EDGE = '#626a70';
+const MENU_DIM = '#b6bbb9';
 
 /* One accent per circuit, lifted from the identity each map already wears in
    its palette — the coast's lake, the pass's ice, the circuit's blossom — and
@@ -28,6 +34,8 @@ const MAP_ACCENTS: Record<string, string> = {
   sakura: '#d4547e',      // Sakura Circuit: petal pink, the blossom tint given weight
   mesa: '#d0803a',        // Mirage Mesa: baked dust between the terracotta kerbs and the sand sky
   interlagos: '#2f9e55',  // Interlagos: the flag green its kerbs and boards fly
+  'last-train': '#d59158',
+  breaker: '#c59342',
 };
 const mapAccent = (id: string | undefined) => (id && MAP_ACCENTS[id]) || ACCENT;
 export { mapAccent };
@@ -48,6 +56,10 @@ const WIPE_CLOSE = 0.62;
 /* the other half of the state coding the game already speaks: red is behind or
    against you, this teal — the coast accent's own hue — is ahead of your best */
 const AHEAD = '#3fc7a8';
+// Opaque instruments stay readable over snow, sand and busy kerbs alike.
+const HUD_FACE = '#20252c';
+const HUD_EDGE = '#626a70';
+const HUD_DIM = '#b6bbb9';
 
 export interface AccountView {
   user: User | null;
@@ -91,6 +103,7 @@ export interface UiState {
   lapsToFinish?: number;
   winner?: string;
   laps: number;
+  altitude?: number;
   /** parked on the line before the lap timer starts: C may swap cars */
   atLine?: boolean;
   /** chase camera lock state: false means the player orbited away */
@@ -128,7 +141,7 @@ export interface UiState {
   fullBoard?: {
     maps: { id: string; name: string; rows: { rank: number; username: string; ms: number }[] }[];
     page: number;            // which map is on show (index into maps)
-    scroll: number;          // rows scrolled past, clamped by the caller
+    scroll: number;          // rows scrolled past
     offline: boolean;
     loading?: boolean;      // the hierarchy is still on the wire
     me: string;             // uppercase own username, '' when signed out
@@ -282,6 +295,7 @@ export class PixelUI {
   private outlines = new Map<string, { pts: Float32Array; ext: number; dot: boolean }>();
 
   private readonly garageClips = new GaragePowerClips();
+  private readonly menuCar = new MenuCarPreview();
 
   /** the garage band's top edge in canvas pixels, or 0 when no band is up.
       src/main.ts centres the studio shot in the space above it, so the car is
@@ -316,7 +330,10 @@ export class PixelUI {
     }
   }
 
-  constructor(private canvas: HTMLCanvasElement, track: { x: number; z: number }[], start?: { x: number; z: number }) {
+  private canvas: HTMLCanvasElement;
+
+  constructor(canvas: HTMLCanvasElement, track: { x: number; z: number }[], start?: { x: number; z: number }) {
+    this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
     this.setCircuit(track, start);
     this.resize();
@@ -408,6 +425,34 @@ export class PixelUI {
     c.textBaseline = o.baseline ?? 'top';
     c.fillText(s, x, y);
     c.letterSpacing = '0px';
+  }
+
+  /** Hard, one-pixel bevels rather than blur: the instruments share the same
+      housing, but only live information gets a coloured edge. */
+  private instrument(x: number, y: number, w: number, h: number, accent?: string, face = HUD_FACE) {
+    const c = this.ctx;
+    pxRect(c, x + 2, y + 2, w, h, SHADOW);
+    pxRect(c, x, y, w, h, face);
+    pxBorder(c, x, y, w, h, HUD_EDGE);
+    c.fillStyle = face === CREAM ? 'rgba(255,255,255,0.65)' : 'rgba(242,238,225,0.1)';
+    c.fillRect(x + 2, y + 1, w - 4, 1);
+    if (accent) {
+      c.fillStyle = accent;
+      c.fillRect(x + 1, y + 3, 2, h - 6);
+    }
+  }
+
+  private meter(x: number, y: number, w: number, h: number, fraction: number,
+    color: string, count = 16, off = 'rgba(242,238,225,0.12)') {
+    const c = this.ctx;
+    const value = Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 0;
+    const lit = value <= 0 ? 0 : Math.ceil(value * count);
+    for (let i = 0; i < count; i++) {
+      const left = Math.round(x + (w * i) / count);
+      const right = Math.round(x + (w * (i + 1)) / count) - 1;
+      c.fillStyle = i < lit ? color : off;
+      c.fillRect(left, y, Math.max(1, right - left), h);
+    }
   }
 
   /** The one truncation policy: a string that does not fit loses its tail and
@@ -541,80 +586,99 @@ export class PixelUI {
     }
     if (state.bestFlash) this.bestUntil = Math.max(this.bestUntil, time + 2.6);
 
-    const tx = 8, ty = 16, tw = 136, th = 46;
-    pxRect(c, tx, ty, tw, th, CREAM);
-    c.fillStyle = ACCENT;
-    c.fillRect(tx, ty + 3, 3, th - 6);
-    const lapLabel = 'LAP ' + Math.min(99, state.laps + 1).toString().padStart(2, '0');
-    this.font(8, 700);
-    const lapW = Math.ceil(c.measureText(lapLabel).width) + 14;
-    pxRect(c, tx + 2, ty - 9, lapW, 11, ACCENT);
-    this.text(lapLabel, tx + 2 + lapW / 2, ty - 7, { size: 8, weight: 700, color: CREAM, align: 'center' });
-    this.text('TIME', tx + 10, ty + 7, { size: 8, color: INKD });
-    this.text(fmt(state.lapTime), tx + tw - 8, ty + 4, { size: 16, weight: 700, color: INK, align: 'right' });
+    const compact = this.w < 520;
+    const shortCompact = compact && this.h < 250;
+    const compactMessage = state.toast || state.warning || (!state.offTrack ? state.notice : undefined);
+    const messageY = compact ? 66 : 78;
+    // The left instrument column keeps feedback away from the car. The room
+    // or pace chip yields its slot temporarily instead of adding another row.
+    const messageRight = compact ? 152 : this.w;
+    const noticeOnly = !state.toast && !state.warning;
+    const messageRows = compact && compactMessage
+      ? this.wrap(compactMessage, noticeOnly ? 114 : 118, 8, 700, 0, true) : [];
+    const feedbackBottom = messageRows.length
+      ? messageY + (noticeOnly ? 16 : 15) + (messageRows.length - 1) * 10 : state.offTrack ? 99 : 81;
+    const countdownY = compact ? feedbackBottom + 6 : 48;
+    const leftBottom = (state.countdown ?? 0) > 0 ? countdownY + 22 : feedbackBottom;
+
+    const tx = 8, ty = 8, tw = 136, th = 54;
+    this.instrument(tx, ty, tw, th, undefined, CREAM);
+    c.fillStyle = compact && time < this.bestUntil ? ACCENT : INK;
+    c.fillRect(tx + 1, ty + 1, tw - 2, 13);
+    // A finished room still draws this instrument behind the results panel.
+    const lapNumber = state.room ? Math.min(state.laps + 1, state.lapsToFinish ?? 3) : state.laps + 1;
+    const lapLabel = 'LAP ' + Math.min(99, lapNumber).toString().padStart(2, '0')
+      + (state.room ? ` / ${state.lapsToFinish ?? 3}` : '');
+    this.text(compact && time < this.bestUntil ? 'NEW BEST' : lapLabel,
+      tx + 8, ty + 3, { size: 8, weight: 700, color: CREAM });
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 4; col++) {
+        c.fillStyle = (row + col) % 2 === 0 ? CREAM : HUD_EDGE;
+        c.fillRect(tx + tw - 20 + col * 3, ty + 4 + row * 3, 3, 3);
+      }
+    }
+    this.text('TIME', tx + 8, ty + 22, { size: 8, color: INKD });
+    this.text(fmt(state.lapTime), tx + tw - 8, ty + 18, { size: 16, weight: 700, color: INK, align: 'right' });
     c.fillStyle = RULE;
-    c.fillRect(tx + 8, ty + 27, tw - 14, 1);
-    this.text('BEST', tx + 10, ty + 31, { size: 8, color: INKD });
-    this.text(fmt(state.bestTime), tx + tw - 8, ty + 31, { size: 8, color: INK, align: 'right' });
+    c.fillRect(tx + 8, ty + 36, tw - 16, 1);
+    this.text('BEST', tx + 8, ty + 40, { size: 8, color: INKD });
+    this.text(fmt(state.bestTime), tx + tw - 8, ty + 40, { size: 8, weight: 700, color: INK, align: 'right' });
+    c.fillStyle = ACCENT;
+    c.fillRect(tx + 1, ty + th - 2, Math.round((tw - 2) * Math.max(0, Math.min(1, state.lapProgress ?? 0))), 1);
     /* the PB chip is a solo instrument: it reads your stored best's pace, and a
        room's race is the racers around you, not your own board time. Its slot in
        this column is where the room chip docks instead. */
-    if (!state.room) this.drawPaceChip(state);
+    if (!state.room && !(compact && compactMessage)) this.drawPaceChip(state);
 
-    const dw = 88, dh = 46, dx = this.w - dw - 8, dy = 34;
+    const dw = 96, dh = shortCompact ? 46 : 52, dx = this.w - dw - 8, dy = compact ? 76 : 34;
     const drifting = car.drifting;
-    pxRect(c, dx, dy, dw, dh, drifting ? ACCENT : SLAB);
-    pxBorder(c, dx, dy, dw, dh, drifting
-      ? ((time * 9) % 2 < 1 ? 'rgba(242,238,225,1)' : 'rgba(242,238,225,0.45)')
-      : 'rgba(242,238,225,0.25)');
-    this.text('DRIFT', dx + 6, dy + 4, { size: 8, color: drifting ? CREAM : DIM });
-    this.text(String(Math.round(car.driftScore)), dx + dw - 6, dy + 12, {
-      size: 16, weight: 700, color: CREAM, align: 'right',
+    this.instrument(dx, dy, dw, dh, drifting ? ACCENT : undefined);
+    this.text('DRIFT', dx + 8, dy + 5, { size: 8, weight: 700, color: HUD_DIM });
+    c.fillStyle = drifting ? ACCENT : HUD_EDGE;
+    c.fillRect(dx + dw - 11, dy + 6, 4, 4);
+    const score = String(Math.round(car.driftScore));
+    this.text(score, dx + dw - 8, dy + 17, {
+      size: this.measure(score, 16, 700) <= dw - 16 ? 16 : 8,
+      weight: 700, color: CREAM, align: 'right',
     });
     /* the combo's price in clock, under the score it comes from: the slide is
        worth this much off the lap right now. The bar under it fills toward the
        cap, so the meter reads while you slide and drains when you straighten —
        the worth behaves exactly like the score above it */
     const worth = driftBonusMs(car.driftScore);
-    if (worth > 0) {
-      this.text(`-${(worth / 1000).toFixed(2)}`, dx + dw - 6, dy + 29, {
-        size: 8, weight: 700, color: CREAM, align: 'right',
-      });
-    }
-    const bw = dw - 12;
-    c.fillStyle = drifting ? 'rgba(242,238,225,0.2)' : SEG_OFF;
-    c.fillRect(dx + 6, dy + 39, bw, 3);
-    if (worth > 0 && DRIFT_BONUS_CAP_MS > 0) {
-      c.fillStyle = drifting ? CREAM : DIM;
-      c.fillRect(dx + 6, dy + 39, Math.max(1, Math.round((bw * worth) / DRIFT_BONUS_CAP_MS)), 3);
-    }
+    this.text(worth > 0 ? `-${(worth / 1000).toFixed(2)} SEC` : drifting ? 'SLIDING' : 'COMBO',
+      dx + 8, dy + 36, { size: 8, color: drifting ? ACCENT : HUD_DIM });
+    // Drift scoring currently has no lap-time discount. In that mode the
+    // meter reads actual lateral slip, not an always-empty bonus gauge.
+    const driftFrac = DRIFT_BONUS_CAP_MS > 0 ? worth / DRIFT_BONUS_CAP_MS
+      : drifting ? car.slip / 12 : 0;
+    this.meter(dx + 8, dy + dh - 6, dw - 16, 2, driftFrac, ACCENT, 12);
 
     /* the banner and the key chips share the top edge: the chips are right
        aligned and may not reach back over the banner, so they measure against
        its right edge before deciding how much they can say */
-    const bannerW = Math.min(180, this.w - 230);
-    const bannerRight = Math.round((this.w - bannerW) / 2) + bannerW + 10;
+    const bannerW = Math.min(180, this.w - 158);
+    const bannerRight = compact ? tx + tw : Math.round((this.w - bannerW) / 2) + bannerW + 10;
 
     const pw = state.power;
     if (pw) {
       /* top banner, centred: the right edge used to stack five boxes — drift,
          power, menu, cam, sound — so nothing on that side could breathe */
       const pwW = bannerW, pwH = 34;
-      const pwX = Math.round((this.w - pwW) / 2), pwY = 8;
+      const pwX = compact ? this.w - pwW - 8 : Math.round((this.w - pwW) / 2);
+      const pwY = compact ? 34 : 8;
       const active = pw.active;
-      const darkText = active && pw.color === '#ffe14a';
-      pxRect(c, pwX, pwY, pwW, pwH, active ? pw.color : SLAB);
-      pxBorder(c, pwX, pwY, pwW, pwH, active ? 'rgba(242,238,225,0.9)' : LINE);
-      this.text(pw.name, pwX + 6, pwY + 4, {
-        size: 8, weight: 700, color: active ? (darkText ? INK : CREAM) : CREAM,
+      this.instrument(pwX, pwY, pwW, pwH, active || pw.ready || state.aiming ? pw.color : undefined);
+      this.text(this.fit(pw.name, pwW - 62, 8, 700), pwX + 8, pwY + 5, {
+        size: 8, weight: 700, color: CREAM,
       });
       /* while the aim disc is open the power is mid-use: "READY / PRESS SHIFT" would be
          telling the player to fire the thing they are already placing */
       const status = state.aiming ? 'AIMING'
         : active ? 'ACTIVE' : pw.ready ? 'READY' : `${Math.ceil(pw.cd)}s`;
-      this.text(status, pwX + pwW - 6, pwY + 4, {
+      this.text(status, pwX + pwW - 8, pwY + 5, {
         size: 8, weight: 700, align: 'right',
-        color: active ? (darkText ? INK : CREAM) : pw.ready ? ACCENT : DIM,
+        color: active || pw.ready || state.aiming ? pw.color : HUD_DIM,
       });
       const chargeFrac = active && pw.charge !== undefined ? Math.min(1, pw.charge) : undefined;
       const frac = chargeFrac !== undefined
@@ -622,16 +686,13 @@ export class PixelUI {
         : active
           ? Math.min(1, pw.time / pw.duration)
           : 1 - Math.min(1, pw.cd / pw.cooldown);
-      c.fillStyle = active ? 'rgba(20,22,26,0.28)' : SEG_OFF;
-      c.fillRect(pwX + 6, pwY + pwH - 8, pwW - 12, 3);
-      c.fillStyle = active ? (darkText ? INK : CREAM) : pw.color;
-      c.fillRect(pwX + 6, pwY + pwH - 8, Math.max(1, Math.round((pwW - 12) * frac)), 3);
+      this.meter(pwX + 8, pwY + pwH - 7, pwW - 16, 3, state.aiming ? 1 : frac, pw.color);
       const hint = state.aiming
-        ? 'POSITION SHIFTED · CLICK TO PLACE'
+        ? 'CLICK / ENTER TO PLACE'
         : active
           ? (pw.charge !== undefined ? 'SLIDE TO CHARGE' : 'ACTIVE')
-          : 'PRESS SHIFT';
-      this.text(this.fit(hint, pwW - 12, 8), pwX + 6, pwY + 16, { size: 8, color: active ? (darkText ? INK : CREAM) : DIM });
+          : pw.ready ? 'SHIFT / F TO USE' : 'RECHARGING';
+      this.text(this.fit(hint, pwW - 16, 8), pwX + 8, pwY + 16, { size: 8, color: HUD_DIM });
     }
 
     {
@@ -670,14 +731,16 @@ export class PixelUI {
       });
     }
 
-    if (state.warning) this.drawToast(state.warning, 78);
+    if (state.warning) {
+      if (!(compact && state.toast)) this.drawToast(state.warning, messageY, messageRight);
+    }
     else if (state.offTrack) {
-      this.drawOffChip(time);
-    } else if (state.notice) {
-      this.drawNotice(state.notice, 78);
+      if (!(compact && state.toast)) this.drawOffChip(time);
+    } else if (state.notice && !(compact && state.toast)) {
+      this.drawNotice(state.notice, messageY, messageRight);
     }
 
-    if (time < this.bestUntil) {
+    if (!compact && time < this.bestUntil) {
       const bbw = 118, bbh = 22;
       const bx = Math.round(this.w / 2 - bbw / 2);
       const by = 50;
@@ -702,31 +765,47 @@ export class PixelUI {
     let stage = (state.mapName ?? state.maps?.[state.mapIndex ?? 0]?.name ?? 'PIXEL DRIFT').toUpperCase();
     this.font(8, 700);
     const stageW = Math.ceil(c.measureText(stage).width);
-    const ms = this.w < 480 ? 80 : Math.max(96, Math.min(112, stageW + 12));
+    const ms = shortCompact ? Math.max(40, Math.min(80, this.h - 26 - leftBottom - 8))
+      : this.w < 480 ? 80 : Math.max(96, Math.min(112, stageW + 12));
     const mx = 8, my = this.h - ms - 26;
-    pxRect(c, mx, my, ms, ms, SLAB);
-    pxBorder(c, mx, my, ms, ms, LINE);
-    this.drawMap(car, mx + 5, my + 5, ms - 10, mapAccent(state.maps?.[state.mapIndex ?? 0]?.id), state.remoteCars);
+    const circuitInk = mapAccent(state.maps?.[state.mapIndex ?? 0]?.id);
+    this.instrument(mx, my, ms, ms, circuitInk);
+    // A quiet plotting grid gives the route a home without competing with it.
+    c.fillStyle = 'rgba(242,238,225,0.035)';
+    for (let i = 16; i < ms - 5; i += 12) {
+      c.fillRect(mx + i, my + 14, 1, ms - 20);
+      c.fillRect(mx + 6, my + i, ms - 12, 1);
+    }
+    this.text('CIRCUIT', mx + 8, my + 5, { size: 8, color: HUD_DIM });
+    if (state.altitude !== undefined && ms >= 80) {
+      this.text(`${state.altitude} M`, mx + ms - 6, my + 5, { size: 8, color: circuitInk, align: 'right' });
+    }
+    this.drawMap(car, mx + 8, my + 16, ms - 24, circuitInk, state.remoteCars);
     stage = this.fit(stage, ms - 10, 8, 700);
-    pxRect(c, mx, my + ms + 6, ms, 14, CREAM);
-    this.text(stage, mx + ms / 2, my + ms + 8, { size: 8, weight: 700, color: INK, align: "center" });
+    pxRect(c, mx, my + ms, ms, 16, CREAM);
+    c.fillStyle = circuitInk;
+    c.fillRect(mx + 1, my + ms, ms - 2, 2);
+    this.text(stage, mx + ms / 2, my + ms + 5, { size: 8, weight: 700, color: INK, align: 'center' });
 
     const sw = 150, sh = 82, sx = this.w - sw - 8, sy = this.h - sh - 8;
-    pxRect(c, sx, sy, sw, sh, SLAB);
-    pxBorder(c, sx, sy, sw, sh, LINE);
-    this.text('KM/H', sx + sw - 8, sy + 5, { size: 8, color: DIM, align: 'right' });
+    this.instrument(sx, sy, sw, sh);
+    c.fillStyle = INK;
+    c.fillRect(sx + 1, sy + 1, sw - 2, 13);
+    this.text('SPEED', sx + 8, sy + 3, { size: 8, color: HUD_DIM });
+    this.text('KM/H', sx + sw - 8, sy + 3, { size: 8, color: HUD_DIM, align: 'right' });
     const sp = String(kmh);
     const big = sp.length >= 3 ? 40 : 48;
-    this.text(sp, sx + sw - 10, sy + (sp.length >= 3 ? 19 : 14), {
+    this.text(sp, sx + sw - 8, sy + 17, {
       size: big, weight: 700, color: CREAM, align: 'right',
     });
     // the flash is the shift itself: the band rolled over, the digit inverts
     if (gear !== this.lastGear) { this.lastGear = gear; this.gearFlash = 7; }
     else if (this.gearFlash > 0) this.gearFlash--;
-    c.fillStyle = this.gearFlash > 0 ? CREAM : ACCENT;
-    c.fillRect(sx + 10, sy + 26, 22, 22);
-    this.text(gear, sx + 21, sy + 30, { size: 16, weight: 700, color: this.gearFlash > 0 ? INK : CREAM, align: 'center' });
-    this.text('GEAR', sx + 10, sy + 52, { size: 8, color: DIM });
+    pxRect(c, sx + 8, sy + 23, 24, 26, this.gearFlash > 0 ? CREAM : ACCENT);
+    this.text(gear, sx + 20, sy + 28, { size: 16, weight: 700, color: this.gearFlash > 0 ? INK : CREAM, align: 'center' });
+    this.text('GEAR', sx + 8, sy + 53, { size: 8, color: HUD_DIM });
+    c.fillStyle = INK;
+    c.fillRect(sx + 1, sy + sh - 15, sw - 2, 14);
     const iw = sw - 16, gap = 3;
     const segw = Math.floor((iw - gap * 13) / 14);
     const barW = segw * 14 + gap * 13;
@@ -737,28 +816,19 @@ export class PixelUI {
       const red = i >= 11;
       if (i < lit) c.fillStyle = red ? ACCENT : CREAM;
       else c.fillStyle = red ? SEG_RED_OFF : SEG_OFF;
-      c.fillRect(segX + i * (segw + gap), segY, segw, 5);
+      c.fillRect(segX + i * (segw + gap), segY, segw, 6);
     }
 
-    if (state.aiming) {
-      const msg = 'AIM · CLICK TO PLACE · ESC CANCELS';
-      this.font(8, 700);
-      const hw = Math.ceil(c.measureText(msg).width) + 16;
-      const hx = Math.round(this.w / 2 - hw / 2), hy = this.h - 18;
-      pxRect(c, hx, hy, hw, 14, CREAM);
-      pxBorder(c, hx, hy, hw, 14, (time * 3) % 1 < 0.5 ? INK : 'rgba(21,24,26,0.35)');
-      this.text(msg, this.w / 2, hy + 3, { size: 8, weight: 700, color: INK, align: 'center' });
-    } else if (state.laps === 0) {
-      /* every hint the race has, in the strip between the minimap and the
-         speedo, wrapped before a single key is dropped: at 4:3 the old line
-         lost exactly POWER and RESET, which are the two keys a beached beginner
-         needs most. Three rows or more go on one plate instead of three loose
-         chips, so a narrow board reads as a legend rather than a stack. */
-      const parts = ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT/F POWER', 'R RESET'];
-      const pad = this.w < 480 ? 12 : 16;
+    if (state.aiming || state.laps === 0) {
+      // Optional driving tips must fit the gap, not cover either instrument.
+      const parts = state.aiming ? ['AIM', 'CLICK TO PLACE', 'ESC CANCELS']
+        : ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT/F POWER', 'R RESET'];
+      const weight = state.aiming ? 700 : 400;
       const gapL = mx + ms + 8, gapR = this.w - 158 - 8;
-      const rows = this.fitRows(parts, gapR - gapL, pad);
-      this.font(8);
+      const pad = state.aiming && gapR - gapL < 100 ? 8 : this.w < 480 ? 12 : 16;
+      const rows = state.aiming ? this.wrap('AIM CLICK TO PLACE ESC CANCELS', gapR - gapL - pad, 8, weight)
+        : this.fitRows(parts, gapR - gapL, pad, weight);
+      this.font(8, weight);
       const hw = Math.max(...rows.map((r) => Math.ceil(c.measureText(r).width))) + pad;
       /* the strip sits centred on the board, unless that would run under one of
          the instruments — then it is centred in the gap it has */
@@ -767,10 +837,13 @@ export class PixelUI {
       const hx = Math.round(cx0 - hw / 2);
       const top = this.h - 18 - (rows.length - 1) * 16;
       const ph = 14 + (rows.length - 1) * 16;
-      pxRect(c, hx, top, hw, ph, SLAB);
-      pxBorder(c, hx, top, hw, ph, LINE);
-      rows.forEach((row, i) => this.text(row, cx0, this.h - 18 - (rows.length - 1 - i) * 16 + 3,
-        { size: 8, color: 'rgba(242,238,225,0.8)', align: 'center' }));
+      if (hw <= gapR - gapL && top >= this.h / 2 + 20) {
+        pxRect(c, hx, top, hw, ph, state.aiming ? CREAM : SLAB);
+        pxBorder(c, hx, top, hw, ph, state.aiming
+          ? (time * 3) % 1 < 0.5 ? INK : 'rgba(21,24,26,0.35)' : LINE);
+        rows.forEach((row, i) => this.text(row, cx0, this.h - 18 - (rows.length - 1 - i) * 16 + 3,
+          { size: 8, weight, color: state.aiming ? INK : 'rgba(242,238,225,0.8)', align: 'center' }));
+      }
     }
 
     if (state.lapBar && !state.aiming) {
@@ -803,16 +876,17 @@ export class PixelUI {
     /* the room chip is a lobby-and-race label, never a banner: docked under the
        lap block it reads in the same corner column as everything else the race
        keeps about itself, and the top of the screen stays track */
-    if (state.room) this.drawRoomChip(state, 66, 'left');
-    if (state.toast) this.drawToast(state.toast, 78);
+    if (state.room && !(compact && compactMessage)) this.drawRoomChip(state, 66, 'left');
+    if (state.toast) this.drawToast(state.toast, messageY, messageRight);
     if ((state.countdown ?? 0) > 0) {
       const n = Math.ceil(state.countdown!);
-      const cx = Math.round(this.w / 2);
-      pxRect(c, cx - 26, 48, 52, 22, 'rgba(16,19,22,0.85)');
-      pxBorder(c, cx - 26, 48, 52, 22, LINE);
+      const cx = compact ? 34 : Math.round(this.w / 2);
+      const cy = countdownY;
+      pxRect(c, cx - 26, cy, 52, 22, 'rgba(16,19,22,0.85)');
+      pxBorder(c, cx - 26, cy, 52, 22, LINE);
       for (let i = 0; i < 3; i++) {
         c.fillStyle = n <= 3 - i ? (n === 1 ? '#49c46a' : ACCENT) : 'rgba(242,238,225,0.14)';
-        c.fillRect(cx - 18 + i * 13, 56, 9, 9);
+        c.fillRect(cx - 18 + i * 13, cy + 8, 9, 9);
       }
     }
     if (state.finished) this.drawRoomResults(state);
@@ -1195,13 +1269,24 @@ export class PixelUI {
   }
 
   /** greedy wrap against a pixel width, measured at the spacing it draws with */
-  private wrap(s: string, maxW: number, size: number, weight: number, spacing = 0): string[] {
+  private wrap(s: string, maxW: number, size: number, weight: number, spacing = 0, breakWords = false): string[] {
     const c = this.ctx;
     this.font(size, weight);
     c.letterSpacing = `${spacing}px`;
     const out: string[] = [];
     let line = '';
-    for (const word of s.split(' ')) {
+    const words = s.split(' ').flatMap((word) => {
+      if (!breakWords || c.measureText(word).width <= maxW) return [word];
+      const chunks: string[] = [];
+      let chunk = '';
+      for (const letter of word) {
+        if (chunk && c.measureText(chunk + letter).width > maxW) { chunks.push(chunk); chunk = ''; }
+        chunk += letter;
+      }
+      if (chunk) chunks.push(chunk);
+      return chunks;
+    });
+    for (const word of words) {
       const test = line ? `${line} ${word}` : word;
       if (line && c.measureText(test).width > maxW) { out.push(line); line = word; }
       else line = test;
@@ -1216,8 +1301,8 @@ export class PixelUI {
       while a form of the whole set fits — the race legend lost POWER and RESET
       exactly where a beginner needed them. `pad` is what the plate adds to the
       text. */
-  private fitRows(parts: string[], budget: number, pad: number): string[] {
-    const wide = (r: string) => this.measure(r, 8, 400) + pad;
+  private fitRows(parts: string[], budget: number, pad: number, weight = 400): string[] {
+    const wide = (r: string) => this.measure(r, 8, weight) + pad;
     for (const maxRows of [1, 2]) {
       for (const sep of ['   ', '  ', ' ']) {
         const rows: string[] = [];
@@ -1236,24 +1321,32 @@ export class PixelUI {
   }
 
 
-  private drawNotice(text: string, y: number) {
+  private drawNotice(text: string, y: number, right = this.w) {
     const c = this.ctx;
+    const rows = right < this.w ? this.wrap(text, right - 38, 8, 700, 0, true) : [text];
     this.font(8, 700);
-    const w = Math.ceil(c.measureText(text).width) + 22;
-    const x = Math.round(this.w / 2 - w / 2);
-    pxRect(c, x, y, w, 16, CREAM);
-    pxBorder(c, x, y, w, 16, INK);
-    this.text(text, this.w / 2, y + 4, { size: 8, weight: 700, color: INK, align: 'center' });
+    const w = Math.ceil(Math.max(...rows.map((row) => c.measureText(row).width))) + 22;
+    const h = 16 + (rows.length - 1) * 10;
+    const x = Math.round(right / 2 - w / 2);
+    pxRect(c, x, y, w, h, CREAM);
+    pxBorder(c, x, y, w, h, INK);
+    rows.forEach((row, i) => this.text(row, right / 2, y + 4 + i * 10,
+      { size: 8, weight: 700, color: INK, align: 'center' }));
   }
 
-  private drawToast(text: string, y: number) {
+  private drawToast(text: string, y: number, right = this.w) {
     const c = this.ctx;
+    // Preserve rejection reasons after long usernames; ellipsizing the end
+    // hides the most useful part of the message on a short, narrow board.
+    const rows = right < this.w ? this.wrap(text, right - 34, 8, 700, 0, true) : [text];
     this.font(8, 700);
-    const w = Math.ceil(c.measureText(text).width) + 18;
-    const x = Math.round((this.w - w) / 2);
-    pxRect(c, x, y, w, 15, ACCENT);
-    pxBorder(c, x, y, w, 15, 'rgba(242,238,225,0.85)');
-    this.text(text, this.w / 2, y + 4, { size: 8, weight: 700, color: CREAM, align: 'center' });
+    const w = Math.ceil(Math.max(...rows.map((row) => c.measureText(row).width))) + 18;
+    const h = 15 + (rows.length - 1) * 10;
+    const x = Math.round((right - w) / 2);
+    pxRect(c, x, y, w, h, ACCENT);
+    pxBorder(c, x, y, w, h, 'rgba(242,238,225,0.85)');
+    rows.forEach((row, i) => this.text(row, right / 2, y + 4 + i * 10,
+      { size: 8, weight: 700, color: CREAM, align: 'center' }));
   }
 
   /* OFF TRACK: a chip docked in the left HUD column under the mute chip — the
@@ -1596,47 +1689,46 @@ export class PixelUI {
     accent: string; best?: number;
   }) {
     const c = this.ctx;
-    pxRect(c, x, y, cw, ch, o.on ? o.accent : SLAB);
-    pxBorder(c, x, y, cw, ch, o.on ? CREAM : o.hot ? 'rgba(242,238,225,0.85)' : LINE);
+    pxRect(c, x + 1, y + 2, cw, ch, SHADOW);
+    pxRect(c, x, y, cw, ch, o.on ? '#303b42' : INK);
+    pxBorder(c, x, y, cw, ch, o.on ? CREAM : o.hot ? o.accent : MENU_EDGE);
+    c.fillStyle = o.accent;
+    c.fillRect(x + 2, y + ch - 3, cw - 4, o.on ? 2 : 1);
     const boxY = y + 3;
-    const boxH = ch - 14;
-    /* the track itself carries the accent on every tile, so the five read as
-       five places before any of them is picked; on the selected tile the fill
-       already says it, so the outline goes back to ink to keep its shape */
-    const ink = o.on ? INK : o.hot ? o.accent : o.accent + 'cc';
+    const showBest = o.best !== undefined && cw >= 96 && ch >= 44;
+    const boxH = ch - (showBest ? 27 : 16);
+    // Circuit colour belongs to the route and rail, not the text's background.
+    const ink = o.accent;
     if (!this.miniOutline(o.id, x + 3, boxY, cw - 6, boxH, ink, o.on ? 2 : 1)) {
       // a map with no polygon yet: a centred dot, so the tile still reads
       c.fillStyle = ink;
       c.fillRect(x + cw / 2 - 1, boxY + boxH / 2 - 1, 2, 2);
     }
     this.text(o.digit, x + 4, y + 2, {
-      size: 8, color: o.on ? 'rgba(20,22,26,0.55)' : 'rgba(242,238,225,0.35)',
+      size: 8, color: o.on ? CREAM : MENU_DIM,
     });
-    /* the name and the player's best share the foot row, the best right-aligned
-       like a table's number: a time there is a call to play, and the dash when
-       there is none is the same dim "not yet" the settings modal prints. The
-       name gives way to it, and if the tile gets too narrow the whole best
-       drops out before the row ever crowds */
+    if (o.on) {
+      // A physical selection marker as well as colour: readable on every map.
+      c.fillStyle = CREAM;
+      c.fillRect(x + cw - 9, y + 4, 5, 5);
+    }
+    // On taller cards the best gets its own row, keeping full circuit names.
     const has = (o.best ?? 0) > 0;
     const bestTxt = o.best === undefined ? null : has ? fmtMs(o.best * 1000) : '–';
-    if (bestTxt && cw >= 64) {
-      const bestW = this.measure(bestTxt, 8, has ? 700 : 400);
-      // INTERLAGOS is four pixels too long for the fifth card: it loses its
-      // tail to an ellipsis rather than reading as a typo
-      const label = this.fit(o.label, cw - bestW - 12, 8, 700);
-      this.text(label, x + 4, y + ch - 11, {
-        size: 8, weight: 700, color: o.on ? CREAM : o.hot ? CREAM : DIM,
+    if (bestTxt && showBest) {
+      const label = this.fit(o.label, cw - 8, 8, 700);
+      this.text(label, x + 4, y + ch - 22, {
+        size: 8, weight: 700, color: CREAM,
       });
-      this.text(bestTxt, x + cw - 4, y + ch - 11, {
+      this.text('PB', x + 4, y + ch - 12, { size: 8, color: MENU_DIM });
+      this.text(bestTxt, x + cw - 4, y + ch - 12, {
         size: 8, weight: has ? 700 : 400, align: 'right',
-        color: o.on
-          ? (has ? CREAM : 'rgba(20,22,26,0.55)')
-          : has ? CREAM : DIM,
+        color: has ? CREAM : MENU_DIM,
       });
     } else {
       const label = this.fit(o.label, cw - 8, 8, 700);
-      this.text(label, x + cw / 2, y + ch - 11, {
-        size: 8, weight: 700, color: o.on ? CREAM : o.hot ? CREAM : DIM, align: 'center',
+      this.text(label, x + cw / 2, y + ch - 12, {
+        size: 8, weight: 700, color: CREAM, align: 'center',
       });
     }
   }
@@ -1666,6 +1758,7 @@ export class PixelUI {
     c.fillStyle = 'rgba(8,11,10,0.82)';
     c.fillRect(0, 0, this.w, this.h);
     const rows = (state.results ?? []).slice(0, 8);
+    const lapsToFinish = state.lapsToFinish ?? 3;
     const pw = Math.min(310, this.w - 16), ph = 96 + rows.length * 13;
     const x = Math.round((this.w - pw) / 2), y = Math.round((this.h - ph) / 2);
     pxRect(c, x, y, pw, ph, 'rgba(14,17,20,0.96)');
@@ -1673,356 +1766,252 @@ export class PixelUI {
     this.text('RACE COMPLETE', this.w / 2, y + 8, { size: 24, weight: 700, align: 'center' });
     this.text(state.winner ? `${state.winner.toUpperCase()} WINS` : 'BEST OF 3',
       this.w / 2, y + 38, { size: 8, weight: 700, color: ACCENT, align: 'center', spacing: 1 });
-    this.text(`FIRST TO ${state.lapsToFinish ?? 3} LAPS   BEST ${fmtMs(rows[0]?.best ?? 0)}`,
+    this.text(`FIRST TO ${lapsToFinish} LAPS   BEST ${fmtMs(rows[0]?.best ?? 0)}`,
       this.w / 2, y + 50, { size: 8, color: CREAM, align: 'center' });
     rows.forEach((r, i) => {
-      this.text(`${i + 1}  ${r.name.toUpperCase().slice(0, 16)}  ${fmtMs(r.best)}`,
+      const rank = `${i + 1}  `;
+      const status = r.lap < lapsToFinish ? `  DNF ${r.lap}/${lapsToFinish}` : '';
+      const time = `  ${fmtMs(r.best)}${status}`;
+      const name = this.fit(r.name.toUpperCase().slice(0, 16), pw - 16 - this.measure(rank + time, 8, 400), 8);
+      this.text(rank + name + time,
         this.w / 2, y + 66 + i * 13, { size: 8, color: DIM, align: 'center' });
     });
     this.text('R TO RACE AGAIN', this.w / 2, y + ph - 14, { size: 8, color: DIM, align: 'center' });
   }
 
+  /** The machine is the hero, not scenery behind controls. Landscape splits
+      showroom and circuit selection; portrait stacks full-size touch controls. */
   private drawTitle(time: number, state: UiState) {
     const c = this.ctx;
     const { w, h } = this;
     this.buttons.length = 0;
     if (this.titleAt < 0) this.titleAt = time;
-    const t = (time - this.titleAt) * 2;
     if (this.pressId && this.pressAt < 0) this.pressAt = time;
     const hot = this.hoverId;
-    if (state.garage || state.powerInfo || state.settings || state.fullBoard) this.menuOpen = false;
-
-    c.fillStyle = 'rgba(12,14,18,0.74)';
-    c.fillRect(0, 0, w, h);
-    this.checkerEdge(0, time, -1);
-    this.checkerEdge(h - 16, time, 1);
-
-    const maps = state.maps && state.maps.length
-      ? state.maps
-      : [{ id: '', name: state.mapName ?? 'Pixel Drift' }];
+    if (state.powerInfo || state.settings || state.fullBoard) this.menuOpen = false;
+    const portrait = h > w && w < 600;
+    // The lobby needs one extra row; do not enter the tall layout until its
+    // complete Start button and shadow fit above the bottom checker strip.
+    const roomy = h >= (state.room ? 780 : 760);
+    const shortPortrait = portrait && h < 640;
+    const shortLobby = !portrait && !!state.room && h < 270;
+    const maps = state.maps?.length ? state.maps : [{ id: '', name: state.mapName ?? 'Pixel Drift' }];
     const mi = Math.max(0, Math.min(maps.length - 1, state.mapIndex ?? 0));
-    const names = state.carNames ?? ['CAR'];
+    const names = state.carNames?.length ? state.carNames : ['CAR'];
     const ci = ((state.car.variant % names.length) + names.length) % names.length;
+    const accent = mapAccent(maps[mi]?.id);
     const carName = (names[ci] ?? 'CAR').toUpperCase();
+    const trackName = (maps[mi]?.name ?? 'Pixel Drift').toUpperCase();
 
-    /* ---- geometry -------------------------------------------------------
-       One grid, wrapping: 3 - 6 maps sit 3 across, 7+ go 4 across, and every
-       extra four is a new row. The column is laid out from the block heights
-       and the slack is shared between the four groups, so the breathing room
-       is a consequence of the layout, not a hand-tuned y. */
-    const cols = maps.length <= 3 ? Math.max(1, maps.length) : maps.length <= 6 ? 3 : 4;
-    const rows = Math.ceil(maps.length / cols);
-    const colW = Math.min(248, w - 56);
-    const ggap = 8;
-    const cardW = Math.floor((colW - ggap * (cols - 1)) / cols);
-    // a fourth row of tiles costs its height, so the tile shrinks with the list
-    // a 300-line board (800x600 at 2x) is the tightest the letterbox can ask
-    // for, and there the logo and the tiles give up the room instead of the
-    // column running off the bottom
-    const short = h < 340;
-    const cardH = rows >= 4 ? 26 : short ? 28 : rows === 3 ? 30 : 36;
-    const gridH = rows * cardH + (rows - 1) * ggap;
-    const compact = rows > 2;
-    const logoSize = rows >= 4 ? 30 : short ? 28 : compact ? 36 : 48;
-    const logoH = logoSize * 2 + 2;
-    const carRowH = 24;
-    const linkH = 11;
-    const roomH = 39;
-    const joinH = 10;
-    const playH = 28;
-    const hintH = 9;
-
-    /* the slack is not shared evenly: a group is a caption and its content, so
-       the gaps inside a group stay tight and the gaps between groups take the
-       space — that is what makes it read as four things instead of eight.
-       The space between the car and the main buttons shows either the lobby
-       or the heading over the multiplayer buttons. */
-    const blocks = [logoH, 10, gridH, 10, carRowH, linkH, state.room ? roomH : joinH, playH, hintH];
-    const weights = [2.2, 0.4, 1.8, 0.35, 0.6, 1.9, 0.6, 0.7, 0.5];
-    const top = 22, bottom = h - 34;
-    const sum = blocks.reduce((a, b) => a + b, 0);
-    const slack = Math.max(0, (bottom - top) - sum);
-    const unit = slack / weights.reduce((a, b) => a + b, 0);
-    const gaps = weights.map((g) => Math.max(2, Math.min(18, Math.round(unit * g))));
-    const lead = Math.max(0, Math.floor((slack - gaps.reduce((a, b) => a + b, 0)) / 2));
-    const y: number[] = [];
-    for (let i = 0, cy = top + lead; i < blocks.length; i++) {
-      y.push(cy);
-      cy += blocks[i] + (gaps[i] ?? 2);
-    }
-    const cx = Math.round(w / 2);
-    const gx = Math.round((w - colW) / 2);
-    const gridRight = gx + colW;
-    /* the extra row is the sixth block, so it, START and the hint keep one set
-       of slots whichever of the two it is */
-    const yExtra = y[6];
-    const yPlay = y[7];
-    const yHint = y[8];
-
-    /* ---- LOGO: two lines drop in, one after the other -------------------- */
-    const l1 = this.stage(t, 0.02, 0.10, 3);
-    const l2 = this.stage(t, 0.10, 0.10, 3);
-    if (l1 > 0) {
-      const dy = Math.round((1 - l1) * 12);
-      this.text('PIXEL', cx + 3, y[0] + 3 + dy, { size: logoSize, weight: 700, color: SHADOW, align: 'center' });
-      this.text('PIXEL', cx, y[0] + dy, { size: logoSize, weight: 700, color: CREAM, align: 'center' });
-    }
-    if (l2 > 0) {
-      const dy = Math.round((1 - l2) * 12);
-      this.text('DRIFT', cx + 3, y[0] + logoSize + 5 + dy, { size: logoSize, weight: 700, color: SHADOW, align: 'center' });
-      this.text('DRIFT', cx, y[0] + logoSize + 2 + dy, { size: logoSize, weight: 700, color: ACCENT, align: 'center' });
-    }
-
-    /* ---- TRACK: caption row + the tile grid ------------------------------ */
-    const capA = this.stage(t, 0.20, 0.12, 5);
-    if (capA > 0) {
-      c.save();
+    c.fillStyle = 'rgba(10,15,21,0.84)';
+    c.fillRect(0, 0, w, h);
+    // Sparse pixel racing stripes, rather than a blurred decorative overlay.
+    c.fillStyle = '#18232b';
+    for (let x = -h; x < w; x += 96) {
       c.beginPath();
-      c.rect(gx - 2, y[1] - 1, Math.round((colW + 4) * capA), 13);
-      c.clip();
-      this.text('TRACK', gx, y[1] + 1, { size: 8, color: HINT, spacing: 2 });
-      const full = (maps[mi]?.name ?? 'Pixel Drift').toUpperCase();
-      const label = this.fit(full, colW * 0.62, 8, 700);
-      /* the caption name wears the same accent as the selected tile below it,
-         so the caption and the grid read as one TRACK block in the map's colours */
-      this.text(label, gridRight, y[1] + 1, {
-        size: 8, weight: 700, color: mapAccent(maps[mi]?.id), align: 'right', spacing: 1,
-      });
-      c.restore();
+      c.moveTo(x, h); c.lineTo(x + 20, h);
+      c.lineTo(x + h + 20, 0); c.lineTo(x + h, 0); c.fill();
+    }
+    for (const ey of [0, h - 6]) {
+      for (let x = 0; x < w; x += 6) {
+        c.fillStyle = (x / 6) % 2 ? INK : CREAM;
+        c.fillRect(x, ey, 6, 6);
+      }
     }
 
-    /* the player's own bests, the same source the settings modal's YOUR BESTS
-       rows read: the account's validated times when signed in, the local lap
-       records otherwise, keyed by the map's uppercased id */
-    const bests = new Map((state.stats?.maps ?? []).map((m) => [m.map, m.best]));
+    const plate = (x: number, y: number, bw: number, bh: number) => {
+      pxRect(c, x + 3, y + 3, bw, bh, SHADOW);
+      pxRect(c, x, y, bw, bh, MENU_FACE);
+      pxBorder(c, x, y, bw, bh, MENU_EDGE);
+    };
+    const button = (id: HitId, label: string, x: number, y: number, bw: number, bh: number,
+      primary = false, enabled = true, size = portrait ? 16 : 8) => {
+      y += this.press(id).dy;
+      pxRect(c, x + 2, y + 3, bw, bh, SHADOW);
+      pxRect(c, x, y, bw, bh, primary && enabled ? (hot === id ? '#f06b53' : ACCENT)
+        : hot === id ? '#414950' : INK);
+      pxBorder(c, x, y, bw, bh, enabled && (primary || hot === id) ? CREAM : MENU_EDGE);
+      c.fillStyle = 'rgba(242,238,225,0.16)';
+      c.fillRect(x + 2, y + 1, bw - 4, 1);
+      this.text(label, x + bw / 2, y + Math.floor((bh - size) / 2), {
+        size, weight: 700, color: enabled ? CREAM : MENU_DIM, align: 'center',
+      });
+      if (enabled) this.buttons.push({ id, label, x, y, w: bw, h: bh });
+    };
+    const margin = portrait ? 20 : 16;
+    const heroX = margin;
+    const heroW = portrait ? w - margin * 2 : Math.floor(w * 0.43) - margin;
+    const gx = portrait ? margin : heroW + margin + 18;
+    const colW = portrait ? w - margin * 2 : w - gx - margin;
+    const logoSize = portrait ? (w < 375 || !roomy ? 32 : 40) : shortLobby ? 16 : h < 340 ? 32 : 40;
+    const logoY = portrait ? (roomy ? 76 : 66) : shortLobby ? 48 : 52;
+    if (portrait && !shortPortrait) {
+      const first = this.measure('PIXEL', logoSize, 700);
+      const second = this.measure('DRIFT', logoSize, 700);
+      const lx = Math.round((w - first - second - 10) / 2);
+      this.text('PIXEL', lx, logoY, { size: logoSize, weight: 700 });
+      this.text('DRIFT', lx + first + 10, logoY, { size: logoSize, weight: 700, color: ACCENT });
+    } else if (!portrait) {
+      this.text('PIXEL', heroX, logoY, { size: logoSize, weight: 700 });
+      this.text('DRIFT', shortLobby ? heroX + this.measure('PIXEL', logoSize, 700) + 6 : heroX,
+        shortLobby ? logoY : logoY + logoSize, { size: logoSize, weight: 700, color: ACCENT });
+    }
+
+    const heroY = portrait ? shortPortrait ? 68 : logoY + logoSize + (roomy ? 28 : 16)
+      : shortLobby ? 90 : logoY + logoSize * 2 + 8;
+    // Keep the car visible in compact lobbies; recover space from gaps/cards,
+    // not by collapsing the showroom when the room controls appear.
+    const heroH = portrait ? (roomy ? 218 : shortPortrait ? 168 : 184) : h - heroY - 30;
+    if (portrait) plate(heroX - 4, heroY - 8, heroW + 8, heroH + 8);
+    const nameSize = portrait ? 24 : 16;
+    const nameY = portrait ? heroY + 4 : heroY + heroH - 48;
+    this.text(this.fit(carName, heroW - (portrait ? 44 : 0), nameSize, 700),
+      portrait ? heroX + 10 : heroX + heroW / 2, nameY, {
+        size: nameSize, weight: 700, align: portrait ? 'left' : 'center',
+      });
+    this.text(String(ci + 1).padStart(2, '0') + '/' + String(names.length).padStart(2, '0'),
+      heroX + heroW - 8, portrait ? heroY + 32 : heroY + heroH - 60, {
+        size: portrait ? 12 : 8, color: MENU_DIM, align: 'right',
+      });
+    const previewY = portrait ? heroY + 38 : heroY - 4;
+    const previewH = portrait ? heroH - 88 : heroH - 54;
+    // The pad is drawn in whole pixels; the model is the production car mesh.
+    c.fillStyle = '#10171d';
+    c.fillRect(heroX + 22, previewY + previewH * 0.72, heroW - 44, Math.max(8, previewH * 0.15));
+    c.fillStyle = accent;
+    c.fillRect(heroX + 30, previewY + previewH * 0.87, heroW - 60, 2);
+    this.menuCar.draw(c, ci, heroX + 16, previewY, heroW - 32, previewH);
+    const arrowSize = portrait ? 44 : 26;
+    const controlsY = portrait ? heroY + heroH - 44 : heroY + heroH - 26;
+    button('prev-car', '<', heroX + (portrait ? 6 : 0), controlsY, arrowSize, arrowSize, false, true, portrait ? 24 : 16);
+    button('next-car', '>', heroX + heroW - arrowSize - (portrait ? 6 : 0), controlsY,
+      arrowSize, arrowSize, false, true, portrait ? 24 : 16);
+    button('garage', 'GARAGE', heroX + arrowSize + 12, controlsY, heroW - arrowSize * 2 - 24,
+      arrowSize, false, true, portrait ? 12 : 8);
+
+    const trackY = portrait ? heroY + heroH + (roomy ? 24 : shortPortrait ? 8 : 12) : shortLobby ? 42 : 52;
+    if (!shortPortrait && !shortLobby) this.text('CHOOSE YOUR CIRCUIT', gx, trackY, {
+      size: portrait ? 12 : 8, color: MENU_DIM, spacing: 1,
+    });
+    this.text(this.fit(trackName, colW, portrait ? 16 : 8, 700), gx, trackY + (shortPortrait || shortLobby ? 0 : portrait ? 22 : 14), {
+      size: portrait ? 16 : 8, weight: 700, color: CREAM,
+    });
+    const playH = portrait ? (shortPortrait ? 48 : 52) : 28;
+    const onlineH = portrait ? 44 : 18;
+    const portraitPlayGap = 36 + (state.room ? 88 : state.roomStatus ? 20 : 0);
+    const desktopPlayY = h - (state.room ? 56 : 78);
+    const gridLimit = portrait
+      ? h - 10 - playH - (state.room ? 0 : onlineH + 8) - portraitPlayGap
+      : state.room ? h - (shortLobby ? 114 : 131) : desktopPlayY - (state.roomStatus ? 32 : 22);
+    const gap = portrait ? (shortPortrait ? 4 : 8) : shortLobby ? 4 : 5;
+    const gridY = trackY + (shortPortrait ? 32 : portrait ? 46 : shortLobby ? 12 : 30);
+    let cols = Math.min(3, maps.length);
+    const maxCols = Math.min(maps.length, Math.floor((colW + gap) / (56 + gap)));
+    const heightFor = (rows: number) => Math.floor((gridLimit - gridY - (rows - 1) * gap) / rows);
+    while (cols < maxCols && heightFor(Math.ceil(maps.length / cols)) < 26) cols++;
+    const rows = Math.ceil(maps.length / cols);
+    const cardW = Math.floor((colW - gap * (cols - 1)) / cols);
+    const preferredH = portrait ? (roomy ? 76 : state.room ? 48 : 56) : state.room ? 40 : h < 340 ? 52 : 66;
+    const cardH = Math.max(24, Math.min(preferredH, heightFor(rows)));
     for (let i = 0; i < maps.length; i++) {
-      const a = this.stage(t, 0.24 + i * 0.045, 0.09, 3);
-      if (a <= 0) continue;
-      const r = Math.floor(i / cols), col = i % cols;
-      // a short last row sits centred under the full rows above it
-      const inRow = Math.min(cols, maps.length - r * cols);
-      const rowShift = Math.round(((cols - inRow) * (cardW + ggap)) / 2);
-      const inset = Math.round((1 - a) * 2);
+      const row = Math.floor(i / cols), col = i % cols;
+      const inRow = Math.min(cols, maps.length - row * cols);
+      const shift = Math.round((cols - inRow) * (cardW + gap) / 2);
+      const x = gx + shift + col * (cardW + gap);
+      const y = gridY + row * (cardH + gap);
       const on = i === mi;
-      // the selected tile settles one pixel low, then snaps level: two steps
-      const settle = on ? Math.round((1 - a) * 1) : 0;
-      const lift = hot === `pick-map-${i}` && !on ? -1 : 0;
-      const press = on ? { dy: 0, dh: 0 } : this.press(`pick-map-${i}`);
-      const bx = gx + rowShift + col * (cardW + ggap) + inset;
-      const by = y[2] + r * (cardH + ggap) + inset + settle + lift + press.dy;
-      const bw = cardW - inset * 2;
-      const bh = cardH - inset * 2 + press.dh;
-      this.drawMapCard(bx, by, bw, bh, {
-        id: maps[i].id,
-        label: (maps[i].id || maps[i].name).toUpperCase(),
-        digit: i < 9 ? String(i + 1) : '',
-        on,
-        hot: hot === `pick-map-${i}`,
-        accent: mapAccent(maps[i].id),
-        best: bests.get(maps[i].id.toUpperCase()),
-      });
-      this.buttons.push({
-        id: `pick-map-${i}` as HitId, x: Math.round(bx), y: Math.round(by),
-        w: bw, h: bh, label: maps[i].id,
-      });
-    }
-
-    /* ---- CAR: caption row, arrows, big name, the garage link ------------- */
-    const carCapA = this.stage(t, 0.34, 0.10, 4);
-    if (carCapA > 0) {
-      this.text('CAR', gx, y[3] + 1, { size: 8, color: HINT, spacing: 2 });
-      const idx = `${String(ci + 1).padStart(2, '0')}/${String(names.length).padStart(2, '0')}`;
-      this.text(idx, gridRight, y[3] + 1, {
-        size: 8, weight: 700, color: names.length > 1 ? CREAM : DIM, align: 'right', spacing: 1,
-      });
-    }
-
-    const carA = this.stage(t, 0.40, 0.10, 4);
-    if (carA > 0) {
-      const slide = Math.round((1 - carA) * -6);
-      /* the name has to hold up as cars arrive: 16px while it fits the band
-         between the arrows, then 12, then 8, then it clips — the arrows never
-         move past the column edge, so a fifth long name cannot push them out */
-      const band = colW - 64;
-      let size = compact ? 12 : 16;
-      let nmW = this.measure(carName, size, 700);
-      while (size > 8 && nmW > band) {
-        size -= 4;
-        nmW = this.measure(carName, size, 700);
-      }
-      let shown = carName;
-      this.font(size, 700);
-      while (shown.length > 1 && c.measureText(shown).width > band) shown = shown.slice(0, -1);
-      this.font(size, 700);
-      nmW = Math.ceil(c.measureText(shown).width);
-      const ny = y[4] + 1;
-      this.text(shown, cx + 2 + slide, ny + 3, { size, weight: 700, color: SHADOW, align: 'center' });
-      this.text(shown, cx + slide, ny, { size, weight: 700, color: CREAM, align: 'center' });
-      for (const [b, dir] of [[this.bCarPrev, -1], [this.bCarNext, 1]] as [Button, number][]) {
-        const press = this.press(b.id);
-        b.x = dir < 0
-          ? Math.max(gx, Math.round(cx + slide - nmW / 2 - 30))
-          : Math.min(gridRight - 24, Math.round(cx + slide + nmW / 2 + 6));
-        b.y = ny + press.dy;
-        b.w = 24;
-        b.h = 22 + press.dh;
-        const hovered = hot === b.id;
-        pxRect(c, b.x, b.y, b.w, b.h, hovered ? 'rgba(242,238,225,0.18)' : SLAB);
-        pxBorder(c, b.x, b.y, b.w, b.h, hovered ? CREAM : 'rgba(242,238,225,0.55)');
-        this.pixelArrow(b.x + 6, b.y + 7, dir);
-        this.buttons.push({ ...b });
-      }
-    }
-
-    const linkA = this.stage(t, 0.50, 0.10, 3);
-    if (linkA > 0) {
-      const press = this.press(this.bGarage.id);
-      const label = 'VIEW CAR';
-      const lw = this.measure(label, 8, 700) + 12;
-      this.bGarage.x = Math.round(cx - lw / 2);
-      this.bGarage.y = y[5] + press.dy;
-      this.bGarage.w = lw;
-      this.bGarage.h = linkH + press.dh;
-      const hovered = hot === this.bGarage.id;
-      this.text(label, cx, this.bGarage.y + 1, {
-        size: 8, weight: hovered ? 700 : 400, color: hovered ? CREAM : HINT, align: 'center',
-      });
-      c.fillStyle = hovered ? CREAM : 'rgba(242,238,225,0.32)';
-      c.fillRect(this.bGarage.x + 3, this.bGarage.y + 9, lw - 6, 1);
-      this.buttons.push({ ...this.bGarage });
-    }
-
-    const titleButton = (id: HitId, label: string, x: number, y: number, w: number, h: number, size: number) => {
-      pxRect(c, x + 2, y + 2, w, h, SHADOW);
-      pxRect(c, x, y, w, h, SLAB);
-      pxBorder(c, x, y, w, h, hot === id ? CREAM : LINE);
-      this.text(label, x + w / 2, y + (h - size) / 2, { size, weight: 700, color: CREAM, align: 'center' });
-      this.buttons.push({ id, label, x, y, w, h });
-    };
-    const soloW = Math.floor((colW - 5) / 2);
-    const onlineX = gx + soloW + 5;
-    if (this.stage(t, 0.53, 0.10, 4) > 0) {
-      if (state.room) {
-        this.text(`ROOM CODE ${state.room.slice(0, 4)}`, gx, yExtra, { size: 9, weight: 700, color: CREAM });
-        if (state.roomCap) this.text(`${state.racers}/${state.roomCap} RACERS`, gridRight, yExtra, {
-          size: 9, weight: 700, color: CREAM, align: 'right',
+      pxRect(c, x + 2, y + 2, cardW, cardH, SHADOW);
+      pxRect(c, x, y, cardW, cardH, on ? '#30434b' : MENU_FACE);
+      pxBorder(c, x, y, cardW, cardH, on ? CREAM : hot === `pick-map-${i}` ? mapAccent(maps[i].id) : MENU_EDGE);
+      c.fillStyle = mapAccent(maps[i].id);
+      c.fillRect(x + 2, y + cardH - 4, cardW - 4, on ? 3 : 1);
+      const labelSize = portrait && cardH >= 34 ? 12 : 8;
+      const labelInset = labelSize === 12 ? 21 : 14;
+      this.miniOutline(maps[i].id, x + 6, y + 5, cardW - 12, cardH - labelInset - (labelSize === 12 ? 7 : 5),
+        mapAccent(maps[i].id), on ? 2 : 1);
+      this.text(this.fit((maps[i].id || maps[i].name).toUpperCase(), cardW - 8, labelSize, 700),
+        x + cardW / 2, y + cardH - labelInset, {
+          size: labelSize, weight: 700, align: 'center',
         });
-        const peer = state.roomPeers?.[0];
-        const roomProblem = state.roomError ?? state.roomStatus;
-        const manualInvite = state.gamePixRoom ? 'SHARE ROOM CODE OR INVITE IN GAMEPIX'
-          : window.parent !== window ? 'SHARE THE ROOM CODE' : 'SHARE THE LINK IN YOUR ADDRESS BAR';
-        const status = roomProblem ?? (!state.connected ? 'CONNECTING TO ROOM…'
-          : state.inviteFeedback === 'manual' ? manualInvite
-          : peer ? `YOU + ${peer.toUpperCase().slice(0, 18)}`
-          : state.gamePixRoom ? 'INVITE IN GAMEPIX' : 'WAITING FOR A FRIEND');
-        this.text(status, gx, yExtra + 12, { size: 8, color: roomProblem ? '#ffc1ad' : HINT });
-        if (state.connected) titleButton('copy-invite', state.inviteFeedback === 'copied' ? 'LINK COPIED' : 'COPY INVITE LINK',
-          gx, yExtra + 24, 124, 15, 8);
-        titleButton('leave-room', 'LEAVE ROOM', gridRight - 90, yExtra + 24, 90, 15, 8);
-      } else if (state.roomStatus) {
-        this.text(state.roomStatus, gx, yExtra + 12, { size: 8, color: ACCENT });
+      if (on) {
+        c.fillStyle = CREAM;
+        c.fillRect(x + cardW - 9, y + 5, 4, 4);
       }
+      this.buttons.push({ id: `pick-map-${i}`, x, y, w: cardW, h: cardH, label: maps[i].name });
     }
-
-    const playButton = (b: Button, size: number, enabled: boolean, breath: number) => {
-      const hovered = hot === b.id;
-      const shadow = hovered ? 4 : 2 + breath;
-      pxRect(c, b.x + shadow, b.y + shadow, b.w, b.h, SHADOW);
-      pxRect(c, b.x, b.y, b.w, b.h, enabled ? (hovered ? '#e6604e' : ACCENT) : SLAB);
-      c.fillStyle = CREAM;
-      c.fillRect(b.x, b.y, b.w, 1);
-      c.fillRect(b.x, b.y + b.h - 1, b.w, 1);
-      c.fillRect(b.x, b.y + 1, 1, b.h - 2);
-      c.fillRect(b.x + b.w - 1, b.y + 1, 1, b.h - 2);
-      this.text(b.label, b.x + b.w / 2, b.y + (b.h - size) / 2, {
-        size, weight: 700, color: enabled ? CREAM : HINT, align: 'center',
+    const gridBottom = gridY + rows * cardH + (rows - 1) * gap;
+    const best = state.stats?.maps.find((m) => m.map === maps[mi].id.toUpperCase())?.best;
+    // The short lobby budgets the right column for circuits and room actions;
+    // its personal best belongs with the car, not on top of the peer status.
+    this.text('YOUR BEST  ' + (best ? fmtMs(Math.round(best * 1000)) : '--:--.--'),
+      shortLobby ? heroX : gx, shortLobby ? 74 : gridBottom + 10, {
+      size: portrait ? 12 : 8, color: MENU_DIM,
+    });
+    const playY = portrait ? gridBottom + portraitPlayGap : desktopPlayY;
+    if (state.room) {
+      const ey = portrait ? playY - 86 : playY - 49;
+      this.text(`ROOM ${state.room.slice(0, 4)}  ${state.racers ?? 1}/${state.roomCap ?? 8} RACERS`,
+        gx, ey, { size: portrait ? 12 : 8, weight: 700 });
+      const problem = state.roomError ?? state.roomStatus;
+      const status = problem ?? (!state.connected ? 'CONNECTING…'
+        : state.inviteFeedback === 'copied' ? 'LINK COPIED'
+        : state.inviteFeedback === 'manual' ? 'SHARE THE ROOM CODE'
+        : state.roomPeers?.[0] ? 'YOU + ' + state.roomPeers[0].toUpperCase() : 'WAITING FOR A FRIEND');
+      this.text(this.fit(status, colW, portrait ? 12 : 8), gx, ey + (portrait ? 18 : 11), {
+        size: portrait ? 12 : 8, color: problem ? '#ffc1ad' : MENU_DIM,
       });
-      if (enabled) this.buttons.push({ ...b });
-    };
-
-    /* ---- PLAY: a key, not a chip. It idles with a one-pixel breath ------ */
-    const playA = this.stage(t, 0.56, 0.12, 3);
-    if (playA > 0) {
-      const press = this.press(this.bSolo.id);
-      const settle = Math.round((1 - playA) * 8);
-      const breath = (time * 1.8) % 2 < 1 ? 0 : 1;
-      const canStart = !state.room || (state.connected === true && !state.roomStatus);
-      this.bSolo.label = state.room ? 'START RACE' : 'PLAY SOLO';
-      this.bSolo.w = state.room ? 128 : soloW;
-      this.bSolo.h = playH + press.dh;
-      this.bSolo.x = Math.round(state.room ? cx - this.bSolo.w / 2 : gx);
-      this.bSolo.y = yPlay + settle + press.dy - breath;
-      playButton(this.bSolo, state.room ? 15 : 10, canStart, breath);
-      if (!state.room) {
-        playButton({
-          id: 'online', label: 'ONLINE', x: onlineX, y: this.bSolo.y, w: gridRight - onlineX, h: this.bSolo.h,
-        }, 10, true, breath);
-      }
+      const roomButtonY = ey + (portrait ? 36 : 23);
+      const roomButtonH = portrait ? 44 : 18;
+      if (state.connected) button('copy-invite', 'COPY INVITE', gx, roomButtonY,
+        Math.floor(colW * 0.57), roomButtonH, false, true, portrait ? 12 : 8);
+      button('leave-room', 'LEAVE', gx + Math.floor(colW * 0.60), roomButtonY,
+        colW - Math.floor(colW * 0.60), roomButtonH, false, true, portrait ? 12 : 8);
+    } else if (state.roomStatus) {
+      this.text(this.fit(state.roomStatus, colW, portrait ? 12 : 8), gx,
+        playY - (portrait ? 18 : 12), { size: portrait ? 12 : 8, color: ACCENT });
     }
+    button('solo', state.room ? 'START RACE' : 'PLAY SOLO', gx, playY, colW, playH, true,
+      !state.room || (state.connected === true && !state.roomStatus), portrait ? 16 : 12);
+    if (!state.room) button('online', portrait ? 'RACE WITH FRIENDS' : 'ONLINE / J',
+      gx, playY + playH + 8, colW, onlineH, false, true, portrait ? 12 : 8);
 
-    const hintA = this.stage(t, 0.70, 0.1, 2);
-    if (hintA > 0 && (!state.room || (state.connected && !state.roomStatus))) {
-      this.text(state.room ? 'SPACE TO START' : 'J TO OPEN ONLINE', cx, yHint, {
-        size: 8, color: HINT, align: 'center', spacing: 1,
+    this.drawMenuButton(state, time, hot, portrait);
+    const showStandings = state.board !== false && !!state.account;
+    const boardX = w - (portrait ? 112 : 88) - (portrait ? 16 : 8);
+    const boardY = portrait ? 16 : showStandings ? 8 : 20;
+    button('board-all', showStandings ? '' : portrait ? 'BOARDS' : 'BOARDS / L',
+      boardX, boardY, portrait ? 112 : 88, portrait ? 44 : showStandings ? 31 : 17,
+      false, true, portrait ? 12 : 8);
+    if (showStandings) {
+      // The compact standings key stays visible even when no side panel fits.
+      // It opens the complete board; the preference controls the live preview.
+      const account = state.account!;
+      const leader = account.times[0];
+      const size = portrait ? 12 : 8;
+      const bx = boardX + (portrait ? 56 : 44);
+      this.text(this.fit(leader && !account.offline ? `${leader.rank} ${leader.username.toUpperCase()}`
+        : 'TOP TIMES', portrait ? 100 : 76, size, 700), bx, boardY + (portrait ? 7 : 4), {
+        size, weight: 700, align: 'center',
+      });
+      this.text(account.offline ? 'OFFLINE' : account.loading ? 'LOADING'
+        : leader ? fmtMs(leader.ms) : 'NO TIMES', bx, boardY + (portrait ? 25 : 18), {
+        size, color: MENU_DIM, align: 'center',
       });
     }
-
-    /* ---- the leaderboard keeps the top-right corner ---------------------- */
-    const acct = state.account;
-    const boardW = 188;
-    const boardLx = Math.max(w - boardW, gridRight + 10);
-    const boardGutter = w - 8 - boardLx;
-    /* A 4:3 board is 512 or 400 wide and the column eats most of it, so the
-       panel used to vanish and leave a monitor with no board and no hint that
-       one existed. It narrows instead: the full table while it fits, then a
-       three-row strip in whatever gutter is left, and the chip names the board
-       out loud when even that will not fit. Silence is worse than a smaller
-       board. */
-    const boardOn = !!acct && state.board !== false;
-    /* online, the corner is the room's: the panel is the solo competition, and
-       a room's title carries the shared race instead. The chip that opens the
-       boards stays — it is the way into them, not one of the boards. */
-    const boardPanel = boardOn && !state.room;
-    const boardFull = boardPanel && w >= 560 && boardGutter >= 116;
-    const boardMini = boardPanel && !boardFull && boardGutter >= 96;
-    let chipY = 20;
-    if (boardFull) chipY = 20 + this.drawBoardPanel(state, boardLx, 20, boardGutter) + 6;
-    else if (boardMini) chipY = 20 + this.drawBoardMini(state, boardLx, 20, boardGutter) + 6;
-    {
-      /* the chip names the widest form it can open in the gutter it has, so its
-         wording follows the room, not whether the panel above it drew */
-      const roomy = w >= 560 && boardGutter >= 116;
-      const label = boardOn && (roomy || boardMini) ? 'ALL MAPS · L' : 'BOARDS · L';
-      const aw = this.measure(label, 8, 700) + 18;
-      const ax = w - aw - 8;
-      pxRect(c, ax, chipY, aw, 13, hot === 'board-all' ? 'rgba(242,238,225,0.18)' : SLAB);
-      pxBorder(c, ax, chipY, aw, 13, hot === 'board-all' ? CREAM : 'rgba(242,238,225,0.55)');
-      this.text(label, ax + aw / 2, chipY + 2.5, { size: 8, weight: 700, color: CREAM, align: 'center' });
-      this.buttons.push({ id: 'board-all', x: ax, y: chipY, w: aw, h: 13, label: 'ALL MAPS' });
-    }
-
-    /* ---- ONE corner button for account, admin, settings and the power ---- */
-    this.drawMenuButton(state, time, hot);
-    if (this.menuOpen) this.drawMenuPanel(state, time, hot);
-
-    /* the title's own key map, on one line while one line fits and on two
-       after that, sitting clear of the chequer band rather than crowding it:
-       at 8 px of type the old line had 2 px of air over the chequers and read
-       as part of them */
-    {
+    if (this.menuOpen) this.drawMenuPanel(state, time, hot, portrait);
+    if (!portrait) {
       const parts = ['WASD DRIVE', 'SPACE DRIFT', 'SHIFT/F POWER', 'Q E LOOK', 'R RESET', 'N MUTE'];
-      const rows = this.fitRows(parts, w - 16, 0);
-      rows.forEach((row, i) => {
-        this.text(row, cx, h - 28 - (rows.length - 1 - i) * 11, {
-          size: 8, color: HINT, align: 'center',
-        });
-      });
+      let keyRows = this.fitRows(parts, w - 16, 0);
+      // The primary key's shadow ends at h-25. A wrapped legend starts above
+      // that line, so lobbies keep only their primary controls in one row.
+      if (state.room && keyRows.length > 1) keyRows = [this.fit(parts.slice(0, 3).join('  '), w - 16, 8)];
+      keyRows.forEach((row, i) => this.text(row, w / 2, h - 18 - (keyRows.length - 1 - i) * 11, {
+        size: 8, color: MENU_DIM, align: 'center',
+      }));
     }
-
     if (state.powerInfo) this.drawPowerInfo(state);
     if (state.settings) this.drawSettings(state);
     if (state.fullBoard) this.drawFullBoard(state);
-
     this.hoverId = this.hitIdAt(this.hx, this.hy);
   }
 
@@ -2177,20 +2166,22 @@ export class PixelUI {
   /** MENU: the account tag rides the button, so who you are is still one
       glance away — and the nine things that used to sit in the centre column
       are one click away instead of nine lines of chrome. */
-  private drawMenuButton(state: UiState, time: number, hot: string | null) {
+  private drawMenuButton(state: UiState, time: number, hot: string | null, large = false) {
     const c = this.ctx;
     const acct = state.account;
     const admin = acct?.user?.role === 'admin';
     const tag = acct?.user ? acct.user.username.toUpperCase() : 'GUEST';
-    const labelW = this.measure('MENU', 8, 700, 1);
+    const menuSize = large ? 12 : 8;
+    const labelW = this.measure('MENU', menuSize, 700, 1);
     const tagText = this.fit(tag, 84, 8, 400);
     const tagW = this.measure(tagText, 8, 400);
     const bob = this.menuOpen ? 1 : 0;
     const b = this.bMenu;
-    b.x = 8;
-    b.y = 20 + bob;
+    b.x = large ? 16 : 8;
+    b.y = (large ? 16 : 20) + bob;
     b.w = 7 + 6 + 5 + labelW + 7 + tagW + 8;
-    b.h = 17;
+    b.h = large ? 44 : 17;
+    if (large) b.w += 14;
     const press = this.press('menu');
     b.y += press.dy;
     b.h += press.dh;
@@ -2200,9 +2191,10 @@ export class PixelUI {
     pxBorder(c, b.x, b.y, b.w, b.h, lit ? CREAM : 'rgba(242,238,225,0.55)');
     // three bars: the menu mark, drawn by hand like the arrows
     c.fillStyle = CREAM;
-    for (let i = 0; i < 3; i++) c.fillRect(b.x + 7, b.y + 5 + i * 3, 6, 1);
-    this.text('MENU', b.x + 18, b.y + 5, { size: 8, weight: 700, color: CREAM, spacing: 1 });
-    this.text(tagText, b.x + b.w - 8, b.y + 5, {
+    const ty = b.y + (large ? 16 : 5);
+    for (let i = 0; i < 3; i++) c.fillRect(b.x + 7, ty + i * 3, 6, 1);
+    this.text('MENU', b.x + 18, ty, { size: menuSize, weight: 700, color: CREAM, spacing: 1 });
+    this.text(tagText, b.x + b.w - 8, ty + (large ? 2 : 0), {
       size: 8, color: admin ? ACCENT : HINT, align: 'right',
     });
     this.buttons.push({ ...b });
@@ -2211,13 +2203,13 @@ export class PixelUI {
   /** the corner panel: who you are, ADMIN, SIGN OUT / SIGN IN, SETTINGS, and
       the power's blurb. Drawn over the column, its buttons first in the hit
       list so they always win the tap. */
-  private drawMenuPanel(state: UiState, time: number, hot: string | null) {
+  private drawMenuPanel(state: UiState, time: number, hot: string | null, large = false) {
     const c = this.ctx;
     const acct = state.account;
     const admin = acct?.user?.role === "admin";
     const px = 8;
     const pw = Math.min(184, this.w - 16);
-    const py = 40;
+    const py = large ? 66 : 40;
     /* the panel's own inset: 10 above the first row and 10 under the last
        chip. There is no header strip — the MENU button above is already lit
        and named, and a second MENU two pixels away titled nothing at all. */
@@ -2456,6 +2448,42 @@ export class PixelUI {
     this.buttons.push(this.bSettings);
   }
 
+  private fullBoardLayout(maps: NonNullable<UiState['fullBoard']>['maps']) {
+    /* the box is the content's, not a fixed slab of void: the tallest page
+       decides the height (capped, past which the wheel scrolls), so eleven
+       names get an eleven-row board and three get a three-row one, and the
+       footer sits under the last row instead of a page away from it */
+    const rh = 13;
+    const ROW_CAP = 12;
+    const rowCount = Math.max(1, Math.min(ROW_CAP,
+      maps.reduce((n, m) => Math.max(n, m.rows.length), 0)));
+    const w = Math.min(this.w - 16, 620);
+    const tabH = 13, tabGap = 6, tabInset = 10;
+    const tabWidth = w - 2 * tabInset;
+    let tabX = 0, tabY = 20;
+    const tabs = maps.map((m) => {
+      const label = (m.id || m.name).toUpperCase();
+      const tw = Math.min(tabWidth, this.measure(label, 8, 700) + 14);
+      if (tabX && tabX + tw > tabWidth) {
+        tabX = 0;
+        tabY += tabH + tabGap;
+      }
+      const tab = { label, x: tabInset + tabX, y: tabY, w: tw };
+      tabX += tw + tabGap;
+      return tab;
+    });
+    const headH = tabY + tabH + 11, footH = 22;
+    const bodyH = Math.max(rowCount * rh, tabY > 20 ? 30 : 0);
+    const h = Math.min(this.h - 16, headH + bodyH + footH);
+    const x = Math.round((this.w - w) / 2), y = Math.round((this.h - h) / 2);
+    const visible = Math.max(1, Math.floor((h - headH - footH) / rh));
+    return { x, y, w, h, tabs, tabH, listTop: y + headH, rh, visible };
+  }
+
+  fullBoardScrollLimit(maps: NonNullable<UiState['fullBoard']>['maps'], page: number) {
+    return Math.max(0, (maps[page]?.rows.length ?? 0) - this.fullBoardLayout(maps).visible);
+  }
+
   /** The whole hierarchy, one circuit per page: the page is a full-width
       board so usernames never truncate, tabs (or A/D) flip between maps,
       and the wheel scrolls rows when a board outlives the window. */
@@ -2467,21 +2495,11 @@ export class PixelUI {
     c.fillRect(0, 0, this.w, this.h);
     const maps = fb.maps;
     const page = Math.max(0, Math.min(fb.page, maps.length - 1));
-    /* the whole modal follows the circuit on show: header bar, the open tab,
-       the leader's row — the same accent the corner panel wears */
-    const accent = mapAccent(maps[page]?.id);
-    /* the box is the content's, not a fixed slab of void: the tallest page
-       decides the height (capped, past which the wheel scrolls), so eleven
-       names get an eleven-row board and three get a three-row one, and the
-       footer sits under the last row instead of a page away from it */
-    const rh = 13;
-    const ROW_CAP = 12;
-    const rowCount = Math.max(1, Math.min(ROW_CAP,
-      maps.reduce((n, m) => Math.max(n, m.rows.length), 0)));
-    const headH = 44, footH = 22;
-    const w = Math.min(this.w - 16, 620);
-    const h = Math.min(this.h - 16, headH + rowCount * rh + footH);
-    const x = Math.round((this.w - w) / 2), y = Math.round((this.h - h) / 2);
+    const m = maps[page];
+    const accent = mapAccent(m.id);
+    const { x, y, w, h, tabs, tabH, listTop, rh, visible } = this.fullBoardLayout(maps);
+    const maxScroll = Math.max(0, m.rows.length - visible);
+    const scroll = Math.max(0, Math.min(fb.scroll, maxScroll));
     pxRect(c, x, y, w, h, SLAB);
     pxRect(c, x, y, w, 14, INK);
     pxBorder(c, x, y, w, h, 'rgba(242,238,225,0.75)');
@@ -2494,27 +2512,17 @@ export class PixelUI {
     }
 
     // the map tabs: one per circuit, the open page painted in accent
-    const tabY = y + 20;
-    const tabH = 13;
-    let tx = x + 10;
-    this.font(8, 700);
-    for (let i = 0; i < maps.length; i++) {
-      // the same short label the title picker uses: the map's id, uppercased
-      const label = (maps[i].id || maps[i].name).toUpperCase();
-      const tw = this.measure(label, 8, 700) + 14;
+    for (let i = 0; i < tabs.length; i++) {
+      const { label, x: tx, y: ty, w: tw } = tabs[i];
       const on = i === page;
-      pxRect(c, tx, tabY, tw, tabH, on ? accent : SLAB);
-      pxBorder(c, tx, tabY, tw, tabH, on ? CREAM : 'rgba(242,238,225,0.4)');
-      this.text(label, tx + tw / 2, tabY + 2.5, { size: 8, weight: 700, color: on ? CREAM : DIM, align: 'center' });
-      this.buttons.push({ id: `fb-map-${i}` as HitId, x: tx, y: tabY, w: tw, h: tabH, label });
-      tx += tw + 6;
+      pxRect(c, x + tx, y + ty, tw, tabH, on ? accent : SLAB);
+      pxBorder(c, x + tx, y + ty, tw, tabH, on ? CREAM : 'rgba(242,238,225,0.4)');
+      this.text(this.fit(label, tw - 14, 8, 700), x + tx + tw / 2, y + ty + 2.5,
+        { size: 8, weight: 700, color: on ? CREAM : DIM, align: 'center' });
+      this.buttons.push({ id: `fb-map-${i}` as HitId, x: x + tx, y: y + ty, w: tw, h: tabH, label });
     }
 
     // the page: one map's full board, full names, no truncation needed
-    const m = maps[page];
-    const listTop = y + headH;
-    const listH = h - headH - footH;
-    const visible = Math.max(1, Math.floor(listH / rh));
     const left = x + 12;
     const right = x + w - 16;
     if (m.rows.length === 0) {
@@ -2533,7 +2541,7 @@ export class PixelUI {
       }
     } else {
       for (let r = 0; r < visible; r++) {
-        const idx = r + fb.scroll;
+        const idx = r + scroll;
         if (idx >= m.rows.length) break;
         const t = m.rows[idx];
         const ry = listTop + r * rh;
@@ -2566,13 +2574,12 @@ export class PixelUI {
     }
 
     // the scrollbar: only when the page outlives the window
-    if (m.rows.length > visible) {
+    if (maxScroll > 0) {
       const trackY = listTop, trackH = visible * rh;
       c.fillStyle = LINE;
       c.fillRect(x + w - 8, trackY, 2, trackH);
       const thumbH = Math.max(10, Math.round((visible / m.rows.length) * trackH));
-      const maxScroll = m.rows.length - visible;
-      const thumbY = trackY + Math.round((Math.min(fb.scroll, maxScroll) / maxScroll) * (trackH - thumbH));
+      const thumbY = trackY + Math.round((scroll / maxScroll) * (trackH - thumbH));
       c.fillStyle = 'rgba(242,238,225,0.7)';
       c.fillRect(x + w - 8, thumbY, 2, thumbH);
     }

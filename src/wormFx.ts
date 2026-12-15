@@ -9,6 +9,7 @@
 //   DUST_SAND     #C9A46A  sand body, one step darker — default dust puff
 //   DUST_DIRT     #8C6B44  shaded earth — marker rim, burst anchor
 import * as THREE from 'three';
+import { SignatureFx } from './signatureFx';
 
 export const DUST = {
   hot: 0xf6c86b,
@@ -42,9 +43,9 @@ export interface WormAimRing {
   /** radius of the placement disc, metres (14 by design) */
   readonly radius: number;
   /** move the disc under the car; heading only steers the forward chevrons */
-  place(x: number, z: number, heading: number): void;
+  place(x: number, z: number, heading: number, y?: number): void;
   /** where the pointer sits inside the disc, as a world position (clamped to the radius) */
-  marker(x: number, z: number): void;
+  marker(x: number, z: number, y?: number, groundAt?: (x: number, z: number) => number): void;
   show(on: boolean): void;
   dispose(): void;
 }
@@ -154,35 +155,73 @@ export function createWormAimRing(radius = 22): WormAimRing {
   }
   group.add(marker);
 
+  // Chunky excavation teeth and a dotted underground route make the target
+  // legible without the aiming instructions. Nothing animates while time stops.
+  const teeth = new THREE.InstancedMesh(new THREE.BoxGeometry(0.26, 0.45, 0.46), mkMat, 12);
+  const tooth = new THREE.Object3D();
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2;
+    tooth.position.set(Math.cos(a) * 2.05, 0.22, Math.sin(a) * 2.05);
+    tooth.rotation.y = -a;
+    tooth.updateMatrix();
+    teeth.setMatrixAt(i, tooth.matrix);
+  }
+  marker.add(teeth);
+  const routeMat = new THREE.MeshBasicMaterial({ color: DUST.hot, toneMapped: false });
+  const routeOutlineMat = new THREE.MeshBasicMaterial({ color: 0x38291f, toneMapped: false });
+  const route = new THREE.InstancedMesh(new THREE.BoxGeometry(0.32, 0.09, 0.78), routeMat, 16);
+  const routeOutline = new THREE.InstancedMesh(new THREE.BoxGeometry(0.52, 0.05, 0.98), routeOutlineMat, 16);
+  route.frustumCulled = false;
+  routeOutline.frustumCulled = false;
+  group.add(route, routeOutline);
+  const dash = new THREE.Object3D();
+
   return {
     group,
     radius,
-    place(x, z, heading) {
-      bed.position.set(x, 0.04, z);
-      rim.position.set(x, 0.045, z);
-      chevrons.position.set(x, 0, z);
+    place(x, z, heading, y = 0) {
+      bed.position.set(x, y + 0.04, z);
+      rim.position.set(x, y + 0.045, z);
+      chevrons.position.set(x, y, z);
       // chevrons sit on the forward (-z) side; forward for the car is -x sin(h), -z cos(h)
       chevrons.rotation.y = heading;
-      marker.position.set(x, 0, z);
+      marker.position.set(x, y, z);
     },
-    marker(x, z) {
+    marker(x, z, y = 0, groundAt) {
       const dx = x - bed.position.x, dz = z - bed.position.z;
       const d = Math.hypot(dx, dz);
       const k = d > radius ? radius / d : 1;
-      marker.position.set(bed.position.x + dx * k, 0.07, bed.position.z + dz * k);
+      const mx = bed.position.x + dx * k, mz = bed.position.z + dz * k;
+      marker.position.set(mx, (k < 1 ? groundAt?.(mx, mz) ?? y : y) + 0.07, mz);
+      const length = d * k;
+      for (let i = 0; i < 16; i++) {
+        const f = (i + 1) / 17;
+        const px = bed.position.x + dx * k * f, pz = bed.position.z + dz * k * f;
+        const ground = groundAt?.(px, pz) ?? 0;
+        dash.position.set(px, ground + 0.13, pz);
+        dash.rotation.y = Math.atan2(dx, dz);
+        dash.scale.setScalar(length * f > 2.8 && length * (1 - f) > 2.8 ? 1 : 0);
+        dash.updateMatrix();
+        route.setMatrixAt(i, dash.matrix);
+        dash.position.y = ground + 0.075;
+        dash.updateMatrix();
+        routeOutline.setMatrixAt(i, dash.matrix);
+      }
+      route.instanceMatrix.needsUpdate = true;
+      routeOutline.instanceMatrix.needsUpdate = true;
     },
     show(on) { group.visible = on; },
     dispose() {
       group.removeFromParent();
       tex.dispose();
-      for (const m of [bed, rim, mk, halo, tip, ...marker.children.filter((c) => c !== mk && c !== halo && c !== tip), ...chevrons.children]) {
-        const mesh = m as THREE.Mesh;
-        mesh.geometry.dispose();
-        (mesh.material as THREE.Material).dispose();
-      }
-      chevMat.dispose();
-      mkMat.dispose();
-      haloMat.dispose();
+      const resources = new Set<THREE.BufferGeometry | THREE.Material | THREE.InstancedMesh>();
+      group.traverse(node => {
+        if (!(node instanceof THREE.Mesh)) return;
+        resources.add(node.geometry);
+        for (const mat of Array.isArray(node.material) ? node.material : [node.material]) resources.add(mat);
+        if (node instanceof THREE.InstancedMesh) resources.add(node);
+      });
+      for (const resource of resources) resource.dispose();
     },
   };
 }
@@ -205,30 +244,31 @@ export function glowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Local-space pixel lightning: six jagged arcs from roof to ground, written
- *  into `segs` (30 boxes, 6 arcs × 5 segments). Shared by the car and ghost rigs. */
+/** Long, branching lightning swept behind the launch, rather than a radial
+ * spider around the roof. The 30-segment pool is shared by player and ghost. */
 export function writeBolts(segs: THREE.Mesh[], t: number) {
   const up = new THREE.Vector3(1, 0, 0);
   const a = new THREE.Vector3(), b = new THREE.Vector3();
   let n = 0;
   for (let bolt = 0; bolt < 6; bolt++) {
-    const a0 = (bolt / 6) * Math.PI * 2 + t * 0.7;
-    let px = Math.cos(a0) * 2.2;
-    let pz = Math.sin(a0) * 2.2;
-    let py = 1.42;
+    const side = bolt % 2 ? 1 : -1;
+    const branch = Math.floor(bolt / 2);
+    let px = side * (branch === 0 ? 0.85 : 1.05);
+    let pz = -1.8 + branch * 1.1;
+    let py = 0.35 + branch * 0.25;
     for (let s = 0; s < 5; s++) {
       const f = (s + 1) / 5;
-      const ang = a0 + f * 0.40;
-      const nx = Math.cos(ang) * (2.2 + f * 0.65) + (Math.random() - 0.5) * 0.55;
-      const nz = Math.sin(ang) * (2.2 + f * 0.65) + (Math.random() - 0.5) * 0.55;
-      const ny = 1.42 * (1 - f) + 0.05 * f;
+      const jitter = Math.sin(s * 7.3 + bolt * 4.1 + Math.floor(t * 18) * 2.7);
+      const nx = side * (0.9 + f * (branch === 2 ? 2.0 : 0.25)) + jitter * 0.5;
+      const nz = -1.8 + branch * 1.1 + f * (branch === 0 ? 9.5 : 4.0);
+      const ny = branch === 2 ? 0.8 + f * 1.2 + jitter * 0.18 : 0.24 + Math.abs(jitter) * 0.48;
       a.set(px, py, pz);
       b.set(nx, ny, nz);
       const dir = b.clone().sub(a);
       const len = dir.length() || 0.001;
       const seg = segs[n++];
       seg.position.copy(a).addScaledVector(dir, 0.5);
-      seg.scale.set(len, 0.14, 0.14);
+      seg.scale.set(len, branch === 0 ? 1.6 : 1, branch === 0 ? 1.6 : 1);
       seg.quaternion.setFromUnitVectors(up, dir.normalize());
       seg.visible = true;
       px = nx; py = ny; pz = nz;
@@ -239,6 +279,7 @@ export function writeBolts(segs: THREE.Mesh[], t: number) {
 /** The power rig the player's car and the ghost wear identically: ground ring,
  *  blink arrival burst, point light, pixel lightning, orbiting pearls. */
 export interface PowerFxRig {
+  signature: SignatureFx;
   ring: THREE.Mesh;
   ringMat: THREE.MeshBasicMaterial;
   arrival: THREE.Mesh;
@@ -284,14 +325,23 @@ export function buildPowerFx(parent: THREE.Object3D, color: number): PowerFxRig 
   parent.add(light);
 
   const boltMat = new THREE.MeshBasicMaterial({
-    color: 0xfff08a, transparent: true, opacity: 0.95,
-    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+    color: 0xffbe22, transparent: true, opacity: 0.95,
+    depthWrite: false, toneMapped: false,
+  });
+  const boltCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xfff8db, transparent: true, opacity: 0.95,
+    depthWrite: false, toneMapped: false,
   });
   const boltGeo = new THREE.BoxGeometry(1, 0.14, 0.14);
   const bolts = new THREE.Group();
   const boltSegs: THREE.Mesh[] = [];
   for (let i = 0; i < 6 * 5; i++) {
     const seg = new THREE.Mesh(boltGeo, boltMat);
+    const core = new THREE.Mesh(boltGeo, boltCoreMat);
+    core.scale.set(1.01, 0.34, 0.34);
+    core.position.y = 0.06;
+    core.renderOrder = 3;
+    seg.add(core);
     seg.visible = false;
     seg.frustumCulled = false;
     boltSegs.push(seg);
@@ -306,7 +356,7 @@ export function buildPowerFx(parent: THREE.Object3D, color: number): PowerFxRig 
   });
   const orbs = new THREE.Group();
   const orbMeshes: THREE.Mesh[] = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 3; i++) {
     const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.21, 0), orbMat);
     orb.visible = false;
     orbMeshes.push(orb);
@@ -315,6 +365,6 @@ export function buildPowerFx(parent: THREE.Object3D, color: number): PowerFxRig 
   orbs.visible = false;
   parent.add(orbs);
 
-  return { ring, ringMat, arrival, arrivalMat, light, boltMat, bolts, boltSegs, orbMat, orbs, orbMeshes };
+  const signature = new SignatureFx(parent);
+  return { signature, ring, ringMat, arrival, arrivalMat, light, boltMat, bolts, boltSegs, orbMat, orbs, orbMeshes };
 }
-

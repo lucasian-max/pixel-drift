@@ -100,7 +100,8 @@ test('a different record car replaces and disposes the ghost body and power rig'
   const body = pearl.getObjectByName('body');
   const material = body.material[0];
   const glow = pearl.children.find((object) => object.material?.map).material.map;
-  const disposals = [body.geometry, material, glow].map((object) => t.mock.method(object, 'dispose'));
+  const wake = pearl.getObjectByName('powerWake');
+  const disposals = [body.geometry, material, glow, wake].map((object) => t.mock.method(object, 'dispose'));
 
   replay.update({ ...record, ms: 11000, variant: null, car: 'GROUP B' }, 100, 0);
   const rally = replay.model;

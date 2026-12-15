@@ -4,6 +4,7 @@ import { CAR_POWERS, type CarPower } from './powers';
 import { CAR_OFFROAD, CAR_STATS } from './carStats';
 import type { World } from './world';
 import { buildPowerFx, DUST, writeBolts } from './wormFx';
+import { SignatureFx, buildTunnelPortal, updateTunnelPortal, TUNNEL_MOUTH_LIFE, type TunnelPortal } from './signatureFx';
 
 const WHEELBASE = 1.75;
 const MAX_STEER = 0.64;
@@ -36,7 +37,6 @@ export class Car {
   variant = 0;
   driftScore = 0;
   onImpact?: (strength: number) => void;
-  private skidTimer = 0;
   powerTime = 0;
   powerCd = 0;
   private fxLight!: THREE.PointLight;
@@ -49,14 +49,13 @@ export class Car {
   private fxOrbMat!: THREE.MeshBasicMaterial;
   private fxOrbMeshes: THREE.Mesh[] = [];
   private fxTimer = 0;
+  private signature!: SignatureFx;
   private ghostOn = false;
   private glowOn = false;
   powerCharge = 0;
   /** TUNNEL aim mode: the sim is frozen and main is placing the car */
   aiming = false;
-  private wormRings: THREE.Group[] = [];
-  private wormMats: THREE.MeshBasicMaterial[] = [];
-  private wormRimMats: THREE.MeshBasicMaterial[] = [];
+  private wormPortals: TunnelPortal[] = [];
   private wormLife: number[] = [];
   private fxFlash = 0;
   private arrivalRing!: THREE.Mesh;
@@ -91,6 +90,7 @@ export class Car {
     this.tilt.add(this.model);
     this.ghostOn = false;
     this.glowOn = false;
+    this.tilt.rotation.z = 0;
   }
 
   setVariant(v: number) {
@@ -123,6 +123,7 @@ export class Car {
       this.x += fx * p.blink;
       this.z += fz * p.blink;
       this.collide(world, false);                 // never arrive inside a wall
+      this.dropWormRing(world, this.x, this.z);
       this.fxFlash = 0.38;                        // arrival ground-ring flash
     }
     return true;
@@ -153,6 +154,7 @@ export class Car {
       px = this.x - ox; pz = this.z - oz;
       pd = Math.hypot(px, pz);
     }
+    this.dropWormRing(world, this.x, this.z);      // arrival stays put too
     this.fxFlash = 0.38;                          // arrival ground-ring flash
     this.powerTime = p.duration;
     this.powerCd = p.cooldown * (CAR_STATS[this.variant]?.power ?? 1);
@@ -177,9 +179,11 @@ export class Car {
     this.drifting = false;
     this.steerAngle = 0;
     this.driftScore = 0;
-    this.groundY = 0;
+    this.groundY = world.groundAt?.(this.x, this.z, this.heading) ?? 0;
     this.trackIndex = 0;
     this.pitch = 0;
+    this.tilt.rotation.z = 0;
+    this.model.rotation.x = 0;
     this.powerTime = 0;
     this.powerCd = 0;
     this.powerCharge = 0;
@@ -201,6 +205,8 @@ export class Car {
     this.driftScore = 0;
     this.drifting = false;
     this.pitch = 0;
+    this.tilt.rotation.z = 0;
+    this.model.rotation.x = 0;
     this.groundY = groundY;
     this.aiming = false;
     this.sync();
@@ -280,15 +286,6 @@ export class Car {
       }
     } else this.driftScore = Math.max(0, this.driftScore - dt * 26);
 
-    // skid marks + dust from the rear wheels
-    this.skidTimer -= dt;
-    if (this.drifting && this.skidTimer <= 0) {
-      this.skidTimer = 0.028;
-      const bx = this.x + fx * -1.05, bz = this.z + fz * -1.05;
-      world.addSkid(bx + rx * 0.55, bz + rz * 0.55, this.heading, this.slip / 8);
-      world.addSkid(bx - rx * 0.55, bz - rz * 0.55, this.heading, this.slip / 8);
-    }
-
     const wasPowered = this.powerTime > 0;
     this.groundY = world.groundAt ? world.groundAt(this.x, this.z, this.heading, this.trackIndex) : 0;
     if (world.groundAt) {
@@ -311,6 +308,7 @@ export class Car {
     this.updateFx(dt);
 
     this.sync();
+    this.signature.update(dt, power, this.powerActive);
     const wheels = (this.model.userData.wheels as THREE.Object3D[] | undefined) ?? [];
     for (const w of wheels) w.rotation.x -= (vLong * dt) / 0.33;
 
@@ -325,7 +323,15 @@ export class Car {
     for (const b of brakes) {
       const mat = b.material as THREE.MeshLambertMaterial;
       mat.emissiveIntensity = lit ? 3.2 : 0.5;
+      const core = b.getObjectByName('brake-core');
+      if (core) core.visible = lit;
     }
+    // Weight transfer is presentation only: never feed these angles into the sim.
+    const settle = 1 - Math.exp(-dt * 9);
+    const roll = THREE.MathUtils.clamp(this.steerAngle * vLong * 0.006, -0.045, 0.045);
+    this.tilt.rotation.z += (roll - this.tilt.rotation.z) * settle;
+    const dive = Math.abs(vLong) > 2 ? (c.throttle < 0 ? -0.025 : c.throttle > 0 ? 0.009 : 0) : 0;
+    this.model.rotation.x += (dive - this.model.rotation.x) * settle;
     const t = performance.now() * 0.001;
     this.model.position.y = Math.sin(t * 46) * 0.0016 * Math.min(1, Math.abs(vLong) / 8);
   }
@@ -337,6 +343,7 @@ export class Car {
     // the shared rig (ghosts wear the identical one, from wormFx): ground ring,
     // blink arrival burst, point light, pixel lightning, orbiting pearls
     const fx = buildPowerFx(this.group, p.color);
+    this.signature = fx.signature;
     this.fxRing = fx.ring;
     this.fxRingMat = fx.ringMat;
     this.arrivalRing = fx.arrival;
@@ -358,6 +365,7 @@ export class Car {
     const flash = Math.max(0, this.fxFlash) / 0.38;
     this.fxFlash = Math.max(0, this.fxFlash - dt);
     this.fxLight.color.setHex(p.color);
+    this.fxRingMat.color.setHex(p.color);
     this.fxLight.intensity = (on ? 3.0 + Math.sin(t * 34) * 1.3 : 0) + 5.0 * flash;
     // tunnel flashes wear straw, not amber: the sand glow separates from the orange body trim
     const dustFlavour = !!p.blink;
@@ -366,7 +374,7 @@ export class Car {
       this.arrivalRingMat.color.setHex(DUST.hot);
       this.fxLight.color.setHex(DUST.amber);
     }
-    const pulse = on ? 0.34 + Math.sin(t * 16) * 0.10 : 0;
+    const pulse = on ? (p.orbs ? 0.12 : p.zap ? 0.18 : 0.34) + Math.sin(t * 16) * (p.blink ? 0.10 : 0.04) : 0;
     this.fxRingMat.opacity = flash > 0 ? Math.max(pulse, 0.95 * flash) : pulse;
     this.fxRing.scale.setScalar(
       flash > 0 ? 0.5 + (1 - flash) * 1.5 : on ? 1 + Math.sin(t * 9) * 0.10 : 1,
@@ -378,14 +386,10 @@ export class Car {
       this.arrivalRingMat.opacity = 0.95 * burst;
       this.arrivalRing.scale.setScalar(0.15 + (1 - burst) * 2.9);
     }
-    for (let i = 0; i < this.wormRings.length; i++) {
+    for (let i = 0; i < this.wormPortals.length; i++) {
       if (this.wormLife[i] <= 0) continue;
       this.wormLife[i] -= dt;
-      const k = Math.max(0, this.wormLife[i]) / 0.55;
-      const ring = this.wormRings[i];
-      ring.visible = this.wormLife[i] > 0;
-      ring.scale.setScalar(0.72 + (1 - k) * 0.55);
-      this.wormMats[i].opacity = Math.min(0.95, k * 1.6);
+      updateTunnelPortal(this.wormPortals[i], this.wormLife[i]);
     }
     this.fxBolts.visible = on && !!p.zap;
     this.fxOrbs.visible = on && !!p.orbs;
@@ -393,9 +397,9 @@ export class Car {
     if (this.fxOrbs.visible) {
       for (let i = 0; i < this.fxOrbMeshes.length; i++) {
         const a = t * 2.2 + (i / this.fxOrbMeshes.length) * Math.PI * 2;
-        const r = 1.75 + Math.sin(t * 3 + i * 2) * 0.14;
+        const r = 1.65;
         const orb = this.fxOrbMeshes[i];
-        orb.position.set(Math.cos(a) * r, 0.86 + Math.sin(t * 4 + i) * 0.22, Math.sin(a) * r);
+        orb.position.set(Math.cos(a) * r, 0.76, Math.sin(a) * r);
         orb.rotation.set(t * 1.7 + i, t * 2.1 + i, 0);
         orb.visible = true;
       }
@@ -407,8 +411,8 @@ export class Car {
     if (this.fxBolts.visible && this.fxTimer <= 0) {
       this.fxTimer = 0.045;
       writeBolts(this.fxBoltSegs, t);
-      this.fxBoltMat.opacity = 0.65 + Math.random() * 0.35;
-      this.fxBoltMat.color.setHex(Math.random() > 0.35 ? 0xfff08a : 0xffe14a);
+      this.fxBoltMat.opacity = 0.85 + Math.random() * 0.15;
+      this.fxBoltMat.color.setHex(0xffbe22);
     }
   }
 
@@ -447,53 +451,41 @@ export class Car {
 
   /** Park a dust-vortex mouth on the ground where the tunnel opened. */
   private dropWormRing(world: World, x: number, z: number) {
-    if (this.wormRings.length === 0) {
-      for (let i = 0; i < 3; i++) {
-        const mat = new THREE.MeshBasicMaterial({
-          color: this.power.color, transparent: true, opacity: 0,
-          blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
-        });
-        // sandstone outer torus, amber inner torus: the ring reads as a kicked-up pit of dirt
-        const rimMat = new THREE.MeshBasicMaterial({
-          color: DUST.sand, transparent: true, opacity: 0,
-          blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
-        });
-        const ring = new THREE.Group();
-        ring.visible = false;
-        ring.renderOrder = 3;
-        const outer = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.16, 5, 26), rimMat);
-        outer.rotation.x = -Math.PI / 2;
-        const inner = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.10, 4, 20), mat);
-        inner.rotation.x = -Math.PI / 2;
-        ring.add(outer, inner);
-        this.wormRimMats.push(rimMat);
-        this.wormRings.push(ring);
-        this.wormMats.push(mat);
+    if (this.wormPortals.length === 0) {
+      for (let i = 0; i < 4; i++) {
+        const portal = buildTunnelPortal();
+        this.wormPortals.push(portal);
         this.wormLife.push(0);
-        world.group.add(ring);
+        world.group.add(portal.group);
       }
     }
     let s = 0;
-    for (let i = 1; i < this.wormRings.length; i++) {
+    for (let i = 1; i < this.wormPortals.length; i++) {
       if (this.wormLife[i] < this.wormLife[s]) s = i;
     }
-    this.wormMats[s].color.setHex(DUST.amber);     // inner torus: bright sand
-    this.wormMats[s].opacity = 0.95;
-    this.wormRimMats[s].opacity = 0.8;             // outer torus keeps its sandstone colour
-    const ring = this.wormRings[s];
-    ring.position.set(x, 0.05, z);
-    ring.scale.setScalar(0.72);
-    ring.visible = true;
-    this.wormLife[s] = 0.55;
+    const portal = this.wormPortals[s];
+    const y = world.groundAt?.(x, z, this.heading, this.trackIndex) ?? 0;
+    portal.group.position.set(x, y + 0.06, z);
+    this.wormLife[s] = TUNNEL_MOUTH_LIFE;
+    updateTunnelPortal(portal, this.wormLife[s]);
   }
 
   private clearWormFx() {
     this.fxFlash = 0;
-    for (let i = 0; i < this.wormRings.length; i++) this.wormLife[i] = 0;
-    for (const r of this.wormRings) r.visible = false;
+    this.signature?.clear();
+    for (let i = 0; i < this.wormPortals.length; i++) this.wormLife[i] = 0;
+    for (const portal of this.wormPortals) portal.group.visible = false;
   }
 
   private collide(world: World, ghost = false) {
+    const rebound = (nx: number, nz: number) => {
+      const vn = this.vx * nx + this.vz * nz;
+      if (vn < 0) {
+        this.vx -= vn * nx * 1.4;
+        this.vz -= vn * nz * 1.4;
+        if (-vn > 2 && this.onImpact) this.onImpact(Math.min(1, -vn / 14));
+      }
+    };
     const hit = (c: { x: number; z: number; r: number }) => {
       const dx = this.x - c.x, dz = this.z - c.z;
       const d = Math.hypot(dx, dz);
@@ -502,15 +494,18 @@ export class Car {
         const nx = dx / d, nz = dz / d;
         this.x = c.x + nx * min;
         this.z = c.z + nz * min;
-        const vn = this.vx * nx + this.vz * nz;
-        if (vn < 0) {
-          this.vx -= vn * nx * 1.4;
-          this.vz -= vn * nz * 1.4;
-          if (-vn > 2 && this.onImpact) this.onImpact(Math.min(1, -vn / 14));
-        }
+        rebound(nx, nz);
       }
     };
-    if (!ghost) for (const c of world.colliders) hit(c);
+    if (!ghost) {
+      const contact = world.obstacleContact?.(this.x, this.z, this.heading, this.model, this.steerAngle);
+      if (contact) {
+        this.x += contact.nx * contact.depth;
+        this.z += contact.nz * contact.depth;
+        rebound(contact.nx, contact.nz);
+      }
+      for (const c of world.colliders) hit(c);
+    }
     if (!ghost && this.groundY > 0.8) for (const c of world.bridgeColliders ?? []) hit(c);
     const edge = world.half - 4;
     if (Math.abs(this.x) > edge) { this.x = Math.sign(this.x) * edge; this.vx *= -0.3; }

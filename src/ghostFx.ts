@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { CAR_POWERS } from './powers';
 import { buildPowerFx, DUST, writeBolts } from './wormFx';
+import type { SignatureFx } from './signatureFx';
 
 const FLASH = 0.38;   // seconds of activation burst
 
@@ -28,6 +29,7 @@ export class GhostFx {
   private boltSegs: THREE.Mesh[] = [];
   private boltTimer = 0;
   private glowOn = false;
+  private signature: SignatureFx;
   /** the car hull (built before the rig, so it is parent.children[0]) —
       powered ghosts snap into focus instead of whispering from behind glass */
   private bodyMats: THREE.Material[] = [];
@@ -47,6 +49,7 @@ export class GhostFx {
     // the rig the player's car wears, from wormFx: ground ring, blink arrival
     // burst, point light, pixel lightning, orbiting pearls
     const fx = buildPowerFx(parent, this.p.color);
+    this.signature = fx.signature;
     this.ringMat = fx.ringMat;
     this.ring = fx.ring;
     this.arrivalMat = fx.arrivalMat;
@@ -59,8 +62,11 @@ export class GhostFx {
     this.orbMeshes = fx.orbMeshes;
   }
 
+  clear() { this.signature.clear(); }
+
   /** `on` = the replay clock sits in a power window; `flash` = activation seconds left. */
   update(dt: number, on: boolean, flash: number) {
+    this.signature.update(dt, this.p, on);
     const t = performance.now() * 0.001;
     const f = Math.max(0, Math.min(1, flash / FLASH));
     // the hull lifts from see-through to nearly solid while the power runs:
@@ -78,7 +84,7 @@ export class GhostFx {
       this.arrivalMat.color.setHex(DUST.hot);
       this.light.color.setHex(DUST.amber);
     }
-    const pulse = on ? 0.52 + Math.sin(t * 16) * 0.16 : 0;
+    const pulse = on ? (this.p.orbs ? 0.12 : this.p.zap ? 0.18 : 0.52) + Math.sin(t * 16) * (this.p.blink ? 0.16 : 0.04) : 0;
     this.ringMat.opacity = f > 0 ? Math.max(pulse, 0.95 * f) : pulse;
     this.ring.scale.setScalar(f > 0 ? 0.5 + (1 - f) * 1.5 : on ? 1.3 + Math.sin(t * 9) * 0.14 : 1);
     const burst = this.p.blink && f > 0 ? f : 0;
@@ -92,9 +98,9 @@ export class GhostFx {
     if (this.orbs.visible) {
       for (let i = 0; i < this.orbMeshes.length; i++) {
         const a = t * 2.2 + (i / this.orbMeshes.length) * Math.PI * 2;
-        const r = 1.75 + Math.sin(t * 3 + i * 2) * 0.14;
+        const r = 1.65;
         const orb = this.orbMeshes[i];
-        orb.position.set(Math.cos(a) * r, 0.86 + Math.sin(t * 4 + i) * 0.22, Math.sin(a) * r);
+        orb.position.set(Math.cos(a) * r, 0.76, Math.sin(a) * r);
         orb.rotation.set(t * 1.7 + i, t * 2.1 + i, 0);
         orb.visible = true;
       }
@@ -104,8 +110,8 @@ export class GhostFx {
     if (this.bolts.visible && this.boltTimer <= 0) {
       this.boltTimer = 0.045;
       writeBolts(this.boltSegs, t);
-      this.boltMat.opacity = 0.65 + Math.random() * 0.35;
-      this.boltMat.color.setHex(Math.random() > 0.35 ? 0xfff08a : 0xffe14a);
+      this.boltMat.opacity = 0.85 + Math.random() * 0.15;
+      this.boltMat.color.setHex(0xffbe22);
     }
     if (!on && f === 0) this.bolts.visible = false;
   }

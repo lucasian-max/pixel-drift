@@ -6,9 +6,11 @@ if (location.protocol === 'http:' && location.hostname !== 'localhost' && locati
 }
 
 import { buildWorld, MAPS } from './world';
+import { LAST_TRAIN_ID } from './lastTrain';
 import { createWormAimRing } from './wormFx';
 import { Music, trackForMap } from './music';
 import { Car } from './car';
+import { RaceFx, renderedGroundAt } from './raceFx';
 import { CAR_NAMES } from './carModel';
 import { carStatRows } from './carStats';
 import { CAR_POWERS, powerColour } from './powers';
@@ -30,6 +32,7 @@ import { installDevKit } from './devkit';
 import { assetPath } from './assets';
 import { createGamePixBridge, inviteRoomCode, type GamePixSdk } from './gamepix';
 import { chaseZoomOut } from './chaseCamera';
+import { breakerDockCamera, breakerDockOffset } from './breakerYard';
 import { startTelemetry, trackEvent } from './telemetry';
 
 const gamePixBuild = import.meta.env.MODE === 'gamepix';
@@ -378,6 +381,7 @@ async function boot() {
 
   const wantedMap = params.get('map');
   let mapId = MAPS.some((m) => m.id === wantedMap) ? wantedMap! : 'coast';
+  let railPass = mapId === LAST_TRAIN_ID;
   const sessionReady = account.refresh(mapId);   // session + this map's leaderboard
   let world = await buildWorld(scene, mapId);
   performance.mark('drift:world');
@@ -408,12 +412,19 @@ async function boot() {
   const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const aimNdc = new THREE.Vector2();
   const aimPoint = new THREE.Vector3();
+  const circuitAimSurfaces = () => railPass
+    ? ['terrain-surface', 'last-train-bridge-deck'].flatMap(name => world.group.getObjectByName(name) ?? [])
+    : [];
+  let aimSurfaces = circuitAimSurfaces();
+  const aimGroundAt = (x: number, z: number) => renderedGroundAt(world, car, x, z);
   const aimAt = (cx: number, cy: number) => {
     const r = gameCanvas.getBoundingClientRect();
     if (!r.width || !r.height) return;
     aimNdc.set(((cx - r.left) / r.width) * 2 - 1, -(((cy - r.top) / r.height) * 2 - 1));
     aimRay.setFromCamera(aimNdc, camera);
-    aimRay.ray.intersectPlane(aimPlane, aimPoint);
+    const hit = aimSurfaces.length ? aimRay.intersectObjects(aimSurfaces, false)[0] : undefined;
+    if (hit) aimPoint.copy(hit.point);
+    else aimRay.ray.intersectPlane(aimPlane, aimPoint);
   };
   /** the aimed point, clamped to the power's blink radius around the car */
   const clampedAim = () => {
@@ -457,8 +468,9 @@ async function boot() {
 
   const shadowTex = await shadowReady;
   const carShadow = shadowPatch(shadowTex, [{ x: 0, z: 0, rot: 0, scale: 1 }], 2.7);
-  (carShadow.material as THREE.MeshBasicMaterial).opacity = 0.5;
+  (carShadow.material as THREE.MeshBasicMaterial).opacity = 0.64;
   scene.add(carShadow);
+  const raceFx = new RaceFx(scene, world, mapId);
 
   /* ---- ghost car ----------------------------------------------------------
      The map's best lap replayed as a see-through body, paced by the running
@@ -470,9 +482,10 @@ async function boot() {
   const ghost = new GhostReplay(scene);
   const shadowDummy = new THREE.Object3D();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 600);
-  const PITCH = THREE.MathUtils.degToRad(50);
+  let pitch = THREE.MathUtils.degToRad(railPass ? 39 : 50);
   const CAM_DIST = 140;
-  let viewHeight = params.has('overview') ? 96 : 14;
+  let roadViewHeight = railPass ? 30 : 14;
+  let viewHeight = overview ? 96 : roadViewHeight;
   let viewTween: { from: number; to: number; t: number } | null = null;
   const tweenView = (to: number) => { viewTween = { from: viewHeight, to, t: 0 }; };
   let speedZoom = 1;
@@ -756,6 +769,14 @@ async function boot() {
   let fullBoardLoading = false;
   let fullScroll = 0;
   let fullPage = mapIndex;
+  const fullBoardMaps = () => MAPS.map((m) => ({
+    id: m.id,
+    name: m.name,
+    rows: fullBoardData?.[m.id] ?? [],
+  }));
+  const scrollFullBoard = (delta: number) => {
+    fullScroll = Math.max(0, Math.min(fullScroll + delta, ui.fullBoardScrollLimit(fullBoardMaps(), fullPage)));
+  };
   const loadFullBoard = () => {
     fullBoardData = null;
     fullBoardLoading = true;
@@ -801,7 +822,10 @@ async function boot() {
   /* honest lap floors: track metres (server/track-data.json) at the validator's
      top speed of 72 u/s, minus the same 0.85 mercy as the circuit gate. Any
      stored best below them predates the gate and is ignored on load */
-  const LAP_FLOOR: Record<string, number> = { coast: 5070, alpine: 5000, sakura: 5490, mesa: 4740, interlagos: 11650 };
+  const LAP_FLOOR: Record<string, number> = {
+    coast: 5070, alpine: 5000, sakura: 5490, mesa: 4740, interlagos: 11650, [LAST_TRAIN_ID]: 9050,
+    breaker: 5110,
+  };
   const localBest = (map: string) => {
     try {
       return readLocalBest(localStorage, map, clientLayouts[map], LAP_FLOOR[map] ?? 0);
@@ -822,6 +846,9 @@ async function boot() {
     garage = on;
     inStudio = on;
     powerInfo = false;
+    raceFx.clear();
+    car.tilt.rotation.z = 0;
+    car.model.rotation.x = 0;
     if (on) {
       garageHome.x = car.x;
       garageHome.z = car.z;
@@ -925,7 +952,7 @@ async function boot() {
       focus.set(car.x, 0, car.z);
       camYaw = car.heading;   // leave the studio angle: back to behind the car
       acc = 0;
-      tweenView(14);
+      tweenView(roadViewHeight);
       layout();
     }
   };
@@ -1093,6 +1120,7 @@ async function boot() {
       if (hit === 'menu') backToTitle();
       return;
     }
+    if (fullBoardOpen && e.pointerType === 'touch' && (hit === 'fullboard-close' || hit.startsWith('fb-map-'))) return;
     if (hit === 'copy-invite' && e.pointerType !== 'mouse') {
       if (e.isPrimary) invitePointer = e.pointerId;
       return;
@@ -1200,6 +1228,7 @@ async function boot() {
   // drag to orbit (or click to place while the wrap is open)
   let dragging = false, lastX = 0;
   gameCanvas.addEventListener('pointerdown', (e) => {
+    if (fullBoardOpen) return;
     if (car.aiming) {
       if (ui.hit(e.clientX, e.clientY) === 'menu') { car.cancelAim(); backToTitle(); return; }
       aimAt(e.clientX, e.clientY);
@@ -1218,42 +1247,43 @@ async function boot() {
     camYaw -= (e.clientX - lastX) * 0.008;
     lastX = e.clientX;
   });
-  const puffCanvas = document.createElement('canvas');
-  puffCanvas.width = puffCanvas.height = 16;
-  {
-    const g = puffCanvas.getContext('2d')!;
-    const grd = g.createRadialGradient(8, 8, 1, 8, 8, 8);
-    grd.addColorStop(0, 'rgba(255,255,255,0.85)');
-    grd.addColorStop(0.65, 'rgba(255,255,255,0.3)');
-    grd.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grd;
-    g.fillRect(0, 0, 16, 16);
-  }
-  const puffTex = new THREE.CanvasTexture(puffCanvas);
-  puffTex.magFilter = THREE.NearestFilter;
-  const puffs: { sprite: THREE.Sprite; life: number; max: number; vx: number; vz: number; vy: number }[] = [];
-  for (let i = 0; i < 56; i++) {
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: puffTex, transparent: true, depthWrite: false, toneMapped: false, opacity: 0,
-    }));
-    sprite.visible = false;
-    scene.add(sprite);
-    puffs.push({ sprite, life: 0, max: 1, vx: 0, vz: 0, vy: 0 });
-  }
-  let puffCursor = 0;
-  const puff = (x: number, z: number, vx: number, vz: number, dirt: boolean) => {
-    const p = puffs[puffCursor++ % puffs.length];
-    p.life = p.max = 0.45 + Math.random() * 0.4;
-    p.vx = vx + (Math.random() - 0.5) * 1.3;
-    p.vz = vz + (Math.random() - 0.5) * 1.3;
-    p.vy = 0.3 + Math.random() * 0.8;
-    p.sprite.position.set(x, 0.15, z);
-    p.sprite.visible = true;
-    p.sprite.scale.setScalar(0.45 + Math.random() * 0.35);
-    const m = p.sprite.material as THREE.SpriteMaterial;
-    m.color.set(dirt ? '#c8b98f' : '#b9b3a6');
-    m.opacity = 0.6;
-  };
+  const boardTapSlop = 8;
+  let boardTouch: { id: number; x: number; startY: number; y: number; moved: boolean } | undefined;
+  gameCanvas.addEventListener('touchstart', (e) => {
+    if (!fullBoardOpen || loginForm.isOpen() || onlineDialog.open || e.touches.length !== 1) {
+      boardTouch = undefined;
+      return;
+    }
+    const touch = e.touches[0];
+    boardTouch = { id: touch.identifier, x: touch.clientX, startY: touch.clientY, y: touch.clientY, moved: false };
+  }, { passive: true });
+  gameCanvas.addEventListener('touchmove', (e) => {
+    if (!fullBoardOpen || !boardTouch || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    if (touch.identifier !== boardTouch.id) return;
+    if (!boardTouch.moved && Math.hypot(touch.clientX - boardTouch.x, touch.clientY - boardTouch.startY) < boardTapSlop) return;
+    boardTouch.moved = true;
+    e.preventDefault();
+    const step = 16;
+    const rows = Math.trunc((boardTouch.y - touch.clientY) / step);
+    if (rows) {
+      scrollFullBoard(rows);
+      boardTouch.y -= rows * step;
+    }
+  }, { passive: false });
+  gameCanvas.addEventListener('touchend', (e) => {
+    const start = boardTouch;
+    boardTouch = undefined;
+    if (!start || start.moved || !fullBoardOpen || loginForm.isOpen() || onlineDialog.open) return;
+    const touch = e.changedTouches[0];
+    if (!touch || touch.identifier !== start.id ||
+        Math.hypot(touch.clientX - start.x, touch.clientY - start.startY) >= boardTapSlop) return;
+    const hit = ui.hit(start.x, start.startY);
+    if ((hit === 'fullboard-close' || hit?.startsWith('fb-map-')) && hit === ui.hit(touch.clientX, touch.clientY)) {
+      ui.onAction?.(hit);
+    }
+  });
+  gameCanvas.addEventListener('touchcancel', () => { boardTouch = undefined; });
   let track = world.track;
   let nearest = 0, progress = 0, lapTime = 0, started = false;
   let prevU = 0;
@@ -1278,10 +1308,12 @@ async function boot() {
     notice = text;
     noticeUntil = performance.now() / 1000 + sec;
   };
-  // the lap bar at the bottom of the HUD: armed the instant a lap completes,
-  // independent of whether the server later accepts the trace
   let lapBar: { ms: number; pb: boolean; delta: number | null; driftMs: number } | null = null;
   let lapBarUntil = 0;
+  const showLapBar = (lap: NonNullable<typeof lapBar>) => {
+    lapBar = lap;
+    lapBarUntil = performance.now() / 1000 + 4;
+  };
   // laps that never reached the board (offline, redeploy, expired session)
   // are kept client-side and sent again here
   const flushLaps = () => {
@@ -1321,11 +1353,13 @@ async function boot() {
     car.reset(world);
     if (roomParam) {
       const p = gridPoint(world.start, mySlot);
-      car.place(p.x, p.z, world.start.heading);
+      car.place(p.x, p.z, world.start.heading, railPass ? world.groundAt?.(p.x, p.z, world.start.heading) : 0);
+      lapBar = null;
     }
     finished = false;
     countdownUntil = 0;
     world.clearSkid();
+    raceFx.clear();
     progress = 0;
     lapTime = 0;
     started = false;
@@ -1358,8 +1392,13 @@ async function boot() {
     const previous = world;
     world = next;
     mapId = id;
+    railPass = mapId === LAST_TRAIN_ID;
+    aimSurfaces = circuitAimSurfaces();
+    pitch = THREE.MathUtils.degToRad(railPass ? 39 : 50);
+    roadViewHeight = railPass ? 30 : 14;
     mapIndex = MAPS.findIndex((map) => map.id === id);
     track = world.track;
+    raceFx.setCircuit(world, mapId);
     startIdx = nearestIndex(world.start.x, world.start.z);
     resetRaceLocal();
     setGantryBanner(false);
@@ -1373,18 +1412,15 @@ async function boot() {
     lastTrace = [];
     lapBar = null;
     ghost.resetEffects();
-    for (const puff of puffs) {
-      puff.life = 0;
-      puff.sprite.visible = false;
-    }
     adminPanel = settings = powerInfo = fullBoardOpen = false;
+    boardTouch = undefined;
     fullPage = mapIndex;
     input.clear();
     acc = 0;
     chase = false;
     camYaw = 0;
     viewTween = null;
-    viewHeight = overview ? 96 : 14;
+    viewHeight = overview ? 96 : roadViewHeight;
     focus.set(car.x, 0, car.z);
     layout();
     ui.setCircuit(world.minimapPath, world.start);
@@ -1428,6 +1464,7 @@ async function boot() {
     if (finished && !running) begin(true);
   };
   net.onFinish = () => { finished = true; warning = ''; };
+  net.onLapAccepted = (lap) => showLapBar({ ...lap, driftMs: 0 });
   /* the room moved its circuit: every racer rebuilds on it. The URL follows, so
      the rejoin takes the room's new circuit instead of the one being left. */
   net.onMap = (map) => { if (map !== mapId) goToCircuit(map); };
@@ -1444,6 +1481,7 @@ async function boot() {
   };
   net.onDisconnect = () => {
     gamePix?.leaveRoom();
+    lapBar = null;
     finished = false;
     countdownUntil = 0;
   };
@@ -1502,7 +1540,7 @@ async function boot() {
     /* leaving the map is silence: the song went with the race, so it stops
        here and does not come back until the next one begins */
     music.stop();
-    tweenView(overview ? 96 : 14);
+    tweenView(overview ? 96 : roadViewHeight);
     void account.refresh(mapId);        // fresh board, like boot
   };
 
@@ -1548,7 +1586,6 @@ async function boot() {
   let last = performance.now() / 1000;
   let retiredWorld: typeof world | undefined;
   const STEP = 1 / 120;
-  let dustTimer = 0;
 
   /* ---- ?dev=1 toolkit ------------------------------------------------------
      Inert unless this bundle came from the dev pipeline's vite (DRIFT_DEV=1,
@@ -1615,9 +1652,7 @@ async function boot() {
     camYaw += input.look * dt * 1.8;
     if (input.zoom !== 0) {
       if (fullBoardOpen) {
-        // the wheel belongs to the full board: scroll the page's rows only
-        const rows = fullBoardData?.[MAPS[fullPage]?.id]?.length ?? 0;
-        fullScroll = Math.max(0, Math.min(fullScroll + Math.round(input.zoom / 0.0015) * 2, Math.max(0, rows - 22)));
+        scrollFullBoard(Math.round(input.zoom / 0.0015) * 2);
       } else {
         viewTween = null;   // the wheel wins over the garage transition
         viewHeight = THREE.MathUtils.clamp(viewHeight * (1 + input.zoom), 13, 40);
@@ -1644,8 +1679,8 @@ async function boot() {
       } else if (car.aiming) {
         /* the wrap is open: the sim freezes while the aim disc tracks the pointer */
         input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyV', 'KeyX', 'KeyR');
-        aimUI.place(car.x, car.z, car.heading);
-        aimUI.marker(aimPoint.x, aimPoint.z);
+        aimUI.place(car.x, car.z, car.heading, railPass ? aimGroundAt(car.x, car.z) : undefined);
+        aimUI.marker(aimPoint.x, aimPoint.z, aimPoint.y, railPass ? aimGroundAt : undefined);
         aimUI.show(true);
       } else {
         aimUI.show(false);
@@ -1761,14 +1796,12 @@ async function boot() {
       const bonusMs = driftBonusMs(traceDriftCombo(lapTrace, CAR_POWERS[car.variant]));
       const lapMs = Math.max(0, ms - bonusMs);
       const lapSec = lapMs / 1000;
-      const prevBest = bestTime;
-      lapBar = {
+      if (!roomParam) showLapBar({
         ms: lapMs,
-        pb: prevBest === 0 || lapSec < prevBest,
-        delta: prevBest > 0 ? Math.round((lapSec - prevBest) * 1000) : null,
+        pb: bestTime === 0 || lapSec < bestTime,
+        delta: bestTime > 0 ? Math.round((lapSec - bestTime) * 1000) : null,
         driftMs: bonusMs,
-      };
-      lapBarUntil = performance.now() / 1000 + 4;
+      });
       if (!roomParam && (bestTime === 0 || lapSec < bestTime)) {
         bestTime = lapSec;
         try { localStorage.setItem(bestKey, String(bestTime)); } catch { /* private mode */ }
@@ -1807,48 +1840,40 @@ async function boot() {
       x: car.x, z: car.z, heading: car.heading, speed: car.speed, u, lap: laps,
       variant: car.variant, groundY: car.groundY,
     });
-    world.update(running && !overview && !garage ? car : undefined);
+    world.update(running && !overview && !garage ? car : undefined,
+      railPass ? (running ? lapTime : (now % 52) + 9) : undefined);
 
-    dustTimer -= dt;
-    if (dustTimer <= 0 && Math.abs(car.speed) > 4) {
-      if (car.drifting || (!car.onRoad && Math.abs(car.speed) > 7)) {
-        dustTimer = car.drifting ? 0.035 : 0.07;
-        const fx = -Math.sin(car.heading), fz = -Math.cos(car.heading);
-        const rx = Math.cos(car.heading), rz = -Math.sin(car.heading);
-        puff(car.x - fx * 1.1 + rx * 0.6, car.z - fz * 1.1 + rz * 0.6, -car.vx * 0.1, -car.vz * 0.1, !car.onRoad);
-        puff(car.x - fx * 1.1 - rx * 0.6, car.z - fz * 1.1 - rz * 0.6, -car.vx * 0.1, -car.vz * 0.1, !car.onRoad);
-      }
-    }
-    for (const p of puffs) {
-      if (p.life <= 0) continue;
-      p.life -= dt;
-      if (p.life <= 0) { p.sprite.visible = false; continue; }
-      p.sprite.position.x += p.vx * dt;
-      p.sprite.position.z += p.vz * dt;
-      p.sprite.position.y += p.vy * dt;
-      p.sprite.scale.multiplyScalar(1 + dt * 1.5);
-      (p.sprite.material as THREE.SpriteMaterial).opacity = Math.max(0, (p.life / p.max) * 0.5);
+    if (!input.paused && !devFrozen) {
+      // Break the tyre ribbon while aiming, including placements shorter than 4m.
+      raceFx.update(car.aiming ? 0 : dt, car, camera, running && !overview && !garage && !raceHeld && !car.aiming);
     }
 
     const chaseZoom = raceChase ? chaseZoomOut(track, idx, car.onRoad ? car.speed : 0) : 0;
-    const wantZoom = 1 + Math.min(0.14, Math.abs(car.speed) * 0.0048) + chaseZoom;
+    const baseZoom = 1 + Math.min(0.14, Math.abs(car.speed) * 0.0048) + chaseZoom;
+    const dockFrame = raceChase && mapId === 'breaker'
+      ? breakerDockCamera(idx, car, camYaw, baseZoom, uiCanvas.width / Math.max(1, uiCanvas.height)) : undefined;
+    const wantZoom = baseZoom + (dockFrame?.zoom ?? 0);
     speedZoom += (wantZoom - speedZoom) * (1 - Math.exp(-dt * 2.5));
     layout();
+    const dockOffset = breakerDockOffset(dockFrame?.offset ?? 0, camera.right);
 
+    const cameraGround = railPass && !garage
+      ? renderedGroundAt(world, car, car.x + car.vx * 0.3, car.z + car.vz * 0.3)
+      : car.groundY;
     desired.set(
-      overview ? 0 : car.x + car.vx * 0.3,
-      overview ? 0 : car.groundY * 0.7,
-      overview ? 0 : car.z + car.vz * 0.3,
+      overview ? 0 : car.x + car.vx * 0.3 + Math.cos(camYaw) * dockOffset,
+      overview ? 0 : cameraGround * (railPass ? 1 : 0.7),
+      overview ? 0 : car.z + car.vz * 0.3 - Math.sin(camYaw) * dockOffset,
     );
     focus.lerp(desired, 1 - Math.exp(-dt * 7));
-    const cx = Math.sin(camYaw) * Math.cos(PITCH) * CAM_DIST;
-    const cz = Math.cos(camYaw) * Math.cos(PITCH) * CAM_DIST;
-    camera.position.set(focus.x + cx, Math.sin(PITCH) * CAM_DIST, focus.z + cz);
+    const cx = Math.sin(camYaw) * Math.cos(pitch) * CAM_DIST;
+    const cz = Math.cos(camYaw) * Math.cos(pitch) * CAM_DIST;
+    camera.position.set(focus.x + cx, Math.sin(pitch) * CAM_DIST + (railPass && !overview && !garage ? focus.y : 0), focus.z + cz);
     camera.lookAt(focus.x, focus.y, focus.z);
 
-    shadowDummy.position.set(car.x + 0.22, car.groundY + 0.016, car.z + 0.26);
+    shadowDummy.position.set(car.x + 0.1, car.groundY + 0.016, car.z + 0.12);
     shadowDummy.rotation.set(0, car.heading, 0);
-    shadowDummy.scale.set(1, 1, 1.3);
+    shadowDummy.scale.set(1, 1, 1.65);
     shadowDummy.updateMatrix();
     carShadow.setMatrixAt(0, shadowDummy.matrix);
     carShadow.instanceMatrix.needsUpdate = true;
@@ -1874,6 +1899,7 @@ async function boot() {
     ui.draw({
       car, lapTime: started ? lapTime : 0, bestTime, started: running,
       paused: input.paused, laps: net.connected ? net.myLap : laps,
+      altitude: railPass ? Math.round(car.groundY) : undefined,
       room: roomParam || undefined, racers: net.count, roomCap: net.cap,
       roomPeers: roomParam && !running ? net.peerNames() : undefined,
       roomError: roomParam && !isRoomCode(roomParam) ? 'INVALID ROOM CODE' : net.full ? 'ROOM IS FULL'
@@ -1952,11 +1978,7 @@ async function boot() {
       })(),
       board: boardOn,
       fullBoard: fullBoardOpen ? {
-        maps: MAPS.map((m) => ({
-          id: m.id,
-          name: m.name,
-          rows: fullBoardData?.[m.id] ?? [],
-        })),
+        maps: fullBoardMaps(),
         scroll: fullScroll,
         page: fullPage,
         offline: account.offline,
@@ -1972,7 +1994,7 @@ async function boot() {
     garageBandTop = ui.garageBandTop;
     /* off the map the car is silent too: no idle murmur under the title, the
        same silent treatment a pause gets */
-    sound.update(car, controls.throttle, input.paused || devFrozen || !running);
+    sound.update(car, controls.throttle, input.paused || devFrozen || !running, world.trainSound);
   };
   if (gamePix) {
     await gamePix.loaded();

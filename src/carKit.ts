@@ -519,6 +519,12 @@ export class CarShell {
   /** Tail lamp that the brake lights switch on: returns the box and registers it. */
   tailLamp(w: number, h: number, x: number, y: number, z: number) {
     const m = this.box(w, h, 0.02, this.brakeMat, x, y, z);
+    const core = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, h * 0.28, 0.004),
+      new THREE.MeshBasicMaterial({ color: 0xffb19a, toneMapped: false }));
+    core.name = 'brake-core';
+    core.position.z = -0.013;
+    core.visible = false;
+    m.add(core);
     this.brakes.push(m);
     return m;
   }
