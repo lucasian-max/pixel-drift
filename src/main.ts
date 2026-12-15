@@ -45,6 +45,7 @@ const bootError = document.getElementById('boot-error') as HTMLDivElement;
 const onlineDialog = document.querySelector<HTMLDialogElement>('#online')!;
 
 const BASE_HEIGHT = 360;
+const MIN_CANVAS_W = 360;
 
 /* ---- login / signup overlay (DOM; pixel-styled, CSS injected from TS) -----
    Flat dark panel, cream Silkscreen text. While hidden it is display:none,
@@ -319,10 +320,14 @@ const loginForm = (() => {
 
 
 async function boot() {
+  performance.mark('drift:boot');
   gamePix?.loading(0);
   let applyPlatformPause = (_paused: boolean) => {};
   gamePix?.onPauseChange((paused) => applyPlatformPause(paused));
   let gamePixReady = false;
+  let switchingCircuit = false;
+  let circuitCovered = false;
+  let pendingHistoryCircuit: string | undefined;
   /* the shadow sheet is needed only after the world exists, but its fetch and
      decode are free to happen while the world builds */
   const shadowReady = loadSheet('/sprites/shadow.png');
@@ -353,14 +358,19 @@ async function boot() {
     bootError.textContent = `${why} — REFRESH`;
     bootError.style.display = 'block';
   };
+  const initialBoard = fitBoards();
+  gameCanvas.width = initialBoard.w;
+  gameCanvas.height = initialBoard.h;
   let curtainTimer = -1;
   if (covered) {
     PixelUI.checkerField(uiCanvas);
     curtainTimer = window.setTimeout(() => curtainDown('THE CIRCUIT DID NOT COME UP'), 15000);
   }
   const renderer = new THREE.WebGLRenderer({ canvas: gameCanvas, antialias: false, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
+  const parallelShaders = renderer.extensions.has('KHR_parallel_shader_compile');
+  performance.mark('drift:webgl');
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#4e7a45');
@@ -370,13 +380,14 @@ async function boot() {
   scene.add(sun);
 
   const wantedMap = params.get('map');
-  const mapId = MAPS.some((m) => m.id === wantedMap) ? wantedMap! : 'coast';
-  const railPass = mapId === LAST_TRAIN_ID;
+  let mapId = MAPS.some((m) => m.id === wantedMap) ? wantedMap! : 'coast';
+  let railPass = mapId === LAST_TRAIN_ID;
   const sessionReady = account.refresh(mapId);   // session + this map's leaderboard
-  const world = await buildWorld(scene, mapId);
+  let world = await buildWorld(scene, mapId);
+  performance.mark('drift:world');
   gamePix?.loading(75);
   scene.background = new THREE.Color(world.sky);
-  const mapIndex = Math.max(0, MAPS.findIndex((m) => m.id === mapId));
+  let mapIndex = Math.max(0, MAPS.findIndex((m) => m.id === mapId));
   const overview = params.has('overview');
   // the gantry banner would fight the title lockup on the start screen;
   // it is shown again the moment a run begins
@@ -384,7 +395,6 @@ async function boot() {
     world.group.traverse((o) => { if (o.name === 'gantryBanner') o.visible = on; });
   };
   setGantryBanner(false);
-  const car = await new Car().init(world);
   // ?car=N stays for previews and probes; otherwise the player's DEFAULT CAR
   // from SETTINGS is what they start on (PEARL GT until they pick one).
   let defaultCar = 0;
@@ -393,7 +403,8 @@ async function boot() {
     if (Number.isInteger(savedCar) && savedCar >= 0 && savedCar < CAR_NAMES.length) defaultCar = savedCar;
   } catch { /* private mode */ }
   const entryCar = Number(hostCar ?? params.get('car') ?? defaultCar);
-  car.setVariant(Number.isFinite(entryCar) ? entryCar : 0);
+  const car = await new Car().init(world);
+  if (Number.isFinite(entryCar) && entryCar !== car.variant) car.setVariant(entryCar);
   scene.add(car.group);
   const aimUI = createWormAimRing(CAR_POWERS.find((p) => p.blink)?.blink ?? 22);
   scene.add(aimUI.group);
@@ -401,10 +412,11 @@ async function boot() {
   const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const aimNdc = new THREE.Vector2();
   const aimPoint = new THREE.Vector3();
-  const aimSurfaces = railPass
+  const circuitAimSurfaces = () => railPass
     ? ['terrain-surface', 'last-train-bridge-deck'].flatMap(name => world.group.getObjectByName(name) ?? [])
     : [];
-  const aimGroundAt = railPass ? (x: number, z: number) => renderedGroundAt(world, car, x, z) : undefined;
+  let aimSurfaces = circuitAimSurfaces();
+  const aimGroundAt = (x: number, z: number) => renderedGroundAt(world, car, x, z);
   const aimAt = (cx: number, cy: number) => {
     const r = gameCanvas.getBoundingClientRect();
     if (!r.width || !r.height) return;
@@ -422,13 +434,14 @@ async function boot() {
     if (d <= r || d === 0) return { x: aimPoint.x, z: aimPoint.z };
     return { x: car.x + (dx / d) * r, z: car.z + (dz / d) * r };
   };
-  const recorder = new Recorder({
+  const recordingMap = () => ({
     id: mapId,
     name: MAPS[mapIndex]?.name ?? mapId,
     roadHalf: world.roadHalf,
     start: world.start,
     track: world.track,
-  }, {
+  });
+  const recorder = new Recorder(recordingMap(), {
     fps: params.get('rec') === '120' ? 120 : 60,
     fetch: gamePixBuild ? apiFetch : undefined,
     layouts: clientLayouts,
@@ -469,9 +482,9 @@ async function boot() {
   const ghost = new GhostReplay(scene);
   const shadowDummy = new THREE.Object3D();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 600);
-  const PITCH = THREE.MathUtils.degToRad(railPass ? 39 : 50);
+  let pitch = THREE.MathUtils.degToRad(railPass ? 39 : 50);
   const CAM_DIST = 140;
-  const roadViewHeight = railPass ? 30 : 14;
+  let roadViewHeight = railPass ? 30 : 14;
   let viewHeight = overview ? 96 : roadViewHeight;
   let viewTween: { from: number; to: number; t: number } | null = null;
   const tweenView = (to: number) => { viewTween = { from: viewHeight, to, t: 0 }; };
@@ -514,7 +527,6 @@ async function boot() {
      2x, 800x600 becomes 400x300 at 2x. MIN_CANVAS_W stops a tall window from
      trading all of its width away for scale — 720x1280 lands on 360x640 at 2x
      rather than 180x320 at 4x. */
-  const MIN_CANVAS_W = 360;
   function boardScale() {
     const dpr = devicePixelRatio || 1;
     const devW = Math.max(1, Math.round(innerWidth * dpr));
@@ -533,9 +545,9 @@ async function boot() {
     const { s, dpr, w, h } = boardScale();
     const cw = (w * s) / dpr, ch = (h * s) / dpr;
     const left = Math.floor((innerWidth - cw) / 2), top = Math.floor((innerHeight - ch) / 2);
+    if (uiCanvas.width !== w) uiCanvas.width = w;
+    if (uiCanvas.height !== h) uiCanvas.height = h;
     for (const cv of [gameCanvas, uiCanvas]) {
-      if (cv.width !== w) cv.width = w;
-      if (cv.height !== h) cv.height = h;
       cv.style.width = `${cw}px`;
       cv.style.height = `${ch}px`;
       cv.style.left = `${left}px`;
@@ -545,10 +557,14 @@ async function boot() {
   }
   function resize() {
     const { w, h } = fitBoards();
-    renderer.setSize(w, h, false);
+    if (gameCanvas.width !== w || gameCanvas.height !== h) renderer.setSize(w, h, false);
     layout();
   }
-  addEventListener('resize', () => { resize(); ui.resize(); });
+  addEventListener('resize', () => {
+    resize();
+    ui.resize();
+    if (circuitCovered) PixelUI.checkerField(uiCanvas);
+  });
   resize();
   const ui = new PixelUI(uiCanvas, world.minimapPath, world.start);
   /* the constructor's resize cleared the boot curtain: repaint the field at its
@@ -562,13 +578,13 @@ async function boot() {
   const music = new Music({ context: () => sound.context, destination: () => sound.musicBus });
   /* every map brings its own music — the vibe of the place it is — and the
      menu's house track covers a map that names none */
-  const mapTrack = trackForMap(mapId)?.id ?? 'chibi-ninja';
+  const mapTrack = () => trackForMap(mapId)?.id ?? 'chibi-ninja';
   startTelemetry(() => mapId);
   const wakeAudio = () => {
     sound.wake();
     /* the music only lives inside a race: leaving the map is silence, so the
        keys unlock the context but only a running race starts the song */
-    if (running && !music.playing) void music.play(mapTrack);
+    if (running && !music.playing) void music.play(mapTrack());
   };
   window.addEventListener('pointerdown', wakeAudio);
   window.addEventListener('keydown', wakeAudio);
@@ -582,7 +598,7 @@ async function boot() {
   let finished = false;
   let acc = 0;   // fixed-step carry; declared before begin so skip can clear it
   const begin = (fromRoom = false) => {
-    if (running || net.roomError || (!fromRoom && roomParam && !net.connected)) return;
+    if (switchingCircuit || running || net.roomError || (!fromRoom && roomParam && !net.connected)) return;
     // never carry a queued F/C/V/X/R press or a stored boost into a new run
     input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyC', 'KeyV', 'KeyX', 'KeyR');
     input.consumeReset();
@@ -606,7 +622,7 @@ async function boot() {
     recorder.beginLap({ ...lapInfo(), launch: true });
     sound.start();
     /* the race brings the music with it: the map's own track, from silence */
-    if (!music.playing) void music.play(mapTrack);
+    if (!music.playing) void music.play(mapTrack());
     if (roomParam && !fromRoom) {
       countdownUntil = performance.now() + 3600;
       net.startRace();
@@ -700,20 +716,39 @@ async function boot() {
      happens under it: the next page boots behind the same chequers and reveals
      from them, so a switch is cover → load → reveal, never load → cover →
      reveal */
-  const goToCircuit = (id: string) => {
+  const reloadCircuit = (id: string) => {
     const url = new URL(location.href);
     url.searchParams.set('map', id);
     url.searchParams.set('cover', '1');
     ui.cover(() => { location.href = url.toString(); });
   };
-  /* one circuit pick for every way of making it — a card, an arrow, a digit.
-     Solo answers by navigating itself; a room answers by asking the room, which
-     owns its circuit and replies to every racer with it, this picker included,
-     so the page only turns once the room has actually moved. */
+  const goToCircuit = (id: string, fromHistory = false) => {
+    if (id === mapId || switchingCircuit) return;
+    if (roomParam || gamePixBuild || params.has('dev') || params.has('fast') || params.has('skip') || params.has('demo')) {
+      reloadCircuit(id);
+      return;
+    }
+    switchingCircuit = true;
+    bootError.style.display = 'none';
+    ui.cover(() => {
+      circuitCovered = true;
+      void switchCircuit(id, fromHistory);
+    });
+  };
+  addEventListener('popstate', () => {
+    const url = new URL(location.href);
+    const id = url.searchParams.get('map');
+    const target = MAPS.find((map) => map.id === id)?.id ?? 'coast';
+    if (switchingCircuit) pendingHistoryCircuit = target;
+    else goToCircuit(target, true);
+  });
+  /* one circuit pick for cards, arrows and digits; rooms wait for the server
+     to announce the new circuit before moving any racer */
   const pickCircuit = (i: number) => {
     const m = MAPS[Math.max(0, Math.min(MAPS.length - 1, i))];
     if (!m) return;
     if (roomParam) { net.switchMap(m.id); return; }   // the room answers, no-ops and all
+    if (m.id === mapId) return;
     goToCircuit(m.id);
   };
   const gotoMap = (delta: number) => pickCircuit((mapIndex + delta + MAPS.length) % MAPS.length);
@@ -1078,7 +1113,7 @@ async function boot() {
 
   let invitePointer: number | undefined;
   addEventListener('pointerdown', (e) => {
-    if (loginForm.isOpen() || onlineDialog.open) return;
+    if (switchingCircuit || loginForm.isOpen() || onlineDialog.open) return;
     const hit = ui.hit(e.clientX, e.clientY);
     if (!hit) return;
     if (running) {                 // mid-race the only wired chip is the menu
@@ -1104,6 +1139,7 @@ async function boot() {
     if (e.pointerId === invitePointer) invitePointer = undefined;
   });
   addEventListener('keydown', (e) => {
+    if (switchingCircuit) return;
     if (loginForm.isOpen() || onlineDialog.open) return;
     /* session keys are single-shot: key auto-repeat would storm them */
     const fresh = !e.repeat;
@@ -1248,10 +1284,10 @@ async function boot() {
     }
   });
   gameCanvas.addEventListener('touchcancel', () => { boardTouch = undefined; });
-  const track = world.track;
+  let track = world.track;
   let nearest = 0, progress = 0, lapTime = 0, started = false;
   let prevU = 0;
-  const bestKey = localBestKey(mapId, clientLayouts[mapId]);
+  let bestKey = localBestKey(mapId, clientLayouts[mapId]);
   let bestTime = localBest(mapId);
 
   /* ---- lap trace -----------------------------------------------------------
@@ -1336,6 +1372,76 @@ async function boot() {
     nearest = nearestIndex(car.x, car.z);
     prevU = ((nearest - startIdx + track.length) % track.length) / track.length;
   };
+
+  async function switchCircuit(id: string, fromHistory: boolean) {
+    let next;
+    try {
+      next = await buildWorld(scene, id);
+      if (parallelShaders) await renderer.compileAsync(next.group, camera, scene);
+    } catch (error) {
+      next?.dispose();
+      console.error(error);
+      if (fromHistory && pendingHistoryCircuit === undefined) history.replaceState(null, '', circuitUrl(mapId));
+      bootError.textContent = 'COULD NOT LOAD CIRCUIT — TRY AGAIN';
+      bootError.style.display = 'block';
+      finishCircuitSwitch();
+      return;
+    }
+    if (garage) setGarage(false);
+    if (running) backToTitle();
+    const previous = world;
+    world = next;
+    mapId = id;
+    railPass = mapId === LAST_TRAIN_ID;
+    aimSurfaces = circuitAimSurfaces();
+    pitch = THREE.MathUtils.degToRad(railPass ? 39 : 50);
+    roadViewHeight = railPass ? 30 : 14;
+    mapIndex = MAPS.findIndex((map) => map.id === id);
+    track = world.track;
+    raceFx.setCircuit(world, mapId);
+    startIdx = nearestIndex(world.start.x, world.start.z);
+    resetRaceLocal();
+    setGantryBanner(false);
+    scene.background = new THREE.Color(world.sky);
+    // Keep the outgoing materials alive until the next world has acquired their programs.
+    previous.group.visible = false;
+    retiredWorld = previous;
+    bestKey = localBestKey(mapId, clientLayouts[mapId]);
+    bestTime = localBest(mapId);
+    recorder.setMap(recordingMap());
+    lastTrace = [];
+    lapBar = null;
+    ghost.resetEffects();
+    adminPanel = settings = powerInfo = fullBoardOpen = false;
+    boardTouch = undefined;
+    fullPage = mapIndex;
+    input.clear();
+    acc = 0;
+    chase = false;
+    camYaw = 0;
+    viewTween = null;
+    viewHeight = overview ? 96 : roadViewHeight;
+    focus.set(car.x, 0, car.z);
+    layout();
+    ui.setCircuit(world.minimapPath, world.start);
+    if (!fromHistory && pendingHistoryCircuit === undefined) history.pushState(null, '', circuitUrl(mapId));
+    void account.refresh(mapId);
+    finishCircuitSwitch();
+  }
+
+  function finishCircuitSwitch() {
+    ui.startCovered();
+    circuitCovered = switchingCircuit = false;
+    const pending = pendingHistoryCircuit;
+    pendingHistoryCircuit = undefined;
+    if (pending !== undefined) goToCircuit(pending, true);
+  }
+
+  function circuitUrl(id: string) {
+    const url = new URL(location.href);
+    url.searchParams.set('map', id);
+    return url;
+  }
 
   net.onWelcome = (slot) => {
     if (net.map !== mapId) {
@@ -1478,6 +1584,7 @@ async function boot() {
     lapTime = ft;
   }
   let last = performance.now() / 1000;
+  let retiredWorld: typeof world | undefined;
   const STEP = 1 / 120;
 
   /* ---- ?dev=1 toolkit ------------------------------------------------------
@@ -1516,6 +1623,7 @@ async function boot() {
 
   const frame = () => {
     requestAnimationFrame(frame);
+    if (circuitCovered) return;
     const now = performance.now() / 1000;
     const dt = Math.min(0.05, now - last);
     last = now;
@@ -1571,8 +1679,8 @@ async function boot() {
       } else if (car.aiming) {
         /* the wrap is open: the sim freezes while the aim disc tracks the pointer */
         input.forget('ShiftLeft', 'ShiftRight', 'KeyF', 'KeyV', 'KeyX', 'KeyR');
-        aimUI.place(car.x, car.z, car.heading, aimGroundAt?.(car.x, car.z));
-        aimUI.marker(aimPoint.x, aimPoint.z, aimPoint.y, aimGroundAt);
+        aimUI.place(car.x, car.z, car.heading, railPass ? aimGroundAt(car.x, car.z) : undefined);
+        aimUI.marker(aimPoint.x, aimPoint.z, aimPoint.y, railPass ? aimGroundAt : undefined);
         aimUI.show(true);
       } else {
         aimUI.show(false);
@@ -1758,9 +1866,9 @@ async function boot() {
       overview ? 0 : car.z + car.vz * 0.3 - Math.sin(camYaw) * dockOffset,
     );
     focus.lerp(desired, 1 - Math.exp(-dt * 7));
-    const cx = Math.sin(camYaw) * Math.cos(PITCH) * CAM_DIST;
-    const cz = Math.cos(camYaw) * Math.cos(PITCH) * CAM_DIST;
-    camera.position.set(focus.x + cx, Math.sin(PITCH) * CAM_DIST + (railPass && !overview && !garage ? focus.y : 0), focus.z + cz);
+    const cx = Math.sin(camYaw) * Math.cos(pitch) * CAM_DIST;
+    const cz = Math.cos(camYaw) * Math.cos(pitch) * CAM_DIST;
+    camera.position.set(focus.x + cx, Math.sin(pitch) * CAM_DIST + (railPass && !overview && !garage ? focus.y : 0), focus.z + cz);
     camera.lookAt(focus.x, focus.y, focus.z);
 
     shadowDummy.position.set(car.x + 0.1, car.groundY + 0.016, car.z + 0.12);
@@ -1785,6 +1893,8 @@ async function boot() {
     ghost.update(ghostShown ? ghostLap : null, lapTime * 1000, dt, ghostTangent, world.groundAt);
 
     renderer.render(scene, camera);
+    retiredWorld?.dispose();
+    retiredWorld = undefined;
     devkit?.update(now * 1000, renderer.info.render.calls, renderer.info.render.triangles);
     ui.draw({
       car, lapTime: started ? lapTime : 0, bestTime, started: running,
@@ -1911,13 +2021,17 @@ async function boot() {
     if (params.has('skip') || params.has('demo')) begin();
   }
   document.getElementById('gamepix-loading')?.remove();
+  performance.mark('drift:scene');
+  if (parallelShaders) await renderer.compileAsync(scene, camera);
+  performance.mark('drift:compiled');
   frame();
+  performance.mark('drift:first-frame');
   void sessionReady.then(() => {
     if (account.user) flushLaps();
   });
 
   (window as unknown as { game: unknown }).game = {
-    car, world, camera, renderer, scene, net, account, recorder, ui, sound, music,
+    car, get world() { return world; }, camera, renderer, scene, net, account, recorder, ui, sound, music,
     get finished() { return finished; },
     get countdown() { return Math.max(0, (countdownUntil - performance.now()) / 1000); },
     get laps() { return laps; },

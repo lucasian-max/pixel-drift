@@ -13,6 +13,7 @@ registerHooks({
 // Keep the real scene, collision generation and physics; stub only texture I/O.
 const noop = () => {};
 let paintOrder;
+const spriteRequests = [];
 let path;
 const paint = new Proxy({
   fillText(text) { paintOrder?.push({ text }); },
@@ -33,7 +34,7 @@ globalThis.document = {
   createElementNS: () => ({
     addEventListener(type, fn) { if (type === 'load') this.load = fn; },
     removeEventListener: noop,
-    set src(url) { this.url = url; queueMicrotask(() => this.load()); },
+    set src(url) { this.url = url; spriteRequests.push(url); queueMicrotask(() => this.load()); },
   }),
 };
 globalThis.requestAnimationFrame = queueMicrotask;
@@ -41,6 +42,7 @@ globalThis.requestAnimationFrame = queueMicrotask;
 const { buildWorld, MAPS, trackLayouts } = await import('../src/world.ts');
 const { PixelUI } = await import('../src/pixelui.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
+const { indexTrackPoints } = await import('../src/trackside.ts');
 const { breakerDockCamera, breakerDockOffset, buildBreakerYard } = await import('../src/breakerYard.ts');
 const { chaseMarkerSites, cornerRange, corners } = await import('../src/interlagos.ts');
 const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions, sceneryExists } = await import('../src/scenery.ts');
@@ -48,10 +50,98 @@ const { LAST_TRAIN_ID, RAIL_Z, onRailBridge, passTerrainHeight } = await import(
 const { createWormAimRing } = await import('../src/wormFx.ts');
 const { trainMix } = await import('../src/trainAudio.ts');
 const { buildPassRail } = await import('../src/passRail.ts');
+const { RaceFx } = await import('../src/raceFx.ts');
 const world = await buildWorld(new Scene(), 'mesa');
+const mesaSprites = spriteRequests.slice();
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
 const fromTrack = (x, z) => Math.min(...track.map((p) => Math.hypot(x - p.x, z - p.z)));
+
+test('Mirage Mesa does not load tree or town sprites from other circuits', () => {
+  assert.ok(mesaSprites.some((url) => url.includes('/sprites/palm.png')));
+  assert.ok(!mesaSprites.some((url) => /\/sprites\/(sakura|pine-snow|building-[abc])\.png/.test(url)));
+});
+
+test('restart only clears and uploads the skid layer when there are marks', () => {
+  const skid = world.group.children.find((o) => o.material?.opacity === 0.55);
+  assert.ok(skid);
+  const texture = skid.material.map;
+  const initial = texture.version;
+  world.clearSkid();
+  world.update();
+  assert.equal(texture.version, initial);
+  world.addSkid(world.start.x, world.start.z, 0, 1);
+  world.update();
+  assert.equal(texture.version, initial + 1);
+  world.clearSkid();
+  world.update();
+  assert.equal(texture.version, initial + 2);
+  world.clearSkid();
+  world.update();
+  assert.equal(texture.version, initial + 2);
+});
+
+test('restart immediately resets displayed speed and drift state', async () => {
+  const car = await new Car().init(world);
+  car.speed = 18;
+  car.slip = 4;
+  car.drifting = true;
+  car.reset(world);
+  assert.equal(car.speed, 0);
+  assert.equal(car.slip, 0);
+  assert.equal(car.drifting, false);
+});
+
+test('switching worlds preserves shared assets and isolates world dimensions', async () => {
+  const scene = new Scene();
+  const mesa = await buildWorld(scene, 'mesa');
+  const roadSamples = mesa.track.filter((_, i) => i % 200 === 0).map(({ x, z }) => [x, z, mesa.roadAt(x, z)]);
+  const texture = mesa.group.children.find((o) => o.material?.opacity === 0.55).material.map;
+  let disposed = 0;
+  texture.addEventListener('dispose', () => { disposed++; });
+  const before = spriteRequests.length;
+  const coast = await buildWorld(scene, 'coast');
+  assert.ok(!spriteRequests.slice(before).some((url) => /\/sprites\/(shadow|tyres|palm)\.png/.test(url)));
+  for (const [x, z, onRoad] of roadSamples) assert.equal(mesa.roadAt(x, z), onRoad);
+  mesa.dispose();
+  assert.equal(disposed, 1);
+  assert.deepEqual(scene.children, [coast.group]);
+  coast.dispose();
+});
+
+test('race effects reuse their meshes and sample the new circuit surface', () => {
+  const scene = new Scene();
+  const old = { roadAt: () => { throw new Error('retired road'); }, groundAt: () => { throw new Error('retired ground'); } };
+  let samples = 0;
+  const next = { roadAt: () => true, groundAt: () => { samples++; return 4; } };
+  const fx = new RaceFx(scene, old, 'coast');
+  const meshes = scene.children.slice();
+  const car = new Car();
+  car.speed = 15;
+  car.drifting = true;
+  fx.setCircuit(next, 'alpine');
+  fx.trails.update(1 / 60, car);
+  car.x += 1;
+  fx.trails.update(1 / 60, car);
+  assert.ok(samples > 4);
+  assert.ok(Math.abs(fx.trails.mesh.geometry.attributes.position.getY(0) - 4.022) < 0.0001);
+  assert.deepEqual(scene.children, meshes);
+});
+
+test('track point index matches the full scan across cell and radius boundaries', () => {
+  const points = [...track, { x: -8, z: 8 }];
+  const within = indexTrackPoints(points);
+  for (let x = -100; x <= 100; x += 8.25) {
+    for (let z = -100; z <= 100; z += 7.75) {
+      for (const r of [0, 3.7, 8, 20]) {
+        assert.equal(within(x, z, r), points.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r));
+      }
+    }
+  }
+  const single = indexTrackPoints([{ x: -8, z: 8 }]);
+  assert.equal(single(0, 8, 8), false);
+  assert.equal(single(0, 8, 8.01), true);
+});
 
 test('compact titles keep every circuit card separate from the race controls', () => {
   for (const [w, h] of [[360, 640], [390, 844], [400, 300]]) {

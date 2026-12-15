@@ -126,7 +126,7 @@ export function paintPassGround(ctx: CanvasRenderingContext2D, size: number, ppu
 
 const STEEL = 0x687488, DARK = 0x242838, CREAM = 0xffde9f, AMBER = 0xffab60;
 const WOOD = 0x514052, MASONRY = 0x536075, MORTAR = 0x343e53, RED = 0xa74649;
-const BOX = new THREE.BoxGeometry();
+export const RAIL_BOX = new THREE.BoxGeometry();
 
 class Boxes {
   private layers = new Map<number, THREE.Matrix4[]>();
@@ -145,7 +145,7 @@ class Boxes {
 
   attach(root: THREE.Group) {
     for (const [color, matrices] of this.layers) {
-      const mesh = new THREE.InstancedMesh(BOX, new THREE.MeshBasicMaterial({ color, toneMapped: false }), matrices.length);
+      const mesh = new THREE.InstancedMesh(RAIL_BOX, new THREE.MeshBasicMaterial({ color, toneMapped: false }), matrices.length);
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
       root.add(mesh);
     }
@@ -406,7 +406,7 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   const face = new THREE.Mesh(new THREE.CircleGeometry(0.86, 12), new THREE.MeshBasicMaterial({ color: CREAM }));
   clock.add(face);
   for (const [angle, length] of [[0.4, 0.62], [-1.63, 0.38]]) {
-    const hand = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: DARK }));
+    const hand = new THREE.Mesh(RAIL_BOX, new THREE.MeshBasicMaterial({ color: DARK }));
     hand.scale.set(0.1, length, 0.06);
     hand.position.set(-Math.sin(angle) * length / 2, Math.cos(angle) * length / 2, 0.055);
     hand.rotation.z = angle;
@@ -445,14 +445,14 @@ export function buildLastTrainScenery(texture: THREE.Texture, groundSize: number
   const sp = rail.at(rail.crossing - 10);
   box(DARK, sp.x, sp.y + 1.7, sp.z + 2.4, 0.23, 3.4, 0.24);
   box(STEEL, sp.x, sp.y + 3.5, sp.z + 2.4, 0.69, 1.15, 0.69);
-  const signalLamp = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: 0x72d9ae, toneMapped: false }));
+  const signalLamp = new THREE.Mesh(RAIL_BOX, new THREE.MeshBasicMaterial({ color: 0x72d9ae, toneMapped: false }));
   signalLamp.position.set(sp.x, sp.y + 3.56, sp.z + 2.4);
   signalLamp.scale.set(0.77, 0.3, 0.77);
   bridgeSignal.add(signalLamp);
   const gate = new THREE.Group();
   gate.position.set(sp.x - 2.6, sp.y + 1.48, sp.z + 4.1);
   for (let i = 0; i < 7; i++) {
-    const stripe = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: i % 2 ? CREAM : RED }));
+    const stripe = new THREE.Mesh(RAIL_BOX, new THREE.MeshBasicMaterial({ color: i % 2 ? CREAM : RED }));
     stripe.position.x = i * 0.34;
     stripe.scale.set(0.34, 0.17, 0.14);
     gate.add(stripe);

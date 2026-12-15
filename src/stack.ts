@@ -12,12 +12,24 @@ export interface StackDef {
 }
 
 const loader = new THREE.TextureLoader();
+const sheets = new Map<string, Promise<THREE.Texture>>();
 
 // bump when sprites change so edge caches never serve a stale 404
 const ASSET_V = 'v12';
 
 /** Load a sheet, retrying transient tunnel/proxy drops with a fresh cache key. */
-export function loadSheet(url: string, attempt = 0): Promise<THREE.Texture> {
+export function loadSheet(url: string): Promise<THREE.Texture> {
+  const cached = sheets.get(url);
+  if (cached) return cached;
+  const pending = fetchSheet(url, 0).catch((error) => {
+    sheets.delete(url);
+    throw error;
+  });
+  sheets.set(url, pending);
+  return pending;
+}
+
+function fetchSheet(url: string, attempt: number): Promise<THREE.Texture> {
   const sep = url.includes('?') ? '&' : '?';
   const bust = `${sep}${ASSET_V}${attempt ? `r${attempt}` : ''}`;
   return new Promise((res, rej) => {
@@ -30,7 +42,7 @@ export function loadSheet(url: string, attempt = 0): Promise<THREE.Texture> {
       res(t);
     }, undefined, () => {
       if (attempt < 4) {
-        setTimeout(() => loadSheet(url, attempt + 1).then(res, rej), 120 * (attempt + 1));
+        setTimeout(() => fetchSheet(url, attempt + 1).then(res, rej), 120 * (attempt + 1));
       } else {
         rej(new Error(`sprite failed after retries: ${url}`));
       }

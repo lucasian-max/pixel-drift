@@ -4,6 +4,7 @@ import type { World } from './world';
 
 type Pose = Pick<Car, 'x' | 'z' | 'heading' | 'groundY' | 'trackIndex' | 'speed' | 'slip' | 'drifting' | 'onRoad' | 'onKerb' | 'vx' | 'vz'>;
 type Surface = Pick<World, 'roadAt' | 'groundAt'> & Partial<Pick<World, 'group' | 'kerbAt' | 'deckSurfaceAt'>>;
+const dustColor = (map: string) => map === 'alpine' ? 0xe1edf0 : map === 'mesa' ? 0xd9a878 : 0xbbae8d;
 
 /** Physics samples a smooth hill; decals must sit on its rendered triangles.
  * Flat maps retain groundAt so Sakura's upper/lower bridge choice is preserved. */
@@ -50,8 +51,10 @@ export class TyreTrails {
   private readonly strength = new Float32Array(this.capacity);
   private cursor = 0;
   private last: { x: number; z: number; heading: number; points: THREE.Vector3[] } | null = null;
+  private world: Surface;
 
-  constructor(private readonly world: Surface) {
+  constructor(world: Surface) {
+    this.world = world;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('fxAlpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
@@ -103,6 +106,10 @@ export class TyreTrails {
     this.last = { x: car.x, z: car.z, heading: car.heading, points };
   }
 
+  setSurface(world: Surface) {
+    this.world = world;
+  }
+
   clear() {
     this.last = null;
     this.life.fill(0);
@@ -129,11 +136,13 @@ export class RaceFx {
   private lastX = NaN;
   private lastZ = NaN;
   private readonly dust: THREE.Color;
+  private world: Surface;
 
-  constructor(scene: THREE.Scene, private readonly world: Surface, map: string) {
+  constructor(scene: THREE.Scene, world: Surface, map: string) {
+    this.world = world;
     this.trails = new TyreTrails(world);
     scene.add(this.trails.mesh);
-    this.dust = new THREE.Color(map === 'alpine' ? 0xe1edf0 : map === 'mesa' ? 0xd9a878 : 0xbbae8d);
+    this.dust = new THREE.Color(dustColor(map));
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 32;
     const ctx = canvas.getContext('2d')!;
@@ -161,6 +170,12 @@ export class RaceFx {
       this.smoke.setColorAt(i, this.dust);
     }
     scene.add(this.smoke);
+  }
+
+  setCircuit(world: Surface, map: string) {
+    this.world = world;
+    this.trails.setSurface(world);
+    this.dust.setHex(dustColor(map));
   }
 
   update(dt: number, car: Pose, camera: THREE.Camera, emit: boolean) {

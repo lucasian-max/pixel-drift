@@ -50,6 +50,9 @@ const RULE = 'rgba(20,22,26,0.18)';
 const SHADOW = 'rgba(8,10,12,0.8)';
 const HINT = 'rgba(242,238,225,0.58)';
 const ASPHALT = '#2b2b33';
+const SCREEN_WIPE_SECONDS = 0.46;
+const CIRCUIT_WIPE_SECONDS = 0.28;
+const WIPE_CLOSE = 0.62;
 /* the other half of the state coding the game already speaks: red is behind or
    against you, this teal — the coast accent's own hue — is ahead of your best */
 const AHEAD = '#3fc7a8';
@@ -231,7 +234,7 @@ export class PixelUI {
   private w = 576;
   private h = 360;
 
-  private mapPts: Float32Array;
+  private mapPts = new Float32Array();
   private mapCX = 0; private mapCZ = 0; private mapExt = 1;
   private tickX = 0; private tickZ = 0; private tickNX = 0; private tickNZ = 0;
 
@@ -283,6 +286,7 @@ export class PixelUI {
   private wasGarage = false;
   /** the checker wipe between the title and the race */
   private wipeAt = -1;
+  private wipeDuration = SCREEN_WIPE_SECONDS;
   /** a circuit switch: close the field, hold it shut, hand the page over under it */
   private wipeCb: (() => void) | null = null;
   /** booted behind the curtain (?cover): the first frame starts the reveal, not a fresh close */
@@ -331,7 +335,24 @@ export class PixelUI {
   constructor(canvas: HTMLCanvasElement, track: { x: number; z: number }[], start?: { x: number; z: number }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
+    this.setCircuit(track, start);
+    this.resize();
 
+    /* hover and press are the UI's own business: #ui is pointer-events:none, so
+       the probes ride the window, and they only ever read this.buttons — the
+       same rects the frame was drawn with, never a second guess at them */
+    addEventListener('pointermove', (e) => { this.hx = e.clientX; this.hy = e.clientY; });
+    addEventListener('pointerdown', (e) => {
+      this.hx = e.clientX; this.hy = e.clientY;
+      const id = this.hitIdAt(e.clientX, e.clientY);
+      if (!id) { this.menuOpen = false; return; }
+      this.pressId = id;
+      this.pressAt = -1;
+      if (id !== 'menu') this.menuOpen = false;
+    }, true);
+  }
+
+  setCircuit(track: { x: number; z: number }[], start?: { x: number; z: number }) {
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const p of track) {
       if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
@@ -360,20 +381,9 @@ export class PixelUI {
     this.tickZ = (a.z - this.mapCZ) / this.mapExt;
     this.tickNX = -dz; this.tickNZ = dx;
 
-    this.resize();
-
-    /* hover and press are the UI's own business: #ui is pointer-events:none, so
-       the probes ride the window, and they only ever read this.buttons — the
-       same rects the frame was drawn with, never a second guess at them */
-    addEventListener('pointermove', (e) => { this.hx = e.clientX; this.hy = e.clientY; });
-    addEventListener('pointerdown', (e) => {
-      this.hx = e.clientX; this.hy = e.clientY;
-      const id = this.hitIdAt(e.clientX, e.clientY);
-      if (!id) { this.menuOpen = false; return; }
-      this.pressId = id;
-      this.pressAt = -1;
-      if (id !== 'menu') this.menuOpen = false;
-    }, true);
+    this.titleAt = -1;
+    this.menuOpen = false;
+    this.pressId = null;
   }
 
   /** the corner menu is drawn and hit-tested here: main.ts only forwards the
@@ -524,7 +534,8 @@ export class PixelUI {
        closed, so the first thing the player sees of the new circuit is the
        chequers opening off it — never a half-built world */
     if (this.bootCover) {
-      this.wipeAt = time - 0.62 * 0.46;
+      this.wipeDuration = CIRCUIT_WIPE_SECONDS;
+      this.wipeAt = time - WIPE_CLOSE * this.wipeDuration;
       this.bootCover = false;
     }
 
@@ -535,6 +546,7 @@ export class PixelUI {
        screen reads as the pixel UI alone on cream, the car arriving late.
        A wipe the boot curtain already armed is never overridden */
     if ((state.started !== this.wasStarted || !!state.garage !== this.wasGarage) && this.wipeAt < 0) {
+      this.wipeDuration = SCREEN_WIPE_SECONDS;
       this.wipeAt = time;
       this.menuOpen = false;
       this.titleAt = -1;
@@ -887,6 +899,7 @@ export class PixelUI {
   /** close the chequer field over whatever is on screen and hand the page over
       once it is shut — a circuit switch navigates from under the curtain */
   cover(then: () => void) {
+    this.wipeDuration = CIRCUIT_WIPE_SECONDS;
     this.wipeAt = performance.now() / 1000;
     this.wipeCb = then;
   }
@@ -916,13 +929,13 @@ export class PixelUI {
       it reads as a curtain of chequers rather than a dissolve. */
   private drawWipe(time: number) {
     if (this.wipeAt < 0) return;
-    const u = (time - this.wipeAt) / 0.46;
+    const u = (time - this.wipeAt) / this.wipeDuration;
     /* a circuit switch: close and HOLD shut. The handover fires from under the
        full field; if the navigation somehow stalls, the wipe runs past u = 1
        and clears itself, so a stuck curtain can never brick the screen */
     if (this.wipeCb) {
       if (u < 0) return;
-      const out = u < 0.62 ? Math.round(Math.min(1, u / 0.62) * 7) / 7 : 1;
+      const out = u < WIPE_CLOSE ? Math.round(Math.min(1, u / WIPE_CLOSE) * 7) / 7 : 1;
       this.wipeField(out);
       if (out >= 1) { const cb = this.wipeCb; this.wipeCb = null; cb(); }
       if (u >= 1) this.wipeAt = -1;
@@ -930,7 +943,7 @@ export class PixelUI {
     }
     if (u < 0 || u >= 1) { this.wipeAt = -1; return; }
     const quant = (p: number) => Math.round(Math.min(1, Math.max(0, p)) * 7) / 7;
-    const out = u < 0.62 ? quant(u / 0.62) : 1 - quant((u - 0.62) / 0.38);
+    const out = u < WIPE_CLOSE ? quant(u / WIPE_CLOSE) : 1 - quant((u - WIPE_CLOSE) / (1 - WIPE_CLOSE));
     this.wipeField(out);
   }
 
