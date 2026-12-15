@@ -35,6 +35,7 @@ const MAP_ACCENTS: Record<string, string> = {
   mesa: '#d0803a',        // Mirage Mesa: baked dust between the terracotta kerbs and the sand sky
   interlagos: '#2f9e55',  // Interlagos: the flag green its kerbs and boards fly
   'last-train': '#d59158',
+  breaker: '#c59342',
 };
 const mapAccent = (id: string | undefined) => (id && MAP_ACCENTS[id]) || ACCENT;
 export { mapAccent };
@@ -137,7 +138,7 @@ export interface UiState {
   fullBoard?: {
     maps: { id: string; name: string; rows: { rank: number; username: string; ms: number }[] }[];
     page: number;            // which map is on show (index into maps)
-    scroll: number;          // rows scrolled past, clamped by the caller
+    scroll: number;          // rows scrolled past
     offline: boolean;
     loading?: boolean;      // the hierarchy is still on the wire
     me: string;             // uppercase own username, '' when signed out
@@ -325,7 +326,10 @@ export class PixelUI {
     }
   }
 
-  constructor(private canvas: HTMLCanvasElement, track: { x: number; z: number }[], start?: { x: number; z: number }) {
+  private canvas: HTMLCanvasElement;
+
+  constructor(canvas: HTMLCanvasElement, track: { x: number; z: number }[], start?: { x: number; z: number }) {
+    this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
 
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -1879,14 +1883,23 @@ export class PixelUI {
     this.text(this.fit(trackName, colW, portrait ? 16 : 8, 700), gx, trackY + (shortPortrait || shortLobby ? 0 : portrait ? 22 : 14), {
       size: portrait ? 16 : 8, weight: 700, color: CREAM,
     });
-    const cols = Math.min(3, maps.length);
-    const rows = Math.ceil(maps.length / cols);
+    const playH = portrait ? (shortPortrait ? 48 : 52) : 28;
+    const onlineH = portrait ? 44 : 18;
+    const portraitPlayGap = 36 + (state.room ? 88 : state.roomStatus ? 20 : 0);
+    const desktopPlayY = h - (state.room ? 56 : 78);
+    const gridLimit = portrait
+      ? h - 10 - playH - (state.room ? 0 : onlineH + 8) - portraitPlayGap
+      : state.room ? h - (shortLobby ? 114 : 131) : desktopPlayY - (state.roomStatus ? 32 : 22);
     const gap = portrait ? (shortPortrait ? 4 : 8) : shortLobby ? 4 : 5;
-    const cardW = Math.floor((colW - gap * (cols - 1)) / cols);
     const gridY = trackY + (shortPortrait ? 32 : portrait ? 46 : shortLobby ? 12 : 30);
-    const cardH = portrait ? (roomy ? 76 : state.room ? 48 : 56) : state.room
-      ? Math.max(24, Math.min(40, Math.floor((h - (shortLobby ? 114 : 131) - gridY - (rows - 1) * gap) / rows)))
-      : h < 340 ? 52 : 66;
+    let cols = Math.min(3, maps.length);
+    const maxCols = Math.min(maps.length, Math.floor((colW + gap) / (56 + gap)));
+    const heightFor = (rows: number) => Math.floor((gridLimit - gridY - (rows - 1) * gap) / rows);
+    while (cols < maxCols && heightFor(Math.ceil(maps.length / cols)) < 26) cols++;
+    const rows = Math.ceil(maps.length / cols);
+    const cardW = Math.floor((colW - gap * (cols - 1)) / cols);
+    const preferredH = portrait ? (roomy ? 76 : state.room ? 48 : 56) : state.room ? 40 : h < 340 ? 52 : 66;
+    const cardH = Math.max(24, Math.min(preferredH, heightFor(rows)));
     for (let i = 0; i < maps.length; i++) {
       const row = Math.floor(i / cols), col = i % cols;
       const inRow = Math.min(cols, maps.length - row * cols);
@@ -1899,11 +1912,12 @@ export class PixelUI {
       pxBorder(c, x, y, cardW, cardH, on ? CREAM : hot === `pick-map-${i}` ? mapAccent(maps[i].id) : MENU_EDGE);
       c.fillStyle = mapAccent(maps[i].id);
       c.fillRect(x + 2, y + cardH - 4, cardW - 4, on ? 3 : 1);
-      this.miniOutline(maps[i].id, x + 6, y + 5, cardW - 12, cardH - (portrait ? 28 : 19),
+      const labelSize = portrait && cardH >= 34 ? 12 : 8;
+      const labelInset = labelSize === 12 ? 21 : 14;
+      this.miniOutline(maps[i].id, x + 6, y + 5, cardW - 12, cardH - labelInset - (labelSize === 12 ? 7 : 5),
         mapAccent(maps[i].id), on ? 2 : 1);
-      const labelSize = portrait ? 12 : 8;
       this.text(this.fit((maps[i].id || maps[i].name).toUpperCase(), cardW - 8, labelSize, 700),
-        x + cardW / 2, y + cardH - (portrait ? 21 : 14), {
+        x + cardW / 2, y + cardH - labelInset, {
           size: labelSize, weight: 700, align: 'center',
         });
       if (on) {
@@ -1920,10 +1934,7 @@ export class PixelUI {
       shortLobby ? heroX : gx, shortLobby ? 74 : gridBottom + 10, {
       size: portrait ? 12 : 8, color: MENU_DIM,
     });
-    const playH = portrait ? (shortPortrait ? 48 : 52) : 28;
-    const onlineH = portrait ? 44 : 18;
-    const playY = portrait ? gridBottom + 36 + (state.room ? 88 : state.roomStatus ? 20 : 0)
-      : state.room ? h - 56 : h - 78;
+    const playY = portrait ? gridBottom + portraitPlayGap : desktopPlayY;
     if (state.room) {
       const ey = portrait ? playY - 86 : playY - 49;
       this.text(`ROOM ${state.room.slice(0, 4)}  ${state.racers ?? 1}/${state.roomCap ?? 8} RACERS`,
@@ -2424,6 +2435,42 @@ export class PixelUI {
     this.buttons.push(this.bSettings);
   }
 
+  private fullBoardLayout(maps: NonNullable<UiState['fullBoard']>['maps']) {
+    /* the box is the content's, not a fixed slab of void: the tallest page
+       decides the height (capped, past which the wheel scrolls), so eleven
+       names get an eleven-row board and three get a three-row one, and the
+       footer sits under the last row instead of a page away from it */
+    const rh = 13;
+    const ROW_CAP = 12;
+    const rowCount = Math.max(1, Math.min(ROW_CAP,
+      maps.reduce((n, m) => Math.max(n, m.rows.length), 0)));
+    const w = Math.min(this.w - 16, 620);
+    const tabH = 13, tabGap = 6, tabInset = 10;
+    const tabWidth = w - 2 * tabInset;
+    let tabX = 0, tabY = 20;
+    const tabs = maps.map((m) => {
+      const label = (m.id || m.name).toUpperCase();
+      const tw = Math.min(tabWidth, this.measure(label, 8, 700) + 14);
+      if (tabX && tabX + tw > tabWidth) {
+        tabX = 0;
+        tabY += tabH + tabGap;
+      }
+      const tab = { label, x: tabInset + tabX, y: tabY, w: tw };
+      tabX += tw + tabGap;
+      return tab;
+    });
+    const headH = tabY + tabH + 11, footH = 22;
+    const bodyH = Math.max(rowCount * rh, tabY > 20 ? 30 : 0);
+    const h = Math.min(this.h - 16, headH + bodyH + footH);
+    const x = Math.round((this.w - w) / 2), y = Math.round((this.h - h) / 2);
+    const visible = Math.max(1, Math.floor((h - headH - footH) / rh));
+    return { x, y, w, h, tabs, tabH, listTop: y + headH, rh, visible };
+  }
+
+  fullBoardScrollLimit(maps: NonNullable<UiState['fullBoard']>['maps'], page: number) {
+    return Math.max(0, (maps[page]?.rows.length ?? 0) - this.fullBoardLayout(maps).visible);
+  }
+
   /** The whole hierarchy, one circuit per page: the page is a full-width
       board so usernames never truncate, tabs (or A/D) flip between maps,
       and the wheel scrolls rows when a board outlives the window. */
@@ -2435,21 +2482,11 @@ export class PixelUI {
     c.fillRect(0, 0, this.w, this.h);
     const maps = fb.maps;
     const page = Math.max(0, Math.min(fb.page, maps.length - 1));
-    /* the whole modal follows the circuit on show: header bar, the open tab,
-       the leader's row — the same accent the corner panel wears */
-    const accent = mapAccent(maps[page]?.id);
-    /* the box is the content's, not a fixed slab of void: the tallest page
-       decides the height (capped, past which the wheel scrolls), so eleven
-       names get an eleven-row board and three get a three-row one, and the
-       footer sits under the last row instead of a page away from it */
-    const rh = 13;
-    const ROW_CAP = 12;
-    const rowCount = Math.max(1, Math.min(ROW_CAP,
-      maps.reduce((n, m) => Math.max(n, m.rows.length), 0)));
-    const headH = 44, footH = 22;
-    const w = Math.min(this.w - 16, 620);
-    const h = Math.min(this.h - 16, headH + rowCount * rh + footH);
-    const x = Math.round((this.w - w) / 2), y = Math.round((this.h - h) / 2);
+    const m = maps[page];
+    const accent = mapAccent(m.id);
+    const { x, y, w, h, tabs, tabH, listTop, rh, visible } = this.fullBoardLayout(maps);
+    const maxScroll = Math.max(0, m.rows.length - visible);
+    const scroll = Math.max(0, Math.min(fb.scroll, maxScroll));
     pxRect(c, x, y, w, h, SLAB);
     pxRect(c, x, y, w, 14, INK);
     pxBorder(c, x, y, w, h, 'rgba(242,238,225,0.75)');
@@ -2462,27 +2499,17 @@ export class PixelUI {
     }
 
     // the map tabs: one per circuit, the open page painted in accent
-    const tabY = y + 20;
-    const tabH = 13;
-    let tx = x + 10;
-    this.font(8, 700);
-    for (let i = 0; i < maps.length; i++) {
-      // the same short label the title picker uses: the map's id, uppercased
-      const label = (maps[i].id || maps[i].name).toUpperCase();
-      const tw = this.measure(label, 8, 700) + 14;
+    for (let i = 0; i < tabs.length; i++) {
+      const { label, x: tx, y: ty, w: tw } = tabs[i];
       const on = i === page;
-      pxRect(c, tx, tabY, tw, tabH, on ? accent : SLAB);
-      pxBorder(c, tx, tabY, tw, tabH, on ? CREAM : 'rgba(242,238,225,0.4)');
-      this.text(label, tx + tw / 2, tabY + 2.5, { size: 8, weight: 700, color: on ? CREAM : DIM, align: 'center' });
-      this.buttons.push({ id: `fb-map-${i}` as HitId, x: tx, y: tabY, w: tw, h: tabH, label });
-      tx += tw + 6;
+      pxRect(c, x + tx, y + ty, tw, tabH, on ? accent : SLAB);
+      pxBorder(c, x + tx, y + ty, tw, tabH, on ? CREAM : 'rgba(242,238,225,0.4)');
+      this.text(this.fit(label, tw - 14, 8, 700), x + tx + tw / 2, y + ty + 2.5,
+        { size: 8, weight: 700, color: on ? CREAM : DIM, align: 'center' });
+      this.buttons.push({ id: `fb-map-${i}` as HitId, x: x + tx, y: y + ty, w: tw, h: tabH, label });
     }
 
     // the page: one map's full board, full names, no truncation needed
-    const m = maps[page];
-    const listTop = y + headH;
-    const listH = h - headH - footH;
-    const visible = Math.max(1, Math.floor(listH / rh));
     const left = x + 12;
     const right = x + w - 16;
     if (m.rows.length === 0) {
@@ -2501,7 +2528,7 @@ export class PixelUI {
       }
     } else {
       for (let r = 0; r < visible; r++) {
-        const idx = r + fb.scroll;
+        const idx = r + scroll;
         if (idx >= m.rows.length) break;
         const t = m.rows[idx];
         const ry = listTop + r * rh;
@@ -2534,13 +2561,12 @@ export class PixelUI {
     }
 
     // the scrollbar: only when the page outlives the window
-    if (m.rows.length > visible) {
+    if (maxScroll > 0) {
       const trackY = listTop, trackH = visible * rh;
       c.fillStyle = LINE;
       c.fillRect(x + w - 8, trackY, 2, trackH);
       const thumbH = Math.max(10, Math.round((visible / m.rows.length) * trackH));
-      const maxScroll = m.rows.length - visible;
-      const thumbY = trackY + Math.round((Math.min(fb.scroll, maxScroll) / maxScroll) * (trackH - thumbH));
+      const thumbY = trackY + Math.round((scroll / maxScroll) * (trackH - thumbH));
       c.fillStyle = 'rgba(242,238,225,0.7)';
       c.fillRect(x + w - 8, thumbY, 2, thumbH);
     }

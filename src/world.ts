@@ -12,6 +12,7 @@ import { buildLastTrainScenery, LAST_TRAIN_ID, lastTrainMap, paintPassGround, pa
 import type { RailSound } from './passRail';
 import { createSakuraCanopy, dressSakuraCircuit } from './sakura-scenery';
 import { dressMesa } from './mesaScenery';
+import { buildBreakerYard, paintBreakerRoad, paintBreakerYard } from './breakerYard';
 import { animateWater, SHORE_ROTATION, SWASH_WIDTH, waterRadii } from './water';
 
 /* All five are set from the active map in buildWorld. A map may widen its
@@ -38,6 +39,8 @@ export interface World {
   half: number;
   update(racer?: P2, lapSeconds?: number): void;
   colliders: Collider[];
+  obstacleContact?: (x: number, z: number, heading: number, model: THREE.Object3D, steer: number) =>
+    { nx: number; nz: number; depth: number } | undefined;
   roadAt(x: number, z: number): boolean;
   kerbAt(x: number, z: number): boolean;
   start: { x: number; z: number; heading: number };
@@ -568,6 +571,26 @@ export const MAPS: MapDef[] = [
     },
   },
   lastTrainMap,
+  {
+    id: 'breaker', name: 'Breaker Yard', roadHalf: 4.3,
+    world: 196, groundPad: 18, startNear: [-61, 32], sky: '#c2a28a',
+    ctrl: [
+      [-61, 36], [-61, 18], [-63, 0], [-64, -17], [-58, -35], [-45, -46],
+      [-32, -47], [-21, -41], [-11, -41], [0, -49], [12, -51], [23, -44],
+      [33, -39], [44, -38], [59, -33], [72, -22], [81, -7], [83, 9],
+      [79, 25], [70, 39], [57, 49], [41, 54], [24, 55], [8, 53],
+      [-10, 51], [-28, 54], [-45, 54], [-55, 48],
+    ],
+    palette: {
+      grass: '#636763', tones: ['#6a706c', '#545a59', '#757773', '#5d605e', '#83847b'],
+      bladeA: '#8a8a7d', bladeB: '#4d5554',
+      sand: '#9b8c78', water: '#355a60', waterLt: 'rgba(142,177,167,0.45)',
+      shoulder: '#8d8c83', asphalt: '#383e43', grainA: '#555e61', grainB: '#272e33',
+      line: '#d9c3a0', kerbA: '#d98457', kerbB: '#43859b',
+    },
+    dressing: { groves: [] },
+    props: { trees: 0, rocks: 0, buildings: 0, lampStride: 1000, rockScale: 1 },
+  },
 ];
 
 // Fill long polygon edges with points so roadAt/minimap see the whole straight.
@@ -753,6 +776,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean,
   g.fillRect(0, 0, PX, PX);
   paintTerrain(g, PX, PPU, map.id);
   if (map.id === LAST_TRAIN_ID) paintPassGround(g, PX, PPU);
+  if (map.id === 'breaker') paintBreakerYard(g, HALF_G, PPU);
 
   const tones = map.palette.tones;
   for (let i = 0; i < 42000; i++) {
@@ -1552,6 +1576,7 @@ function paintGround(track: P2[], map: MapDef, elevated: (i: number) => boolean,
 
   markRoad(track, (run, closed) =>
     dotted(g, run, 'rgba(246,246,240,0.62)', 0.16 * PPU, 1.9 * PPU, 2.4 * PPU, closed));
+  if (map.id === 'breaker') paintBreakerRoad(g, HALF_G, PPU, track, ROAD_HALF);
 
   const si = startIndex(track, map);
   const s = track[si], s2 = track[(si + 3) % track.length];
@@ -1997,6 +2022,8 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
   };
 
   const colliders: Collider[] = [];
+  const breaker = map.id === 'breaker' ? buildBreakerYard(track, ROAD_HALF, colliders) : undefined;
+  if (breaker) group.add(breaker.group);
   const shadows: Placement[] = [];
   const rnd = mulberry(90210);
   const taken: { x: number; z: number; r: number }[] = [];
@@ -3486,6 +3513,11 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       c2.fillStyle = '#ffd79b';
       c2.font = 'bold 19px monospace';
       c2.fillText('LAST TRAIN PASS', 128, 34);
+    } else if (map.id === 'breaker') {
+      c2.fillStyle = '#313b42'; c2.fillRect(0, 10, 256, 38);
+      c2.fillStyle = '#edbb60';
+      c2.font = 'bold 21px monospace';
+      c2.fillText('BREAKER YARD', 128, 35);
     } else {
       c2.font = 'bold 16px monospace';
       c2.fillText('PIXEL DRIFT', 128, 34);
@@ -4093,8 +4125,9 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
     liftChairs.update(performance.now() / 1000);
   }
 
-  return {
+  const world: World = {
     group, colliders, roadAt, kerbAt, start, addSkid, clearSkid,
+    obstacleContact: breaker?.bowContact,
     roadHalf: ROAD_HALF,
     half: HALF,
     sky: map.sky ?? '#4e7a45',
@@ -4143,4 +4176,12 @@ export async function buildWorld(scene: THREE.Scene, mapId?: string): Promise<Wo
       updateMesa?.();
     },
   };
+  if (breaker) {
+    const update = world.update;
+    world.update = (racer) => {
+      update(racer);
+      breaker.update(performance.now() / 1000);
+    };
+  }
+  return world;
 }

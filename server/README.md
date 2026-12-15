@@ -87,7 +87,7 @@ whenever a circuit layout changes, or the server will validate against the
 old line. Serialize each sample as `[+x.toFixed(2), +z.toFixed(2)]` so the
 game and validator hash identical coordinates. Current lengths: Coast
 429.5 m, Frostbite 424.1 m, Sakura 464.9 m, Mesa 401.5 m, Interlagos
-986.8 m, Last Train Pass 767.2 m.
+986.8 m, Last Train Pass 767.2 m, Breaker Yard 432.6 m.
 
 Leaderboard entries, personal bests and ghosts are scoped to a layout ID
 derived from the road width, start pose and sampled centreline (which also

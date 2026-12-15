@@ -32,6 +32,7 @@ import { installDevKit } from './devkit';
 import { assetPath } from './assets';
 import { createGamePixBridge, inviteRoomCode, type GamePixSdk } from './gamepix';
 import { chaseZoomOut } from './chaseCamera';
+import { breakerDockCamera, breakerDockOffset } from './breakerYard';
 import { startTelemetry, trackEvent } from './telemetry';
 
 const gamePixBuild = import.meta.env.MODE === 'gamepix';
@@ -733,6 +734,14 @@ async function boot() {
   let fullBoardLoading = false;
   let fullScroll = 0;
   let fullPage = mapIndex;
+  const fullBoardMaps = () => MAPS.map((m) => ({
+    id: m.id,
+    name: m.name,
+    rows: fullBoardData?.[m.id] ?? [],
+  }));
+  const scrollFullBoard = (delta: number) => {
+    fullScroll = Math.max(0, Math.min(fullScroll + delta, ui.fullBoardScrollLimit(fullBoardMaps(), fullPage)));
+  };
   const loadFullBoard = () => {
     fullBoardData = null;
     fullBoardLoading = true;
@@ -780,6 +789,7 @@ async function boot() {
      stored best below them predates the gate and is ignored on load */
   const LAP_FLOOR: Record<string, number> = {
     coast: 5070, alpine: 5000, sakura: 5490, mesa: 4740, interlagos: 11650, [LAST_TRAIN_ID]: 9050,
+    breaker: 5110,
   };
   const localBest = (map: string) => {
     try {
@@ -1075,6 +1085,7 @@ async function boot() {
       if (hit === 'menu') backToTitle();
       return;
     }
+    if (fullBoardOpen && e.pointerType === 'touch' && (hit === 'fullboard-close' || hit.startsWith('fb-map-'))) return;
     if (hit === 'copy-invite' && e.pointerType !== 'mouse') {
       if (e.isPrimary) invitePointer = e.pointerId;
       return;
@@ -1181,6 +1192,7 @@ async function boot() {
   // drag to orbit (or click to place while the wrap is open)
   let dragging = false, lastX = 0;
   gameCanvas.addEventListener('pointerdown', (e) => {
+    if (fullBoardOpen) return;
     if (car.aiming) {
       if (ui.hit(e.clientX, e.clientY) === 'menu') { car.cancelAim(); backToTitle(); return; }
       aimAt(e.clientX, e.clientY);
@@ -1199,6 +1211,43 @@ async function boot() {
     camYaw -= (e.clientX - lastX) * 0.008;
     lastX = e.clientX;
   });
+  const boardTapSlop = 8;
+  let boardTouch: { id: number; x: number; startY: number; y: number; moved: boolean } | undefined;
+  gameCanvas.addEventListener('touchstart', (e) => {
+    if (!fullBoardOpen || loginForm.isOpen() || onlineDialog.open || e.touches.length !== 1) {
+      boardTouch = undefined;
+      return;
+    }
+    const touch = e.touches[0];
+    boardTouch = { id: touch.identifier, x: touch.clientX, startY: touch.clientY, y: touch.clientY, moved: false };
+  }, { passive: true });
+  gameCanvas.addEventListener('touchmove', (e) => {
+    if (!fullBoardOpen || !boardTouch || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    if (touch.identifier !== boardTouch.id) return;
+    if (!boardTouch.moved && Math.hypot(touch.clientX - boardTouch.x, touch.clientY - boardTouch.startY) < boardTapSlop) return;
+    boardTouch.moved = true;
+    e.preventDefault();
+    const step = 16;
+    const rows = Math.trunc((boardTouch.y - touch.clientY) / step);
+    if (rows) {
+      scrollFullBoard(rows);
+      boardTouch.y -= rows * step;
+    }
+  }, { passive: false });
+  gameCanvas.addEventListener('touchend', (e) => {
+    const start = boardTouch;
+    boardTouch = undefined;
+    if (!start || start.moved || !fullBoardOpen || loginForm.isOpen() || onlineDialog.open) return;
+    const touch = e.changedTouches[0];
+    if (!touch || touch.identifier !== start.id ||
+        Math.hypot(touch.clientX - start.x, touch.clientY - start.startY) >= boardTapSlop) return;
+    const hit = ui.hit(start.x, start.startY);
+    if ((hit === 'fullboard-close' || hit?.startsWith('fb-map-')) && hit === ui.hit(touch.clientX, touch.clientY)) {
+      ui.onAction?.(hit);
+    }
+  });
+  gameCanvas.addEventListener('touchcancel', () => { boardTouch = undefined; });
   const track = world.track;
   let nearest = 0, progress = 0, lapTime = 0, started = false;
   let prevU = 0;
@@ -1495,9 +1544,7 @@ async function boot() {
     camYaw += input.look * dt * 1.8;
     if (input.zoom !== 0) {
       if (fullBoardOpen) {
-        // the wheel belongs to the full board: scroll the page's rows only
-        const rows = fullBoardData?.[MAPS[fullPage]?.id]?.length ?? 0;
-        fullScroll = Math.max(0, Math.min(fullScroll + Math.round(input.zoom / 0.0015) * 2, Math.max(0, rows - 22)));
+        scrollFullBoard(Math.round(input.zoom / 0.0015) * 2);
       } else {
         viewTween = null;   // the wheel wins over the garage transition
         viewHeight = THREE.MathUtils.clamp(viewHeight * (1 + input.zoom), 13, 40);
@@ -1694,17 +1741,21 @@ async function boot() {
     }
 
     const chaseZoom = raceChase ? chaseZoomOut(track, idx, car.onRoad ? car.speed : 0) : 0;
-    const wantZoom = 1 + Math.min(0.14, Math.abs(car.speed) * 0.0048) + chaseZoom;
+    const baseZoom = 1 + Math.min(0.14, Math.abs(car.speed) * 0.0048) + chaseZoom;
+    const dockFrame = raceChase && mapId === 'breaker'
+      ? breakerDockCamera(idx, car, camYaw, baseZoom, uiCanvas.width / Math.max(1, uiCanvas.height)) : undefined;
+    const wantZoom = baseZoom + (dockFrame?.zoom ?? 0);
     speedZoom += (wantZoom - speedZoom) * (1 - Math.exp(-dt * 2.5));
     layout();
+    const dockOffset = breakerDockOffset(dockFrame?.offset ?? 0, camera.right);
 
     const cameraGround = railPass && !garage
       ? renderedGroundAt(world, car, car.x + car.vx * 0.3, car.z + car.vz * 0.3)
       : car.groundY;
     desired.set(
-      overview ? 0 : car.x + car.vx * 0.3,
+      overview ? 0 : car.x + car.vx * 0.3 + Math.cos(camYaw) * dockOffset,
       overview ? 0 : cameraGround * (railPass ? 1 : 0.7),
-      overview ? 0 : car.z + car.vz * 0.3,
+      overview ? 0 : car.z + car.vz * 0.3 - Math.sin(camYaw) * dockOffset,
     );
     focus.lerp(desired, 1 - Math.exp(-dt * 7));
     const cx = Math.sin(camYaw) * Math.cos(PITCH) * CAM_DIST;
@@ -1817,11 +1868,7 @@ async function boot() {
       })(),
       board: boardOn,
       fullBoard: fullBoardOpen ? {
-        maps: MAPS.map((m) => ({
-          id: m.id,
-          name: m.name,
-          rows: fullBoardData?.[m.id] ?? [],
-        })),
+        maps: fullBoardMaps(),
         scroll: fullScroll,
         page: fullPage,
         offline: account.offline,

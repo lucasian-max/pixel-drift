@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { Box3, FrontSide, Frustum, LinearFilter, LinearMipmapLinearFilter, Matrix4, OrthographicCamera, Raycaster, Scene, Vector3 } from 'three';
+import { Box3, FrontSide, Frustum, LinearFilter, LinearMipmapLinearFilter, Matrix4, OrthographicCamera, Ray, Raycaster, Scene, Vector3 } from 'three';
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -15,6 +15,7 @@ const noop = () => {};
 let paintOrder;
 let path;
 const paint = new Proxy({
+  fillText(text) { paintOrder?.push({ text }); },
   createRadialGradient: () => ({ addColorStop: noop }),
   createLinearGradient: () => ({ addColorStop: noop }),
   measureText: () => ({ width: 0 }),
@@ -38,7 +39,9 @@ globalThis.document = {
 globalThis.requestAnimationFrame = queueMicrotask;
 
 const { buildWorld, MAPS, trackLayouts } = await import('../src/world.ts');
+const { PixelUI } = await import('../src/pixelui.ts');
 const { Car, CAR_COLLISION_RADIUS } = await import('../src/car.ts');
+const { breakerDockCamera, breakerDockOffset, buildBreakerYard } = await import('../src/breakerYard.ts');
 const { chaseMarkerSites, cornerRange, corners } = await import('../src/interlagos.ts');
 const { createSceneryLife, drawDressing, drawScenery, dressingSize, sceneryDimensions, sceneryExists } = await import('../src/scenery.ts');
 const { LAST_TRAIN_ID, RAIL_Z, onRailBridge, passTerrainHeight } = await import('../src/lastTrain.ts');
@@ -49,6 +52,80 @@ const world = await buildWorld(new Scene(), 'mesa');
 const map = MAPS.find(({ id }) => id === 'mesa');
 const { track } = world;
 const fromTrack = (x, z) => Math.min(...track.map((p) => Math.hypot(x - p.x, z - p.z)));
+
+test('compact titles keep every circuit card separate from the race controls', () => {
+  for (const [w, h] of [[360, 640], [390, 844], [400, 300]]) {
+    for (const room of [undefined, 'TEST']) {
+      const ui = Object.assign(Object.create(PixelUI.prototype), {
+        w, h, ctx: paint, buttons: [], menuCar: { draw: noop }, outlines: new Map(), pressAt: -1,
+        bMenu: { id: 'menu', label: 'M MENU' },
+        canvas: { getBoundingClientRect: () => ({ width: w, height: h, left: 0, top: 0 }) },
+      });
+      ui.drawTitle(1, { maps: MAPS, car: { variant: 0 }, room, connected: true });
+      const cards = ui.buttons.filter(b => b.id.startsWith('pick-map-'));
+      assert.equal(cards.length, MAPS.length);
+      for (const id of room ? ['copy-invite', 'leave-room', 'solo'] : ['solo', 'online']) {
+        const action = ui.buttons.find(b => b.id === id);
+        assert.ok(action, id);
+        assert.ok(action.y + action.h + 3 <= h - 6, `${w}x${h}: ${id} crosses the bottom checker strip`);
+        assert.ok(cards.every(b => b.y + b.h < action.y), `${w}x${h}: cards overlap ${id}`);
+        assert.equal(ui.hit(action.x + action.w / 2, action.y + action.h / 2), id);
+      }
+    }
+  }
+});
+
+test('leaderboard rows and hit targets follow wrapped circuit tabs', () => {
+  const maps = MAPS.map(({ id, name }) => ({ id, name, rows: [{ rank: 1, username: 'LEADER', ms: 48000 }] }));
+  for (const [w, h] of [[360, 640], [390, 844], [400, 300], [640, 360]]) {
+    let rowY;
+    const ctx = Object.create(paint);
+    ctx.measureText = text => ({ width: text.length * 6 });
+    ctx.fillText = (text, x, y) => { if (text === 'LEADER') rowY = y; };
+    const ui = Object.assign(Object.create(PixelUI.prototype), {
+      w, h, ctx, buttons: [],
+      canvas: { getBoundingClientRect: () => ({ width: w, height: h, left: 0, top: 0 }) },
+    });
+    ui.drawFullBoard({ fullBoard: { maps, page: maps.length - 1, scroll: 0, me: '' } });
+    const tabs = ui.buttons.filter(b => b.id.startsWith('fb-map-'));
+    const left = Math.round((w - Math.min(w - 16, 620)) / 2);
+    assert.equal(tabs.length, maps.length);
+    for (const tab of tabs) {
+      assert.ok(tab.x >= left + 10 && tab.x + tab.w <= w - left - 10, `${w}x${h}: ${tab.label} leaves modal`);
+      assert.ok(tab.y + tab.h < rowY, `${tab.label} overlaps the leaderboard`);
+      assert.equal(ui.hit(tab.x + tab.w / 2, tab.y + tab.h / 2), tab.id);
+    }
+    if (w === 640) assert.ok(tabs.every(b => b.y === tabs[0].y), 'wide modal keeps a single row');
+    else {
+      let emptyHintY, footerY;
+      ctx.fillText = (text, x, y) => {
+        if (text === 'BE THE FIRST') emptyHintY = y;
+        if (text === 'CLOSE') footerY = y;
+      };
+      ui.drawFullBoard({ fullBoard: { maps: maps.map(m => ({ ...m, rows: [] })), page: 0, scroll: 0, me: '' } });
+      assert.ok(emptyHintY + 8 <= footerY - 4, 'empty board copy clears the footer');
+    }
+  }
+});
+
+test('short leaderboards scroll to the last rank and clamp after resizing', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({ rank: i + 1, username: `DRIVER ${i + 1}`, ms: 48000 }));
+  const maps = MAPS.map(({ id, name }, i) => ({ id, name, rows: i === 0 ? rows : [] }));
+  const labels = [];
+  const ctx = Object.create(paint);
+  ctx.measureText = text => ({ width: text.length * 6 });
+  ctx.fillText = text => { if (text.startsWith('DRIVER ')) labels.push(text); };
+  const ui = Object.assign(Object.create(PixelUI.prototype), { w: 400, h: 240, ctx, buttons: [] });
+  const limit = ui.fullBoardScrollLimit(maps, 0);
+  assert.equal(limit, 2);
+  ui.drawFullBoard({ fullBoard: { maps, page: 0, scroll: limit, me: '' } });
+  assert.deepEqual(labels, rows.slice(2).map(row => row.username));
+  labels.length = 0;
+  ui.h = 300;
+  assert.equal(ui.fullBoardScrollLimit(maps, 0), 0);
+  ui.drawFullBoard({ fullBoard: { maps, page: 0, scroll: limit, me: '' } });
+  assert.deepEqual(labels, rows.map(row => row.username));
+});
 
 test('Mirage Mesa landmarks frame the road without spilling into its runoff', () => {
   assert.equal(world.roadHalf, 3.7);
@@ -265,6 +342,285 @@ test('Interlagos paints gravel aprons and outer kerbs beneath the full road', as
   assert.ok(operations.some(({ color }) => color === '#b9ae8e'));
   assert.ok(operations.some((op) => op.color === '#c8463c' && runoff(op)));
   assert.ok(operations.findLastIndex(runoff) < shoulder);
+});
+
+test('Breaker Yard paints its work zones over the asphalt and animates the dock equipment', async () => {
+  const operations = [];
+  paintOrder = operations;
+  let race;
+  try {
+    race = await buildWorld(new Scene(), 'breaker');
+  } finally {
+    paintOrder = undefined;
+  }
+  const { palette } = MAPS.find(({ id }) => id === 'breaker');
+  const asphalt = operations.findIndex(({ color }) => color === palette.asphalt);
+  assert.ok(asphalt >= 0);
+  for (const text of ['RAIL', 'STACKS', 'DRY DOCK', 'HOT', 'REEFERS', 'GATE C']) {
+    assert.ok(operations.findIndex((op) => op.text === text) > asphalt, text);
+  }
+  const dock = buildBreakerYard(race.track, race.roadHalf, []);
+  const load = dock.group.getObjectByName('breaker-swing-load');
+  const hook = dock.group.getObjectByName('breaker-hull-hook');
+  const carrier = dock.group.getObjectByName('breaker-service-carrier');
+  const sparks = dock.group.getObjectByName('breaker-welding-sparks').geometry.attributes.position;
+  const firstSpark = sparks.getX(0);
+  const firstLoadX = load.position.x, firstCarrierZ = carrier.position.z;
+  const yard = race.group.getObjectByName('breaker-yard');
+  race.group.updateMatrixWorld(true);
+  for (const dx of [-6, 6]) for (const dz of [-2.2, 2.2]) {
+    const x = firstLoadX + dx, z = load.position.z + dz;
+    const ray = new Raycaster(new Vector3(x, 0.4, z + 1.4), new Vector3(0, 0, -1), 0, 1.5);
+    assert.ok(ray.intersectObject(yard, true).length > 0, `visible crane foot at ${x}, ${z}`);
+    assert.ok(race.colliders.some((c) => Math.hypot(x - c.x, z - c.z) < c.r),
+      `crane foot is solid at ${x}, ${z}`);
+  }
+  dock.update(0.37);
+  assert.notEqual(load.position.x, firstLoadX);
+  assert.notEqual(hook.rotation.z, 0);
+  assert.notEqual(carrier.position.z, firstCarrierZ);
+  assert.equal(race.roadAt(carrier.position.x, carrier.position.z), false);
+  assert.notEqual(sparks.getX(0), firstSpark);
+});
+
+test('Breaker Yard lets cars pass beside the tapered bow but collide with the ship', async () => {
+  const race = await buildWorld(new Scene(), 'breaker');
+  const car = new Car();
+  await car.init(race);
+  const driveTowardBow = (x, z) => {
+    assert.equal(race.roadAt(x, z), false);
+    let impacts = 0;
+    car.x = x;
+    car.z = z;
+    car.heading = Math.PI;
+    car.vx = 0;
+    car.vz = 8;
+    car.onImpact = () => impacts++;
+    car.update(1 / 120, { steer: 0, throttle: 0, handbrake: false }, race);
+    return impacts;
+  };
+  assert.equal(driveTowardBow(57, -28), 0, 'clear runoff ahead of the tip');
+  assert.equal(driveTowardBow(61.1, -24), 0, 'clear runoff beside the taper');
+  assert.equal(driveTowardBow(57, -26), 1, 'contact with the bow tip');
+});
+
+test('Breaker Yard stops every car nose before it clips the bow support', async () => {
+  const race = await buildWorld(new Scene(), 'breaker');
+  const foot = new Box3(new Vector3(56.1, 0.035, -25.375), new Vector3(57.9, 0.365, -24.625));
+  const nose = new Vector3(), boundary = new Vector3(), ray = new Ray();
+  const frontEdges = [[0.65, 0.16, 2.34], [0.92, 0.12, 2.285], [0.91, 0.105, 2.21]];
+  for (const [variant, [halfWidth, height, reach]] of frontEdges.entries()) for (const angle of [0, -15, 15, -30, 30, -45, 45, -60, 60]) {
+    const yaw = angle * Math.PI / 180;
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    const back = new Vector3(-dx, 0, -dz);
+    const car = new Car();
+    car.variant = variant;
+    await car.init(race);
+    car.place(57 - dx * 5, -25 - dz * 5, Math.atan2(-dx, -dz));
+    car.vx = dx * 8;
+    car.vz = dz * 8;
+    let impacts = 0, penetration = 0;
+    car.onImpact = () => impacts++;
+    for (let tick = 0; tick < 100 && !impacts; tick++) {
+      car.update(1 / 120, { steer: 0, throttle: 0, handbrake: false }, race);
+      car.group.updateMatrixWorld(true);
+      for (let u = -20; u <= 20; u++) {
+        nose.set(u * halfWidth / 20, height, -reach).applyMatrix4(car.group.matrixWorld);
+        if (foot.containsPoint(nose) && ray.set(nose, back).intersectBox(foot, boundary)) {
+          penetration = Math.max(penetration, nose.distanceTo(boundary));
+        }
+      }
+    }
+    assert.equal(impacts, 1, `missing bow contact: variant ${variant} at ${angle}°`);
+    assert.ok(penetration < 0.005, `variant ${variant} nose enters bow support by ${penetration.toFixed(3)} m at ${angle}°`);
+  }
+});
+
+test('Breaker Yard stops the spare wheel at the bow post, but not at the lower foot', async () => {
+  const race = await buildWorld(new Scene(), 'breaker');
+  const post = new Box3(new Vector3(56.45, 0.18, -25.34), new Vector3(57.55, 1.46, -24.66));
+  const point = new Vector3();
+  for (const x of [57, 57.9, 58.35]) {
+    const car = new Car();
+    car.variant = 2;
+    await car.init(race);
+    car.place(x, -30, 0);
+    car.vz = 8;
+    const spare = car.model.children.find(part => part.position.y === 0.90 && part.position.z === -2.32);
+    assert.ok(spare, 'missing Dune Runner spare wheel');
+    let impacts = 0, penetration = 0;
+    car.onImpact = () => impacts++;
+    for (let tick = 0; tick < 100 && !impacts; tick++) {
+      car.update(1 / 120, { steer: 0, throttle: 0, handbrake: false }, race);
+      car.group.updateMatrixWorld(true);
+      spare.traverse(part => {
+        if (!part.isMesh || part.userData.isOutline) return;
+        const vertices = part.geometry.getAttribute('position');
+        for (let i = 0; i < vertices.count; i++) {
+          point.fromBufferAttribute(vertices, i).applyMatrix4(part.matrixWorld);
+          if (post.containsPoint(point)) penetration = Math.max(penetration, point.z - post.min.z);
+        }
+      });
+    }
+    assert.equal(impacts, 1);
+    assert.ok(penetration < 0.005, `spare wheel enters post by ${penetration.toFixed(3)} m at x=${x}`);
+    if (x !== 57) {
+      const bumperGap = -25.375 - (car.z + 2.32);
+      assert.ok(bumperGap < 0.1, `bow impact with a ${bumperGap.toFixed(3)} m rear bumper gap`);
+    }
+  }
+});
+
+test('Breaker Yard keeps the steering wheels out of the bow support when turning in the runoff', async () => {
+  const race = await buildWorld(new Scene(), 'breaker');
+  const foot = new Box3(new Vector3(56.1, 0.035, -25.375), new Vector3(57.9, 0.365, -24.625));
+  const car = new Car();
+  car.variant = 2;
+  await car.init(race);
+  const yaw = 108 * Math.PI / 180;
+  const dx = Math.sin(yaw), dz = Math.cos(yaw), speed = 4;
+  car.place(57 - dx * 4, -26.6 - dz * 4, Math.atan2(-dx, -dz));
+  car.vx = dx * speed;
+  car.vz = dz * speed;
+  const meshes = [];
+  for (const mount of car.model.userData.frontMounts) mount.traverse(part => {
+    if (part.isMesh && !part.userData.isOutline) meshes.push(part);
+  });
+  const point = new Vector3();
+  let penetration = 0;
+  for (let tick = 0; tick < 115; tick++) {
+    const steer = Math.abs(car.x - 57) < 3.35 ? -1 : 0;
+    const throttle = Math.max(-1, Math.min(1, (speed - Math.hypot(car.vx, car.vz)) * 0.35));
+    car.update(1 / 90, { steer, throttle, handbrake: false }, race);
+    car.group.updateMatrixWorld(true);
+    for (const mesh of meshes) {
+      const vertices = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < vertices.count; i++) {
+        point.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrixWorld);
+        if (foot.containsPoint(point)) penetration = Math.max(penetration,
+          Math.min(point.x - foot.min.x, foot.max.x - point.x, point.z - foot.min.z, foot.max.z - point.z));
+      }
+    }
+  }
+  assert.ok(penetration < 0.05, `wheel enters bow support by ${penetration.toFixed(3)} m while steering`);
+});
+
+test('Breaker Yard allows every car to cut across the bow runoff', async () => {
+  const race = await buildWorld(new Scene(), 'breaker');
+  for (const variant of [0, 1, 2]) for (const angle of [-100, -90, 90, 100]) {
+    const yaw = angle * Math.PI / 180;
+    const dx = Math.sin(yaw), dz = Math.cos(yaw), side = Math.sign(dx);
+    const car = new Car();
+    car.variant = variant;
+    await car.init(race);
+    car.place(57 - dx * 5, -27.1 - dz * 5, Math.atan2(-dx, -dz));
+    car.vx = dx * 8;
+    car.vz = dz * 8;
+    let impacts = 0;
+    car.onImpact = () => impacts++;
+    for (let tick = 0; tick < 195 && (car.x - 57) * side < 4 && !impacts; tick++) {
+      const throttle = Math.max(-1, Math.min(1, (8 - Math.hypot(car.vx, car.vz)) * 0.35));
+      car.update(1 / 120, { steer: 0, throttle, handbrake: false }, race);
+    }
+    assert.equal(impacts, 0, `phantom bow impact: variant ${variant} at ${angle}°`);
+    assert.ok((car.x - 57) * side >= 4, `car did not clear the bow: variant ${variant} at ${angle}°`);
+  }
+});
+
+test('Breaker Yard leaves the approaching corner visible during a sustained shipyard drift', async () => {
+  const race = await buildWorld(new Scene(), 'breaker');
+  const yard = race.group.getObjectByName('breaker-yard');
+  const track = race.track.slice(0, -1), n = track.length;
+  race.group.updateMatrixWorld(true);
+  for (let i = 0; i < n; i += 5) {
+    const p = track[i], next = track[(i + 2) % n], ahead = track[(i + 24) % n];
+    const yaw = Math.atan2(p.x - next.x, p.z - next.z);
+    const pitch = 50 * Math.PI / 180;
+    const towardCamera = new Vector3(
+      Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch),
+    );
+    assert.equal(new Raycaster(new Vector3(ahead.x, 0.15, ahead.z), towardCamera, 0, 50)
+      .intersectObject(yard, true).length, 0, `yard blocks the look-ahead at sample ${i}`);
+  }
+
+  const car = new Car();
+  car.variant = 1;
+  await car.init(race);
+  const nearest = () => {
+    let at = 0, best = Infinity;
+    for (let i = 0; i < n; i++) {
+      const d2 = (track[i].x - car.x) ** 2 + (track[i].z - car.z) ** 2;
+      if (d2 < best) { best = d2; at = i; }
+    }
+    return at;
+  };
+  let i = nearest(), progress = 0, impacts = 0, drift = 0, longest = 0;
+  car.onImpact = () => impacts++;
+  for (let tick = 0; tick < 120 * 40 && progress < n; tick++) {
+    const p = track[i];
+    const sweeper = i >= 440 && i <= 675;
+    const pace = i >= 407 && i <= 675 ? 25 : p.x < -53 && p.z > -20 ? 22 : 15;
+    const target = track[(i + (sweeper ? 25 : 13)) % n];
+    const error = Math.atan2(car.x - target.x, car.z - target.z) - car.heading - (sweeper ? 0.15 : 0);
+    car.update(1 / 120, {
+      steer: Math.max(-1, Math.min(1, Math.atan2(Math.sin(error), Math.cos(error)) * 2.4)),
+      throttle: Math.max(-1, Math.min(1, (pace - car.speed) * 0.35)),
+      handbrake: sweeper,
+    }, race);
+    assert.ok(car.onRoad, `left asphalt at (${car.x.toFixed(2)}, ${car.z.toFixed(2)})`);
+    drift = sweeper && car.drifting ? drift + 1 : 0;
+    longest = Math.max(longest, drift);
+    const next = nearest();
+    progress += (next - i + n + n / 2) % n - n / 2;
+    i = next;
+  }
+  assert.ok(progress >= n, 'failed to complete a lap');
+  assert.equal(impacts, 0);
+  assert.ok(longest >= 120 * 4.5, `drift broke after ${(longest / 120).toFixed(2)} seconds`);
+  console.log(`Breaker Yard: collision-free lap, ${(longest / 120).toFixed(2)} s continuous on-road drift`);
+});
+
+test('Breaker Yard frames both the hull and the road ahead along the ship slide', async () => {
+  const race = await buildWorld(new Scene(), 'breaker');
+  const yard = race.group.getObjectByName('breaker-yard');
+  const hull = yard.getObjectByName('breaker-hull');
+  const track = race.track;
+  race.group.updateMatrixWorld(true);
+  const baseZoom = 1.34;
+  assert.deepEqual(breakerDockCamera(360, track[360], 0, baseZoom, 390 / 844), { zoom: 0, offset: 0 });
+  assert.deepEqual(breakerDockCamera(740, track[740], 0, baseZoom, 390 / 844), { zoom: 0, offset: 0 });
+  const views = [16 / 9, 390 / 844, 360 / 800];
+  const samples = [460, 500, 547, 592, 650];
+  for (const [aspect, i] of views.flatMap((aspect) => samples.map((i) => [aspect, i]))) {
+    const p = track[i], ahead = track[i + 20], next = track[i + 2];
+    const yaw = Math.atan2(p.x - next.x, p.z - next.z);
+    const pitch = 50 * Math.PI / 180;
+    const { zoom, offset: dockOffset } = breakerDockCamera(i, p, yaw, baseZoom, aspect);
+    const h = 14 * (baseZoom + zoom) / 2, w = h * aspect;
+    const offset = breakerDockOffset(dockOffset, w);
+    const camera = new OrthographicCamera(-w, w, h, -h, 0.1, 600);
+    const focus = new Vector3(
+      p.x - 6.9 * Math.sin(yaw) + offset * Math.cos(yaw), 0,
+      p.z - 6.9 * Math.cos(yaw) - offset * Math.sin(yaw),
+    );
+    camera.position.copy(focus).add(new Vector3(
+      Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch),
+    ).multiplyScalar(140));
+    camera.lookAt(focus);
+    camera.updateMatrixWorld(true);
+    const road = new Vector3(ahead.x, 0, ahead.z).project(camera);
+    assert.ok(Math.abs(road.x) < 1 && Math.abs(road.y) < 1, `road ahead out of frame at ${i}`);
+    const ray = new Raycaster();
+    let hits = 0;
+    for (let x = -0.9; x < 1; x += 0.2) for (let y = -0.9; y < 1; y += 0.2) {
+      ray.setFromCamera({ x, y }, camera);
+      const hit = ray.intersectObject(yard, true)[0];
+      if (hit?.object.parent === hull) hits++;
+    }
+    assert.ok(hits >= (aspect < 1 ? 4 : 9), `only ${hits}% of hull samples visible at ${i} (aspect ${aspect})`);
+    const car = new Vector3(p.x, 0, p.z).project(camera);
+    assert.ok(Math.abs(car.x) <= 0.5 && Math.abs(car.y) < 0.9, `car near or beyond the edge at ${i} (aspect ${aspect})`);
+  }
 });
 
 test('shared biome scenery is bounded and its solid footprints clear the racing line', async () => {
