@@ -24,6 +24,7 @@ test('hill decals sample the rendered triangle, not a buried smooth-height value
   const group = new THREE.Group(); group.add(ground);
   assert.ok(Math.abs(renderedGroundAt({ ...surface, group, groundAt: () => 0 }, pose(), -0.5, -1.5) - 0.75) < 1e-6);
   assert.ok(Math.abs(renderedGroundAt({ ...surface, group, groundAt: () => 0 }, pose(), -0.5, -0.5) - 0.25) < 1e-6);
+  assert.equal(renderedGroundAt({ ...surface, group, deckSurfaceAt: () => 6.02 }, pose(), -0.5, -1.5), 6.02);
   // Flat ground must not replace the correct bridge deck with height zero.
   ground.geometry = new THREE.PlaneGeometry(4, 4);
   assert.equal(renderedGroundAt({ ...surface, group }, pose(), 0, 0), 2);

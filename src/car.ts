@@ -176,7 +176,7 @@ export class Car {
     this.vx = this.vz = 0;
     this.steerAngle = 0;
     this.driftScore = 0;
-    this.groundY = 0;
+    this.groundY = world.groundAt?.(this.x, this.z, this.heading) ?? 0;
     this.trackIndex = 0;
     this.pitch = 0;
     this.tilt.rotation.z = 0;

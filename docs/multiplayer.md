@@ -198,7 +198,7 @@ modified clients, not a bespoke replay forgery.
 ## Accounts, maps and deployment
 
 `POST /api/rooms` accepts `{room?, map?}` and creates or finds a room. `map` is
-any id in `server/track-data.json` (coast, alpine, sakura, mesa, interlagos); a
+any id in `server/track-data.json` (coast, alpine, sakura, mesa, interlagos, last-train); a
 name off that list is `400 invalid_room`, on the HTTP create and on the WS
 upgrade alike. The first creation sets the circuit; welcome carries the
 authoritative map, and clients redirect a mismatched shared link. A `map`

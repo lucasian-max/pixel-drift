@@ -34,6 +34,7 @@ const MAP_ACCENTS: Record<string, string> = {
   sakura: '#d4547e',      // Sakura Circuit: petal pink, the blossom tint given weight
   mesa: '#d0803a',        // Mirage Mesa: baked dust between the terracotta kerbs and the sand sky
   interlagos: '#2f9e55',  // Interlagos: the flag green its kerbs and boards fly
+  'last-train': '#d59158',
   breaker: '#c59342',
 };
 const mapAccent = (id: string | undefined) => (id && MAP_ACCENTS[id]) || ACCENT;
@@ -99,6 +100,7 @@ export interface UiState {
   lapsToFinish?: number;
   winner?: string;
   laps: number;
+  altitude?: number;
   /** parked on the line before the lap timer starts: C may swap cars */
   atLine?: boolean;
   /** chase camera lock state: false means the player orbited away */
@@ -760,6 +762,9 @@ export class PixelUI {
       c.fillRect(mx + 6, my + i, ms - 12, 1);
     }
     this.text('CIRCUIT', mx + 8, my + 5, { size: 8, color: HUD_DIM });
+    if (state.altitude !== undefined && ms >= 80) {
+      this.text(`${state.altitude} M`, mx + ms - 6, my + 5, { size: 8, color: circuitInk, align: 'right' });
+    }
     this.drawMap(car, mx + 8, my + 16, ms - 24, circuitInk, state.remoteCars);
     stage = this.fit(stage, ms - 10, 8, 700);
     pxRect(c, mx, my + ms, ms, 16, CREAM);

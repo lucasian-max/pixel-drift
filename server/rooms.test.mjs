@@ -56,8 +56,7 @@ test('roster owns unique ids and slots; full closes 4005 and a departure frees i
 test('every circuit the game ships opens a room; a name off the list does not', () => {
   const rooms = new Rooms(() => 100000);
   Object.keys(DATA).forEach((id, i) => {
-    const suffix = ROOM_CODE_ALPHABET[i];
-    const room = rooms.get(`MAP${suffix}`, id);
+    const room = rooms.get(`MAP${ROOM_CODE_ALPHABET[i]}`, id);
     assert.equal(room.map, id);
     assert.equal(rooms.summary(room).map, id);
   });
@@ -66,7 +65,7 @@ test('every circuit the game ships opens a room; a name off the list does not', 
   assert.equal(rooms.get('NOPE', 'nowhere'), null);
   assert.equal(rooms.create('nowhere'), null);
   // no map at all falls back to the default circuit rather than an empty room
-  assert.equal(rooms.get('FREE').map, 'coast');
+  assert.equal(rooms.get('BASE').map, 'coast');
 });
 
 test('a lap is judged against the circuit the room is racing on', () => {
